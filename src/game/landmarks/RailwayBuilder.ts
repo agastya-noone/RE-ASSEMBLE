@@ -347,6 +347,80 @@ export function buildRailwayLandmark(
     },
   });
 
+  // Reachable stepped industrial cargo pallets beside the derailed train car (-7.6,-4.2 & -8.8,-4.35)
+  // so players can climb onto the 2.45m high train roof (robot max jump ~1.68m + 0.45m stepUp)
+  const railSteps: [number, number, number, number][] = [
+    [-6.9, -4.35, 1.35, 0.92],
+    [-8.3, -4.35, 1.35, 1.68],
+  ];
+  railSteps.forEach(([sx, sz, w, h], idx) => {
+    const sy = groundHeightAt(sx, sz);
+    const stepBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, 1.25)), mats.industrialTeal);
+    stepBox.position.set(sx, sy + h * 0.5 - 0.04, sz);
+    stepBox.castShadow = true;
+    stepBox.receiveShadow = true;
+    railGroup.add(stepBox);
+
+    collisions.addBox({
+      id: `railcar-step-${idx}`,
+      minX: sx - w * 0.5,
+      maxX: sx + w * 0.5,
+      minY: sy - 0.2,
+      maxY: sy + h - 0.04,
+      minZ: sz - 0.625,
+      maxZ: sz + 0.625,
+      walkable: true,
+    });
+  });
+
+  // Optional environmental storytelling terminal atop the west freight buffer overlook (-14.2, -0.4)
+  const westLogY = groundHeightAt(-14.2, -0.4);
+  const manifestTerm = createDetailedTerminalProp(
+    -14.2,
+    westLogY,
+    -0.4,
+    mats,
+    trackGeo,
+    localMaterials,
+    pulsingMeshes,
+    'cyan'
+  );
+  manifestTerm.group.rotation.y = 0.72;
+  railGroup.add(manifestTerm.group);
+  collisions.addCylinder({
+    id: 'rail-manifest-col',
+    x: -14.2,
+    z: -0.4,
+    radius: 0.55,
+    minY: westLogY - 0.2,
+    maxY: westLogY + 1.85,
+  });
+  interactables.push({
+    id: 'railcar-manifest',
+    label: 'Read Derailment Telemetry',
+    title: 'Freight Manifest · Emergency Stop',
+    description:
+      'Shuttle brake interlocks failed moments before Substation 02 cut grid frequency. Cargo cores diverted toward Substation bay west of the spur.',
+    position: new THREE.Vector3(-14.2, westLogY + 1.0, -0.4),
+    radius: 2.8,
+    activated: false,
+    onActivate: () => {
+      manifestTerm.beaconMat.emissiveIntensity = 2.6;
+    },
+  });
+
+  // Heavy Rusted Steel Buffer Stop at west railway terminus (-40.5, -2)
+  const bufY = groundHeightAt(-40.5, -2);
+  const bufferGroup = new THREE.Group();
+  bufferGroup.position.set(-40.5, bufY + 0.2, -2);
+  const bufFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 1.15, 2.35)), mats.steelRusted);
+  bufFrame.position.y = 0.55;
+  bufFrame.castShadow = true;
+  const bufBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.34, 2.55)), mats.industrialYellow);
+  bufBeam.position.set(0.28, 0.85, 0);
+  bufferGroup.add(bufFrame, bufBeam);
+  railGroup.add(bufferGroup);
+
   return railGroup;
 }
 

@@ -32,6 +32,10 @@ export function createInitialProgress(): QuestProgress {
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
+    seenRailwayView: false,
+    seenSubstationView: false,
+    seenPowerActivation: false,
+    seenOriginGateView: false,
   };
 }
 

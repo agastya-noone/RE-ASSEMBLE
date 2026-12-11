@@ -52,9 +52,18 @@ export function buildAbandonedWorld(
   const colors = new Float32Array(posAttr.count * 3);
   const cMoss = new THREE.Color(0x6c7c62);
   const cDust = new THREE.Color(0x7a7e73);
+  const cCorridor = new THREE.Color(0x70746e);
   const cRust = new THREE.Color(0x7d6556);
   const cSlate = new THREE.Color(0x4b555d);
   const tmpColor = new THREE.Color();
+
+  const distToSeg = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz || 1;
+    const t = THREE.MathUtils.clamp(((px - ax) * dx + (pz - az) * dz) / lenSq, 0, 1);
+    return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  };
 
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
@@ -66,8 +75,14 @@ export function buildAbandonedWorld(
     tmpColor.copy(cMoss);
     const railProximity = Math.max(0, 1 - Math.abs(z + 2) / 5.2);
     const powerProximity = Math.max(0, 1 - Math.hypot(x + 24, z + 18) / 16);
+    const pathAwakening = Math.max(0, 1 - distToSeg(x, z, 0, 11.4, 2.8, 1.0) / 3.4);
+    const pathSubstation = Math.max(0, 1 - distToSeg(x, z, -14.6, -2.0, -15.6, -15.0) / 3.6);
+    const pathOrigin = Math.max(0, 1 - distToSeg(x, z, -17.5, -24.5, 0, -49.0) / 4.2);
+    const pathApproach = Math.max(0, 1 - distToSeg(x, z, 0, -39.0, 0, -52.0) / 5.4);
+    const corridorProximity = Math.max(pathAwakening, pathSubstation, pathOrigin, pathApproach);
     const cliffFactor = y < -0.5 ? THREE.MathUtils.clamp((-y - 0.5) / 4, 0, 1) : 0;
 
+    if (corridorProximity > 0.08) tmpColor.lerp(cCorridor, corridorProximity * 0.72);
     if (railProximity > 0.1) tmpColor.lerp(cRust, railProximity * 0.65);
     if (powerProximity > 0.1) tmpColor.lerp(cDust, powerProximity * 0.65);
     if (cliffFactor > 0.05) tmpColor.lerp(cSlate, cliffFactor * 0.9);

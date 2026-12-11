@@ -95,6 +95,10 @@ export interface QuestProgress {
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
+  seenRailwayView: boolean;
+  seenSubstationView: boolean;
+  seenPowerActivation: boolean;
+  seenOriginGateView: boolean;
 }
 
 export interface SaveData {

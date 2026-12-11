@@ -34,7 +34,9 @@ export interface GameplayCallbacks {
   onStoryEvent: (title: string, description: string) => void;
   onUnlockAbility: (ability: 'chrono' | 'magnetic') => void;
   onCheckpointReached: (checkpoint: CheckpointId) => void;
-  onMilestoneCue: (cue: 'level1_exit' | 'railway_restored' | 'core1' | 'origin_gate_open') => void;
+  onMilestoneCue: (
+    cue: 'level1_exit' | 'railway_restored' | 'core1' | 'power_station_active' | 'origin_gate_open'
+  ) => void;
   onTriggerEnding: () => void;
   onPuzzleSolvedSound: () => void;
   onMachineStartupSound?: () => void;
@@ -106,6 +108,7 @@ export class StoryGameplaySystem {
   private readonly presentTurbineSpinner = new THREE.Group();
   private readonly core2CageGroup = new THREE.Group();
   private readonly conduitBeamLine: THREE.Mesh;
+  private readonly trunkPylonLampsGroup = new THREE.Group();
   private readonly originArchiveCore = new THREE.Group();
   private readonly originSealAuraMat: THREE.MeshStandardMaterial;
   private readonly endingRestoreGroup = new THREE.Group();
@@ -354,10 +357,17 @@ export class StoryGameplaySystem {
     };
     this.collisions.addBox(this.level1ExitCollider);
 
-    // Past-Only Auxiliary Breaker inside Facility (0, startY + 0.3, 13.3)
+    // Past-Only Auxiliary Breaker inside Facility (0, startY + 0.3, 13.3) & operational Past bay lights
     const breakerGroup = createFloorTerminal(0, startY + 0.3, 13.3, mats, track, pastHoloMat);
     this.pastBreakerGroup.add(breakerGroup);
     this.pastGroup.add(this.pastBreakerGroup);
+
+    const pastBayStripGeo = track(new THREE.BoxGeometry(0.22, 0.04, 7.2));
+    for (const bx of [-2.4, 2.4]) {
+      const strip = new THREE.Mesh(pastBayStripGeo, pastHoloMat);
+      strip.position.set(bx, startY + 0.05, 16.5);
+      this.pastGroup.add(strip);
+    }
 
     this.interactables.push({
       id: 'level1-past-breaker',
@@ -532,6 +542,20 @@ export class StoryGameplaySystem {
     pastSpan.position.set(9.5, bridgeY, -2);
     pastSpan.receiveShadow = true;
     this.pastBridgeGroup.add(pastSpan);
+
+    // Intact Past Freight Engine resting on unbroken tracks in the Past (strong Present decay vs Past contrast)
+    const pastCar = new THREE.Group();
+    pastCar.position.set(9.5, bridgeY + 0.35, -2);
+    const pChassis = new THREE.Mesh(track(new THREE.BoxGeometry(5.6, 0.25, 2.2)), mats.steelDark);
+    pChassis.position.y = 0.25;
+    const pBody = new THREE.Mesh(track(new THREE.BoxGeometry(5.2, 1.35, 2.05)), mats.industrialTeal);
+    pBody.position.y = 1.05;
+    const pTrim = new THREE.Mesh(track(new THREE.BoxGeometry(5.32, 0.16, 2.12)), pastHoloMat);
+    pTrim.position.y = 1.2;
+    const pHeadlight = new THREE.Mesh(track(new THREE.SphereGeometry(0.16, 10, 8)), greenSignalMat);
+    pHeadlight.position.set(2.65, 1.15, 0);
+    pastCar.add(pChassis, pBody, pTrim, pHeadlight);
+    this.pastBridgeGroup.add(pastCar);
     this.pastGroup.add(this.pastBridgeGroup);
 
     const presentSpan = new THREE.Mesh(bridgeGeo, mats.industrialTeal);
@@ -607,6 +631,7 @@ export class StoryGameplaySystem {
     addSubstationFence('substation-fence-e-north', -16.4, -21.5, 0.35, 6.0);
 
     // East Laser Gate spanning entrance (-16.1..-15.1, z=-18.5..-11.6)
+    // Mounted on root so locked visual always matches substationGateCollider across Past & Present
     this.substationLaserBarrier.position.set(-15.6, rampY + 1.2, -15.05);
     const pylonGeo = track(new THREE.CylinderGeometry(0.14, 0.18, 2.4, 8));
     for (const pz of [-3.35, 3.35]) {
@@ -616,7 +641,7 @@ export class StoryGameplaySystem {
     }
     const barrierField = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 2.2, 6.6)), barrierAmberMat);
     this.substationLaserBarrier.add(barrierField);
-    this.presentDynamicGroup.add(this.substationLaserBarrier);
+    this.root.add(this.substationLaserBarrier);
 
     this.substationGateCollider = {
       id: 'substation-laser-gate',
@@ -828,6 +853,26 @@ export class StoryGameplaySystem {
     valveGroup.add(this.pastValveWheel);
     this.pastGroup.add(valveGroup);
 
+    // Operational Past Substation Capacitor Glow & Cooling Rings (Past timeline visual richness)
+    const pastSubRingGeo = track(new THREE.TorusGeometry(2.35, 0.08, 8, 24));
+    pastSubRingGeo.rotateX(Math.PI / 2);
+    for (const [sx, sy, sz] of [
+      [-28.2, pBaseY + 4.8, -21.2],
+      [-28.4, pBaseY + 4.8, -15.2],
+    ]) {
+      const sr = new THREE.Mesh(pastSubRingGeo, pastHoloMat);
+      sr.position.set(sx, sy, sz);
+      this.pastGroup.add(sr);
+    }
+    for (const [tx, tz] of [
+      [-22.5, -21.8],
+      [-19.0, -21.8],
+    ]) {
+      const capOrb = new THREE.Mesh(track(new THREE.SphereGeometry(0.28, 10, 8)), greenSignalMat);
+      capOrb.position.set(tx, pBaseY + 3.4, tz);
+      this.pastGroup.add(capOrb);
+    }
+
     this.interactables.push({
       id: 'past-coolant-valve',
       label: 'Release Coolant Bypass Valve (Past)',
@@ -868,6 +913,22 @@ export class StoryGameplaySystem {
     _tmpDir.copy(beamEnd).sub(beamStart).normalize();
     this.conduitBeamLine.quaternion.setFromUnitVectors(_up, _tmpDir);
     this.presentDynamicGroup.add(this.conduitBeamLine);
+
+    // Glowing Trunk Pylon Relays along the Substation -> Origin Gate path
+    const trunkCoords: [number, number][] = [
+      [-17.4, -25.6],
+      [-12.4, -33.2],
+      [-6.6, -41.4],
+      [-2.4, -48.6],
+    ];
+    const pylonBeaconGeo = track(new THREE.OctahedronGeometry(0.28, 1));
+    trunkCoords.forEach(([px, pz]) => {
+      const py = groundHeightAt(px, pz) + 5.75;
+      const orb = new THREE.Mesh(pylonBeaconGeo, activeCyanMat);
+      orb.position.set(px, py, pz);
+      this.trunkPylonLampsGroup.add(orb);
+    });
+    this.presentDynamicGroup.add(this.trunkPylonLampsGroup);
 
     // =========================================================================
     // 7. LEVEL 4: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
@@ -1066,10 +1127,10 @@ export class StoryGameplaySystem {
           this.callbacks.onCheckpointReached('origin_gate');
           this.callbacks.onPuzzleSolvedSound();
           this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onMilestoneCue('origin_gate_open');
+          this.callbacks.onMilestoneCue('power_station_active');
           this.callbacks.onStoryEvent(
-            'Origin Gate Unlocked · Checkpoint Saved',
-            'Harmonic power surges across the valley! The massive blast doors of The Origin Access Gate are opening.'
+            'Substation Online · Origin Gate Unlocked',
+            'Power surges along the northern pylons! Follow the energized conduit path north to The Origin Access Gate.'
           );
         }
         this.syncWorldToProgress();
@@ -1104,8 +1165,9 @@ export class StoryGameplaySystem {
     this.presentDynamicGroup.visible = !inPast;
 
     // Level 1 Exit opens once Awakening Breaker is restored in Past (or later progress)
+    // Keep visual barrier visible whenever collider is active so players never hit an invisible wall
     const l1Open = this.progress.awakeningBridgeActivated || this.progress.railwayOperational;
-    this.level1ExitBarrier.visible = !inPast && !l1Open;
+    this.level1ExitBarrier.visible = !l1Open;
     this.level1ExitCollider.enabled = !l1Open;
     this.pastBreakerGroup.visible = inPast && !l1Open;
 
@@ -1119,7 +1181,7 @@ export class StoryGameplaySystem {
 
     // Substation security gate clears once railway power bus is restored
     const gateOpen = this.progress.railwayOperational;
-    this.substationLaserBarrier.visible = !inPast && !gateOpen;
+    this.substationLaserBarrier.visible = !gateOpen;
     this.substationGateCollider.enabled = !gateOpen;
     this.substationActiveBeacon.visible = !inPast && this.progress.core1Placed && this.progress.core2Placed;
 
@@ -1128,8 +1190,9 @@ export class StoryGameplaySystem {
     this.core2CageGroup.visible = !this.progress.pulledPastValve;
     this.cageCollider.enabled = !this.progress.pulledPastValve;
 
-    // Conduit beam & Origin door collider
+    // Conduit beam, trunk pylon relays & Origin door collider
     this.conduitBeamLine.visible = !inPast && this.progress.originGateOpened;
+    this.trunkPylonLampsGroup.visible = !inPast && this.progress.originGateOpened;
     this.collisions.setBoxEnabled('origin-locked-door', !this.progress.originGateOpened);
 
     // Sync locked cores if loaded from checkpoint save
@@ -1350,15 +1413,33 @@ export class StoryGameplaySystem {
     };
   }
 
-  public update(elapsed: number, dt: number, showBeacon: boolean) {
-    // Animate guidance beacon
+  public update(
+    elapsed: number,
+    dt: number,
+    showBeacon: boolean,
+    playerPos?: THREE.Vector3,
+    carryingCore = false
+  ) {
+    // Animate guidance beacon (fades out cleanly once player arrives within 3.2m of target)
     const obj = this.getCurrentObjective();
-    if (showBeacon && obj.targetPos) {
+    const closeToTarget =
+      playerPos && obj.targetPos ? playerPos.distanceToSquared(obj.targetPos) < 3.2 * 3.2 : false;
+    if (showBeacon && obj.targetPos && !closeToTarget) {
       this.guidanceBeacon.visible = true;
       this.guidanceBeacon.position.copy(obj.targetPos);
       this.guidanceBeacon.rotation.y = elapsed * 0.9;
     } else {
       this.guidanceBeacon.visible = false;
+    }
+
+    // Pulse empty unlocked socket rings more strongly when the player carries a matching Power Core
+    for (let i = 0; i < this.magneticSockets.length; i++) {
+      const sock = this.magneticSockets[i];
+      if (!sock.occupiedBy) {
+        const unlocked = sock.id !== 'socket-1' || this.progress.blockadeCleared;
+        sock.ringMat.emissiveIntensity =
+          carryingCore && unlocked ? 2.1 + Math.sin(elapsed * 6.5) * 0.9 : 1.45;
+      }
     }
 
     // Animate dropped tool float

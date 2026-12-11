@@ -225,6 +225,71 @@ export function buildStartPadAndGantry(
     },
   });
 
+  // Environmental storytelling inside Awakening Bay: Dormant R-Series cradles & bay deck striping
+  const bayFloorGeo = trackGeo(new THREE.BoxGeometry(16.2, 0.14, 11.4));
+  const bayFloor = new THREE.Mesh(bayFloorGeo, mats.concreteDark);
+  bayFloor.position.set(0, startY - 0.05, 17.8);
+  bayFloor.receiveShadow = true;
+  startGroup.add(bayFloor);
+
+  const laneStripMat = mats.industrialYellow.clone();
+  laneStripMat.polygonOffset = true;
+  laneStripMat.polygonOffsetFactor = -1;
+  localMaterials.push(laneStripMat);
+  const laneGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.03, 5.2));
+  for (const lx of [-1.4, 1.4]) {
+    const lane = new THREE.Mesh(laneGeo, laneStripMat);
+    lane.position.set(lx, startY + 0.04, 14.0);
+    startGroup.add(lane);
+  }
+
+  // Dormant powered-down R-series companion units on side maintenance cradles (x = +-7.1, z = 19.2)
+  const cradleBaseGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.24, 1.8));
+  const dormantTorsoGeo = trackGeo(new THREE.BoxGeometry(0.66, 0.68, 0.44));
+  const dormantHeadGeo = trackGeo(new THREE.BoxGeometry(0.48, 0.3, 0.34));
+  const dormantLegGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.44, 0.22));
+  for (const side of [-1, 1]) {
+    const cx = side * 7.1;
+    const dock = new THREE.Group();
+    dock.position.set(cx, startY + 0.02, 19.2);
+    dock.rotation.y = side * -0.45;
+
+    const cradle = new THREE.Mesh(cradleBaseGeo, mats.concreteWeathered);
+    cradle.position.y = 0.12;
+    cradle.receiveShadow = true;
+    cradle.castShadow = true;
+    dock.add(cradle);
+
+    const torso = new THREE.Mesh(dormantTorsoGeo, mats.steelRusted);
+    torso.position.set(0, 0.85, 0);
+    torso.rotation.x = 0.18;
+    torso.castShadow = true;
+    dock.add(torso);
+
+    const head = new THREE.Mesh(dormantHeadGeo, mats.robotDarkFrame);
+    head.position.set(0, 1.36, 0.08);
+    head.rotation.set(0.32, side * 0.25, side * 0.14);
+    head.castShadow = true;
+    dock.add(head);
+
+    for (const lx of [-0.18, 0.18]) {
+      const leg = new THREE.Mesh(dormantLegGeo, mats.steelDark);
+      leg.position.set(lx, 0.42, 0);
+      dock.add(leg);
+    }
+
+    startGroup.add(dock);
+    collisions.addBox({
+      id: `awakening-dormant-cradle-${side < 0 ? 'l' : 'r'}`,
+      minX: cx - 0.9,
+      maxX: cx + 0.9,
+      minY: startY,
+      maxY: startY + 1.55,
+      minZ: 18.2,
+      maxZ: 20.2,
+    });
+  }
+
   return startGroup;
 }
 
@@ -531,6 +596,146 @@ export function buildRuinsAndBuildings(
       walkable: true,
     });
   });
+
+  // =========================================================================
+  // 4. CONTINUOUS SECTOR TRANSITION WALKWAYS & HIGH-VOLTAGE CONDUIT PYLONS
+  // =========================================================================
+  const addWalkwaySlabs = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    steps: number,
+    width: number,
+    depth: number,
+    withBollards: boolean
+  ) => {
+    const slabGeo = trackGeo(new THREE.BoxGeometry(width, 0.14, depth));
+    const curbGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 0.56, 8));
+    const capGeo = trackGeo(new THREE.SphereGeometry(0.09, 8, 6));
+    const angle = Math.atan2(bx - ax, bz - az);
+
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const sx = THREE.MathUtils.lerp(ax, bx, t);
+      const sz = THREE.MathUtils.lerp(az, bz, t);
+      const sy = groundHeightAt(sx, sz);
+
+      const slab = new THREE.Mesh(slabGeo, mats.concreteWeathered);
+      slab.position.set(sx, sy + 0.02, sz);
+      slab.rotation.y = angle;
+      slab.receiveShadow = true;
+      ruinsGroup.add(slab);
+
+      if (withBollards && i % 2 === 0) {
+        const perpX = Math.cos(angle) * (width * 0.52);
+        const perpZ = -Math.sin(angle) * (width * 0.52);
+        for (const side of [-1, 1]) {
+          const px = sx + perpX * side;
+          const pz = sz + perpZ * side;
+          const py = groundHeightAt(px, pz);
+          const post = new THREE.Mesh(curbGeo, mats.steelDark);
+          post.position.set(px, py + 0.28, pz);
+          post.castShadow = true;
+          const cap = new THREE.Mesh(capGeo, mats.amberBeacon);
+          cap.position.set(px, py + 0.58, pz);
+          ruinsGroup.add(post, cap);
+        }
+      }
+    }
+  };
+
+  // Level 1 Exit -> Level 2 Railway Overlook & Track Junction
+  addWalkwaySlabs(0, 10.6, 2.8, 2.0, 6, 3.0, 1.35, true);
+
+  // Level 2 West Shuttle Stop -> Level 3 Substation East Laser Gate
+  addWalkwaySlabs(-14.6, -4.0, -15.5, -11.5, 5, 2.8, 1.35, true);
+
+  // Level 3 -> Level 4 Origin Plaza Stepped Approach Walkway
+  addWalkwaySlabs(0, -37.5, 0, -45.5, 5, 5.2, 1.5, false);
+
+  // High-Voltage Conduit Pylons guiding the player from Substation 02 NE -> Origin Gate Plaza
+  const pylonCoords: [number, number][] = [
+    [-17.4, -25.6],
+    [-12.4, -33.2],
+    [-6.6, -41.4],
+    [-2.4, -48.6],
+  ];
+  const pylonPoleGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.24, 5.8, 10));
+  const pylonCrossGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.22, 0.28));
+  const pylonFootGeo = trackGeo(new THREE.BoxGeometry(0.95, 0.35, 0.95));
+
+  pylonCoords.forEach(([px, pz], idx) => {
+    const py = groundHeightAt(px, pz);
+    const pGroup = new THREE.Group();
+    pGroup.position.set(px, py, pz);
+    pGroup.rotation.y = 0.62;
+
+    const foot = new THREE.Mesh(pylonFootGeo, mats.concreteDark);
+    foot.position.y = 0.17;
+    foot.receiveShadow = true;
+    const pole = new THREE.Mesh(pylonPoleGeo, mats.steelDark);
+    pole.position.y = 3.0;
+    pole.castShadow = true;
+    const arm = new THREE.Mesh(pylonCrossGeo, mats.steelBrushed);
+    arm.position.y = 5.45;
+    arm.castShadow = true;
+    pGroup.add(foot, pole, arm);
+    ruinsGroup.add(pGroup);
+
+    collisions.addCylinder({
+      id: `conduit-pylon-${idx}`,
+      x: px,
+      z: pz,
+      radius: 0.45,
+      minY: py,
+      maxY: py + 5.8,
+    });
+  });
+
+  // Draping overhead feeder lines along the Substation -> Origin corridor
+  for (let i = 0; i < pylonCoords.length - 1; i++) {
+    const [ax, az] = pylonCoords[i];
+    const [bx, bz] = pylonCoords[i + 1];
+    const ay = groundHeightAt(ax, az) + 5.45;
+    const by = groundHeightAt(bx, bz) + 5.45;
+    const midX = (ax + bx) * 0.5;
+    const midZ = (az + bz) * 0.5;
+    const midY = (ay + by) * 0.5 - 0.85;
+    const wireCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ax, ay, az),
+      new THREE.Vector3(midX, midY, midZ),
+      new THREE.Vector3(bx, by, bz),
+    ]);
+    const wireGeo = trackGeo(new THREE.TubeGeometry(wireCurve, 12, 0.055, 6, false));
+    ruinsGroup.add(new THREE.Mesh(wireGeo, mats.cableRubber));
+  }
+
+  // Framing Origin Approach Sentinel Monoliths (z = -43.5 & -47.0)
+  const sentGeo = trackGeo(new THREE.BoxGeometry(1.1, 4.4, 1.1));
+  const sentStripGeo = trackGeo(new THREE.BoxGeometry(0.18, 3.6, 1.18));
+  for (const sz of [-43.5, -47.0]) {
+    for (const side of [-1, 1]) {
+      const sx = side * 4.8;
+      const sy = groundHeightAt(sx, sz);
+      const sent = new THREE.Mesh(sentGeo, mats.originMonolith);
+      sent.position.set(sx, sy + 2.2, sz);
+      sent.castShadow = true;
+      const strip = new THREE.Mesh(sentStripGeo, mats.cyanBeacon);
+      strip.position.set(sx, sy + 2.2, sz);
+      ruinsGroup.add(sent, strip);
+
+      collisions.addBox({
+        id: `origin-sentinel-${sz}-${side < 0 ? 'l' : 'r'}`,
+        minX: sx - 0.58,
+        maxX: sx + 0.58,
+        minY: sy,
+        maxY: sy + 4.4,
+        minZ: sz - 0.58,
+        maxZ: sz + 0.58,
+      });
+    }
+  }
 
   return ruinsGroup;
 }
@@ -1027,6 +1232,16 @@ export function buildVegetationAndRocks(
   const rand = seededRandom(4207);
   const dummy = new THREE.Object3D();
 
+  const isNearTransitionCorridor = (x: number, z: number) => {
+    // Awakening -> Railway walkway
+    if (z > 0.5 && z < 12.2 && Math.abs(x - 1.2) < 3.6) return true;
+    // Railway -> Substation causeway
+    if (z < -1.5 && z > -15.5 && Math.abs(x + 15.0) < 3.6) return true;
+    // Origin Approach Plaza Corridor
+    if (z < -36.5 && z > -55.0 && Math.abs(x) < 6.4) return true;
+    return false;
+  };
+
   // =========================================================================
   // 1. MULTI-CLUSTER REALISTIC TREES (Instanced Trunks + 3 Foliage Clusters)
   // =========================================================================
@@ -1034,11 +1249,12 @@ export function buildVegetationAndRocks(
   for (let i = 0; i < 42; i++) {
     const tx = (rand() - 0.5) * 92;
     const tz = -56 + rand() * 88;
-    if (Math.hypot(tx, tz - 18) < 8.5) continue;
-    if (Math.abs(tz + 2) < 4.5) continue;
-    if (Math.hypot(tx + 24, tz + 18) < 12.8) continue;
-    if (Math.hypot(tx, tz + 52) < 12.8) continue;
-    if (Math.hypot(tx - 24, tz + 30) < 8.0) continue;
+    if (Math.hypot(tx, tz - 18) < 9.5) continue;
+    if (Math.abs(tz + 2) < 4.8) continue;
+    if (Math.hypot(tx + 24, tz + 18) < 13.5) continue;
+    if (Math.hypot(tx, tz + 52) < 13.2) continue;
+    if (Math.hypot(tx - 24, tz + 30) < 8.5) continue;
+    if (isNearTransitionCorridor(tx, tz)) continue;
     if (groundHeightAt(tx, tz) < -0.2) continue;
     treeCoords.push([tx, tz]);
   }
@@ -1129,7 +1345,8 @@ export function buildVegetationAndRocks(
   for (let i = 0; i < 190 && bPlaced < bushCount; i++) {
     const bx = (rand() - 0.5) * 96;
     const bz = -58 + rand() * 92;
-    if (Math.hypot(bx, bz - 18) < 6.4) continue;
+    if (Math.hypot(bx, bz - 18) < 9.5) continue;
+    if (isNearTransitionCorridor(bx, bz)) continue;
     const by = groundHeightAt(bx, bz);
     if (by < -0.3) continue;
 
@@ -1159,9 +1376,10 @@ export function buildVegetationAndRocks(
   for (let i = 0; i < 420 && gPlaced < grassCount; i++) {
     const gx = (rand() - 0.5) * 96;
     const gz = -58 + rand() * 92;
-    if (Math.hypot(gx, gz - 18) < 6.2) continue;
-    if (Math.hypot(gx + 24, gz + 18) < 9.5) continue;
-    if (Math.hypot(gx, gz + 52) < 11.2) continue;
+    if (Math.hypot(gx, gz - 18) < 9.2) continue;
+    if (Math.hypot(gx + 24, gz + 18) < 10.5) continue;
+    if (Math.hypot(gx, gz + 52) < 11.5) continue;
+    if (isNearTransitionCorridor(gx, gz)) continue;
     const gy = groundHeightAt(gx, gz);
     if (gy < -0.25) continue;
 
@@ -1205,8 +1423,10 @@ export function buildVegetationAndRocks(
   for (let i = 0; i < 95 && rPlaced < rockCount; i++) {
     const rx = (rand() - 0.5) * 94;
     const rz = -58 + rand() * 90;
-    if (Math.hypot(rx, rz - 18) < 7.2) continue;
-    if (Math.abs(rz + 2) < 3.8) continue;
+    if (Math.hypot(rx, rz - 18) < 9.5) continue;
+    if (Math.abs(rz + 2) < 4.2) continue;
+    if (Math.hypot(rx + 24, rz + 18) < 11.5) continue;
+    if (isNearTransitionCorridor(rx, rz)) continue;
     const ry = groundHeightAt(rx, rz);
     if (ry < -0.4) continue;
 

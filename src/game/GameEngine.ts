@@ -368,15 +368,26 @@ export class GameEngine {
               new THREE.Vector3(8, 1.4, -2.0),
               2.8
             );
-          } else if (cue === 'origin_gate_open') {
+          } else if (cue === 'core1') {
             this.triggerCinematicShot(
-              'The Origin Gate Opens',
-              'Conduit surge reaches the northern monolith',
-              new THREE.Vector3(-12, 8.5, -36),
-              new THREE.Vector3(0, 6.2, -40),
-              new THREE.Vector3(0, 4.8, -55),
-              new THREE.Vector3(0, 4.5, -72),
-              3.0
+              'Intake Socket I Energized',
+              'Substation conduit current surges toward the central turbine',
+              new THREE.Vector3(-13.5, 4.0, -9.5),
+              new THREE.Vector3(-18.5, 4.6, -13.2),
+              new THREE.Vector3(-17.2, 1.2, -12.6),
+              new THREE.Vector3(-22.6, 1.8, -17.3),
+              1.9
+            );
+          } else if (cue === 'power_station_active' || cue === 'origin_gate_open') {
+            this.progress.seenPowerActivation = true;
+            this.triggerCinematicShot(
+              'Substation 02 Online · Origin Gate Unlocked',
+              'Full harmonic output surges north along the high-voltage pylons',
+              new THREE.Vector3(-25.5, 5.8, -13.5),
+              new THREE.Vector3(-6.0, 8.2, -36.0),
+              new THREE.Vector3(-20.4, 2.2, -18.5),
+              new THREE.Vector3(0, 5.5, -55.0),
+              3.4
             );
           }
         },
@@ -624,9 +635,16 @@ export class GameEngine {
     }
     this.sound.playMenuClick();
     this.progress = { ...createInitialProgress(), ...saved.progress };
-    // Ensure saves created prior to Level 1 exit expansion stay unblocked outside facility
+    // Ensure saves created prior to Level 1 exit / cinematic expansion behave seamlessly
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
+      this.progress.seenRailwayView = true;
+    }
+    if (this.progress.core1Placed || this.progress.core2Placed) {
+      this.progress.seenSubstationView = true;
+    }
+    if (this.progress.enteredOriginChamber) {
+      this.progress.seenOriginGateView = true;
     }
     this.timeState = saved.timeState;
     this.chronoBlend = this.timeState === 'past' ? 1 : 0;
@@ -935,6 +953,21 @@ export class GameEngine {
     this.sound.playChronoShift(this.timeState === 'past');
     this.robot.triggerInteractPulse();
     this.storySystem.setState(this.timeState, this.progress);
+
+    // Ensure timeline transition never traps player inside newly enabled colliders or drops beneath deck
+    this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
+    const safeSupportY = this.collisions.getSupportHeight(
+      this.playerPos.x,
+      this.playerPos.z,
+      this.playerPos.y + 0.5,
+      0.42
+    );
+    if (this.playerPos.y < safeSupportY) {
+      this.playerPos.y = safeSupportY;
+      this.playerVel.y = Math.max(0, this.playerVel.y);
+      this.isGrounded = true;
+    }
+    this.robot.root.position.copy(this.playerPos);
 
     if (this.phase === 'tutorial' && this.currentTutorialStep() === 'chrono') {
       this.tutChronoUsed = true;
@@ -1852,7 +1885,13 @@ export class GameEngine {
 
     // 7. World ambient & story system update + level transitions
     this.world.update(elapsed, dt);
-    this.storySystem.update(elapsed, dt, this.phase === 'gameplay');
+    this.storySystem.update(
+      elapsed,
+      dt,
+      this.phase === 'gameplay',
+      this.playerPos,
+      this.carriedMagnetObj?.kind === 'core'
+    );
 
     const detectedLevel = this.computeLevelId();
     if (detectedLevel !== this.currentLevelId) {
@@ -1867,23 +1906,77 @@ export class GameEngine {
       }
     }
 
-    if (
-      this.currentLevelId === 'level4' &&
-      !this.progress.enteredOriginChamber &&
-      this.playerPos.z < -91.5
-    ) {
-      this.progress.enteredOriginChamber = true;
-      this.checkpoint = 'origin_chamber';
-      this.saveCurrentGame();
-      this.triggerCinematicShot(
-        'Central AI Chamber',
-        'At the heart of The Origin lies the reason everything stopped',
-        new THREE.Vector3(0, 3.2, -91),
-        new THREE.Vector3(0, 3.8, -96),
-        new THREE.Vector3(0, 12.0, -104),
-        new THREE.Vector3(0, 4.5, -106.5),
-        2.8
-      );
+    // Spatial arrival cinematics (only during active gameplay when no other shot is playing)
+    if (this.phase === 'gameplay' && !this.activeCinematic) {
+      if (
+        this.progress.awakeningBridgeActivated &&
+        !this.progress.seenRailwayView &&
+        this.playerPos.z < 10.6
+      ) {
+        this.progress.seenRailwayView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Sector 4 · The Forgotten Railway',
+          'A severed freight corridor stretching beneath the distant spire',
+          new THREE.Vector3(0, 3.6, 10.2),
+          new THREE.Vector3(2.8, 5.2, 6.2),
+          new THREE.Vector3(0, 1.6, -2.0),
+          new THREE.Vector3(-4.0, 2.2, -16.0),
+          2.8
+        );
+      } else if (
+        !this.progress.seenSubstationView &&
+        this.playerPos.x < -11.5 &&
+        this.playerPos.z < -7.5 &&
+        this.playerPos.z > -25.5
+      ) {
+        this.progress.seenSubstationView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Substation 02 · Grid Distribution',
+          'Dormant transformers and silos guard the northern power trunk',
+          new THREE.Vector3(-11.0, 3.8, -8.5),
+          new THREE.Vector3(-14.2, 5.4, -12.5),
+          new THREE.Vector3(-22.5, 2.5, -17.5),
+          new THREE.Vector3(-25.5, 3.6, -18.5),
+          2.7
+        );
+      } else if (
+        !this.progress.seenOriginGateView &&
+        this.playerPos.z < -38.5 &&
+        Math.abs(this.playerPos.x) < 16.0
+      ) {
+        this.progress.seenOriginGateView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Origin Access Gate',
+          this.progress.originGateOpened
+            ? 'Blast doors parted — the viaduct leads straight to The Origin'
+            : 'Monolith blast doors stand sealed behind dormant conduit lines',
+          new THREE.Vector3(0, 4.0, -39.5),
+          new THREE.Vector3(0, 6.4, -45.5),
+          new THREE.Vector3(0, 5.5, -55.0),
+          new THREE.Vector3(0, 8.2, -62.0),
+          2.8
+        );
+      } else if (
+        this.currentLevelId === 'level4' &&
+        !this.progress.enteredOriginChamber &&
+        this.playerPos.z < -91.5
+      ) {
+        this.progress.enteredOriginChamber = true;
+        this.checkpoint = 'origin_chamber';
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'THE ORIGIN · Central AI Chamber',
+          'At the heart of the spire lies the reason everything stopped',
+          new THREE.Vector3(0, 3.0, -91.2),
+          new THREE.Vector3(0, 4.2, -96.8),
+          new THREE.Vector3(0, 16.0, -104.0),
+          new THREE.Vector3(0, 5.2, -106.5),
+          3.1
+        );
+      }
     }
 
     if (this.levelBanner && this.levelBannerTimer > 0) {

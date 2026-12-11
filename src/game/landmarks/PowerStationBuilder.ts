@@ -161,7 +161,7 @@ export function buildPowerStationLandmark(
     radius: 2.5,
     minY: pBaseY,
     maxY: pBaseY + 6.7,
-    walkable: true,
+    walkable: false,
   });
 
   powerGroup.add(buildSilo(-28.4, -15.2, -0.065));
@@ -505,6 +505,59 @@ export function buildPowerStationLandmark(
       meterMat.color.setHex(0x6ef3ff);
       meterMat.emissive.setHex(0x22d3ee);
     },
+  });
+
+  // =========================================================================
+  // 7. REACHABLE OVERLOOK STEPS & DIEGETIC FLOOR POWER CIRCUIT CHANNELS
+  // =========================================================================
+  // Stepped steel service boxes on the west side of Coolant Tank & Generator (-25.6,-15.6)
+  // making the 2.4m Generator and 2.55m Coolant Tank genuinely climbable
+  const serviceSteps: [number, number, number, number][] = [
+    [-25.4, -16.8, 1.35, 0.98],
+    [-25.4, -15.3, 1.35, 1.75],
+  ];
+  serviceSteps.forEach(([sx, sz, w, h], idx) => {
+    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, 1.35)), mats.steelDark);
+    step.position.set(sx, pBaseY + 0.4 + h * 0.5, sz);
+    step.castShadow = true;
+    step.receiveShadow = true;
+    powerGroup.add(step);
+
+    collisions.addBox({
+      id: `substation-step-${idx}`,
+      minX: sx - w * 0.5,
+      maxX: sx + w * 0.5,
+      minY: pBaseY,
+      maxY: pBaseY + 0.4 + h,
+      minZ: sz - 0.675,
+      maxZ: sz + 0.675,
+      walkable: true,
+    });
+  });
+
+  // Heavy floor circuit conduits visually linking Socket I -> Turbine -> Core II -> Socket II -> North Trunk
+  const circuitSegments: [number, number, number, number][] = [
+    [-17.2, -12.6, -21.2, -16.8],
+    [-21.2, -16.8, -22.6, -17.3],
+    [-22.6, -17.3, -22.6, -19.8],
+    [-22.6, -19.8, -20.4, -17.5],
+    [-20.4, -17.5, -17.6, -24.4],
+  ];
+  const trunkMat = mats.industrialYellow.clone();
+  trunkMat.polygonOffset = true;
+  trunkMat.polygonOffsetFactor = -1;
+  localMaterials.push(trunkMat);
+
+  circuitSegments.forEach(([ax, az, bx, bz]) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const angle = Math.atan2(bx - ax, bz - az);
+    const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.06, len)), mats.steelDark);
+    tray.position.set((ax + bx) * 0.5, pBaseY + 0.42, (az + bz) * 0.5);
+    tray.rotation.y = angle;
+    const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.075, len)), trunkMat);
+    stripe.position.set((ax + bx) * 0.5, pBaseY + 0.425, (az + bz) * 0.5);
+    stripe.rotation.y = angle;
+    powerGroup.add(tray, stripe);
   });
 
   return powerGroup;
