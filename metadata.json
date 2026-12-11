@@ -1,0 +1,6 @@
+{
+  "name": "RE:ASSEMBLE",
+  "description": "A stylized low-poly 3D third-person adventure prototype about a small maintenance robot exploring a collapsed futuristic world toward The Origin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
