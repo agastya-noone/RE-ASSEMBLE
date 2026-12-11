@@ -127,6 +127,7 @@ export class StoryGameplaySystem {
   private timeState: TimeState = 'present';
   private progress: QuestProgress;
   private visualEndingState: EndingChoice | null = null;
+  private touchUi = false;
 
   public constructor(
     mats: WorldMaterials,
@@ -485,7 +486,9 @@ export class StoryGameplaySystem {
         this.callbacks.onMilestoneCue('railway_restored');
         this.callbacks.onStoryEvent(
           'Timeline Altered · Railway Restored',
-          'Vance: "You found my spanner! Freight couplers are locked—take this Magnetic Arm Emitter [F]. Return to the Present [R] and follow the restored tracks west into Substation 02."'
+          this.touchUi
+            ? 'Vance: "You found my spanner! Freight couplers are locked—take this Magnetic Arm Emitter (Magnet button). Tap Chrono to return to the Present and follow the restored tracks west into Substation 02."'
+            : 'Vance: "You found my spanner! Freight couplers are locked—take this Magnetic Arm Emitter [F]. Return to the Present [R] and follow the restored tracks west into Substation 02."'
         );
         this.syncWorldToProgress();
       },
@@ -840,7 +843,9 @@ export class StoryGameplaySystem {
         this.callbacks.onMachineStartupSound?.();
         this.callbacks.onStoryEvent(
           'Coolant Loop Unsealed (Past)',
-          'The bypass valve spins freely! Return to the Present [R] — Substation 02\'s turbine is running and Reserve Core II has unlocked.'
+          this.touchUi
+            ? 'The bypass valve spins freely! Tap Chrono to return to the Present — Substation 02\'s turbine is running and Reserve Core II has unlocked.'
+            : 'The bypass valve spins freely! Return to the Present [R] — Substation 02\'s turbine is running and Reserve Core II has unlocked.'
         );
         this.syncWorldToProgress();
       },
@@ -966,6 +971,10 @@ export class StoryGameplaySystem {
     this.originSpireCore = worldGroup.getObjectByName('OriginMainSpireCore') ?? null;
   }
 
+  public setTouchMode(touchUi: boolean) {
+    this.touchUi = touchUi;
+  }
+
   public setState(timeState: TimeState, progress: QuestProgress) {
     this.timeState = timeState;
     this.progress = progress;
@@ -1047,7 +1056,9 @@ export class StoryGameplaySystem {
           this.callbacks.onMilestoneCue('core1');
           this.callbacks.onStoryEvent(
             'Power Core I Engaged · Checkpoint Saved',
-            'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — shift to the Past [R] to unseal the Coolant Bypass Valve.'
+            this.touchUi
+              ? 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — tap Chrono to shift to the Past and unseal the Coolant Bypass Valve.'
+              : 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — shift to the Past [R] to unseal the Coolant Bypass Valve.'
           );
         } else if (sock.id === 'socket-2') {
           this.progress.core2Placed = true;
@@ -1079,7 +1090,9 @@ export class StoryGameplaySystem {
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onStoryEvent(
           'Socket I Cleared',
-          'Intake Socket I is clear! Use your Magnetic Arm [F] to carry Conductive Power Core I onto the glowing socket.'
+          this.touchUi
+            ? 'Intake Socket I is clear! Tap Magnet to carry Conductive Power Core I onto the glowing socket.'
+            : 'Intake Socket I is clear! Use your Magnetic Arm [F] to carry Conductive Power Core I onto the glowing socket.'
         );
       }
     }
@@ -1164,10 +1177,14 @@ export class StoryGameplaySystem {
     if (p.core1Placed) puzzlesSolved += 1;
     if (p.core2Placed) puzzlesSolved += 1;
 
+    const touch = this.touchUi;
+
     if (!p.chronoUnlocked) {
       return {
         title: 'Synchronize Awakening Pod',
-        detail: 'Inspect the Awakening Relay Pod [E] on the west edge of the pad to recover your Chrono-Anchor.',
+        detail: touch
+          ? 'Inspect the Awakening Relay Pod (tap Use) on the west edge of the pad to recover your Chrono-Anchor.'
+          : 'Inspect the Awakening Relay Pod [E] on the west edge of the pad to recover your Chrono-Anchor.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-3.8, groundHeightAt(0, 18) + 0.3, 16.0),
       };
@@ -1178,11 +1195,17 @@ export class StoryGameplaySystem {
         title:
           this.timeState === 'past'
             ? 'Unseal the Awakening Exit Relay'
-            : 'Shift to the Past [R] to Open Facility Exit',
+            : touch
+              ? 'Tap Chrono to Shift to the Past'
+              : 'Shift to the Past [R] to Open Facility Exit',
         detail:
           this.timeState === 'past'
-            ? 'Activate the glowing Exit Relay Breaker [E] inside the past facility.'
-            : 'The exit gate is shorted out. Press [R] to restore its breaker in the Past.',
+            ? touch
+              ? 'Tap Use on the glowing Exit Relay Breaker inside the past facility.'
+              : 'Activate the glowing Exit Relay Breaker [E] inside the past facility.'
+            : touch
+              ? 'The exit gate is shorted out. Tap Chrono to restore its breaker in the Past.'
+              : 'The exit gate is shorted out. Press [R] to restore its breaker in the Past.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(0, groundHeightAt(0, 18) + 0.3, 13.3),
       };
@@ -1191,7 +1214,9 @@ export class StoryGameplaySystem {
     if (!p.inspectedRailTerminal) {
       return {
         title: 'Enter Level 2 · The Forgotten Railway',
-        detail: 'Step through the open north archway and inspect the Track Junction Terminal [E].',
+        detail: touch
+          ? 'Step through the open north archway and tap Use on the Track Junction Terminal.'
+          : 'Step through the open north archway and inspect the Track Junction Terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(3.6, groundHeightAt(3.6, 0.8), 0.8),
       };
@@ -1202,11 +1227,17 @@ export class StoryGameplaySystem {
         title:
           this.timeState === 'past'
             ? 'Recover Vance\'s Magnetic Tool'
-            : 'Shift to the Past [R]',
+            : touch
+              ? 'Tap Chrono to Shift to the Past'
+              : 'Shift to the Past [R]',
         detail:
           this.timeState === 'past'
-            ? 'Follow the beacon south-west to pick up the dropped Magnetic Torque Spanner [E].'
-            : 'Use your Chrono-Anchor [R] to visit the Past before the railway collapsed.',
+            ? touch
+              ? 'Follow the beacon south-west and tap Use to pick up the dropped Magnetic Torque Spanner.'
+              : 'Follow the beacon south-west to pick up the dropped Magnetic Torque Spanner [E].'
+            : touch
+              ? 'Tap Chrono to visit the Past before the railway collapsed.'
+              : 'Use your Chrono-Anchor [R] to visit the Past before the railway collapsed.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-9.5, groundHeightAt(-9.5, 6.2), 6.2),
       };
@@ -1217,11 +1248,17 @@ export class StoryGameplaySystem {
         title:
           this.timeState === 'past'
             ? 'Return Tool to Engineer Vance'
-            : 'Shift to the Past [R]',
+            : touch
+              ? 'Tap Chrono to Shift to the Past'
+              : 'Shift to the Past [R]',
         detail:
           this.timeState === 'past'
-            ? 'Deliver the Magnetic Spanner to Engineer Vance beside the tracks [E].'
-            : 'Press [R] to re-enter the Past and hand the spanner to Engineer Vance.',
+            ? touch
+              ? 'Deliver the Magnetic Spanner to Engineer Vance beside the tracks (tap Use).'
+              : 'Deliver the Magnetic Spanner to Engineer Vance beside the tracks [E].'
+            : touch
+              ? 'Tap Chrono to re-enter the Past and hand the spanner to Engineer Vance.'
+              : 'Press [R] to re-enter the Past and hand the spanner to Engineer Vance.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-2.2, groundHeightAt(-2.2, 1.2), 1.2),
       };
@@ -1229,8 +1266,10 @@ export class StoryGameplaySystem {
 
     if (this.timeState === 'past' && !p.blockadeCleared && !p.core1Placed) {
       return {
-        title: 'Return to the Present [R]',
-        detail: 'Your repair changed the future! Press [R] to return to the operational railway and enter Substation 02.',
+        title: touch ? 'Tap Chrono to Return to the Present' : 'Return to the Present [R]',
+        detail: touch
+          ? 'Your repair changed the future! Tap Chrono to return to the operational railway and enter Substation 02.'
+          : 'Your repair changed the future! Press [R] to return to the operational railway and enter Substation 02.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-15.5, groundHeightAt(-15.5, -15.5), -15.5),
       };
@@ -1239,7 +1278,9 @@ export class StoryGameplaySystem {
     if (!p.blockadeCleared) {
       return {
         title: 'Enter Substation 02 & Clear Socket I',
-        detail: 'Proceed through the unlocked east Substation gate and move the steel crate blocking Socket I [F].',
+        detail: touch
+          ? 'Proceed through the unlocked east Substation gate and tap Magnet to move the steel crate blocking Socket I.'
+          : 'Proceed through the unlocked east Substation gate and move the steel crate blocking Socket I [F].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-17.2, groundHeightAt(-24, -18) + 0.4, -12.6),
       };
@@ -1248,7 +1289,9 @@ export class StoryGameplaySystem {
     if (!p.core1Placed) {
       return {
         title: 'Power Substation Intake Socket I',
-        detail: 'Use Magnetic Arm [F] to carry Conductive Power Core I onto Socket I.',
+        detail: touch
+          ? 'Tap Magnet to carry Conductive Power Core I onto Socket I.'
+          : 'Use Magnetic Arm [F] to carry Conductive Power Core I onto Socket I.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-13.8, groundHeightAt(-13.8, -8.5), -8.5),
       };
@@ -1259,11 +1302,17 @@ export class StoryGameplaySystem {
         title:
           this.timeState === 'past'
             ? 'Unseal Substation Coolant Bypass'
-            : 'Shift to the Past [R] inside Substation',
+            : touch
+              ? 'Tap Chrono inside Substation'
+              : 'Shift to the Past [R] inside Substation',
         detail:
           this.timeState === 'past'
-            ? 'Interact with the glowing Coolant Bypass Valve [E] near the west tank.'
-            : 'Use Chrono-Anchor [R] to unlock the jammed turbine coolant loop in the Past.',
+            ? touch
+              ? 'Tap Use on the glowing Coolant Bypass Valve near the west tank.'
+              : 'Interact with the glowing Coolant Bypass Valve [E] near the west tank.'
+            : touch
+              ? 'Tap Chrono to unlock the jammed turbine coolant loop in the Past.'
+              : 'Use Chrono-Anchor [R] to unlock the jammed turbine coolant loop in the Past.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-23.8, groundHeightAt(-24, -18) + 1.2, -14.7),
       };
@@ -1271,8 +1320,10 @@ export class StoryGameplaySystem {
 
     if (this.timeState === 'past' && !p.core2Placed) {
       return {
-        title: 'Return to the Present [R]',
-        detail: 'Press [R] to return to the Present and retrieve unlocked Reserve Power Core II.',
+        title: touch ? 'Tap Chrono to Return to the Present' : 'Return to the Present [R]',
+        detail: touch
+          ? 'Tap Chrono to return to the Present and retrieve unlocked Reserve Power Core II.'
+          : 'Press [R] to return to the Present and retrieve unlocked Reserve Power Core II.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-22.6, groundHeightAt(-24, -18) + 0.4, -19.8),
       };
@@ -1281,7 +1332,9 @@ export class StoryGameplaySystem {
     if (!p.core2Placed) {
       return {
         title: 'Insert Reserve Power Core II',
-        detail: 'Carry unlocked Core II [F] onto Harmonic Relay Socket II to unlock The Origin Gate.',
+        detail: touch
+          ? 'Carry unlocked Core II with Magnet onto Harmonic Relay Socket II to unlock The Origin Gate.'
+          : 'Carry unlocked Core II [F] onto Harmonic Relay Socket II to unlock The Origin Gate.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-20.4, groundHeightAt(-24, -18) + 0.4, -17.5),
       };
@@ -1289,8 +1342,9 @@ export class StoryGameplaySystem {
 
     return {
       title: 'Enter Level 4 · The Origin Chamber',
-      detail:
-        'Cross the northern viaduct past the open Origin Gate into the Central AI Chamber and interface with the Core [E].',
+      detail: touch
+        ? 'Cross the northern viaduct past the open Origin Gate into the Central AI Chamber and tap Use on the Core.'
+        : 'Cross the northern viaduct past the open Origin Gate into the Central AI Chamber and interface with the Core [E].',
       puzzlesSolved,
       targetPos: new THREE.Vector3(0, groundHeightAt(0, -104) + 0.2, -106.5),
     };

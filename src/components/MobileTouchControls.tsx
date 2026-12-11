@@ -108,7 +108,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 sm:px-6 sm:pb-6 select-none"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 md:px-6 md:pb-6 select-none"
       style={{
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
         paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
@@ -125,7 +125,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           onPointerCancel={handleStickPointerUp}
           role="application"
           aria-label="Movement thumbstick"
-          className={`relative flex h-28 w-28 sm:h-32 sm:w-32 touch-none items-center justify-center rounded-full border transition-colors ${
+          className={`relative flex h-28 w-28 md:h-32 md:w-32 touch-none items-center justify-center rounded-full border transition-colors ${
             stickActive
               ? 'border-cyan-300/75 bg-[#09131d]/72'
               : 'border-white/20 bg-[#09131d]/52'
@@ -179,6 +179,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 <button
                   type="button"
                   onPointerDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     onTriggerMagnet();
                   }}
@@ -200,6 +201,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 <button
                   type="button"
                   onPointerDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     onActivateChrono();
                   }}
@@ -228,10 +230,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             <button
               type="button"
               onPointerDown={(e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 onInteract();
               }}
-              aria-label={hud.nearbyInteractable?.label ?? 'Interact'}
+              aria-label={hud.nearbyInteractable?.label ?? 'Use'}
               className={`mb-2 flex h-14 w-14 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
                 hasInteractPrompt
                   ? 'border-cyan-200 bg-cyan-400 text-slate-950 shadow-xl'
@@ -247,6 +250,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             <button
               type="button"
               onPointerDown={(e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 onJump();
               }}

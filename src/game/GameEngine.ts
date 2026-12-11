@@ -184,9 +184,11 @@ export class GameEngine {
   private lastTouchY = 0;
   private touchDeviceDetected =
     typeof window !== 'undefined' &&
-    (navigator.maxTouchPoints > 0 ||
+    ('ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
       window.matchMedia?.('(pointer: coarse)').matches ||
-      window.innerWidth < 768);
+      window.innerWidth < 768 ||
+      (window.innerWidth <= 960 && window.innerHeight <= 520));
 
   // Game Flow & Narrative State
   private phase: GamePhase = 'menu';
@@ -393,6 +395,7 @@ export class GameEngine {
       }
     );
     this.storySystem.bindSceneWorld(this.world.group);
+    this.storySystem.setTouchMode(this.isTouchUiActive());
     this.scene.add(this.storySystem.root);
 
     // Wire story hooks into existing world terminals cleanly
@@ -406,7 +409,9 @@ export class GameEngine {
             this.sound.playMachineStartup();
             this.showLog(
               'Chrono-Anchor Synced',
-              'Unit R-07 recovered the Temporal Anchor module. Press [R] to shift into the Past and restore the Facility Exit breaker.'
+              this.isTouchUiActive()
+                ? 'Unit R-07 recovered the Temporal Anchor module. Tap Chrono to shift into the Past and restore the Facility Exit breaker.'
+                : 'Unit R-07 recovered the Temporal Anchor module. Press [R] to shift into the Past and restore the Facility Exit breaker.'
             );
           }
           if (this.phase === 'tutorial' && this.currentTutorialStep() === 'interact') {
@@ -421,7 +426,9 @@ export class GameEngine {
           this.progress.inspectedRailTerminal = true;
           this.showLog(
             'Sector 4 Freight Line · Temporal Trace Detected',
-            'Manifest shows Engineer Vance dropped a Magnetic Torque Spanner near the south cargo yard before shutdown. Activate Chrono-Anchor [R] to intervene in the Past.'
+            this.isTouchUiActive()
+              ? 'Manifest shows Engineer Vance dropped a Magnetic Torque Spanner near the south cargo yard before shutdown. Tap Chrono to intervene in the Past.'
+              : 'Manifest shows Engineer Vance dropped a Magnetic Torque Spanner near the south cargo yard before shutdown. Activate Chrono-Anchor [R] to intervene in the Past.'
           );
           this.saveCurrentGame();
           this.pushHudState(true);
@@ -432,12 +439,16 @@ export class GameEngine {
           if (!this.progress.core1Placed) {
             this.showLog(
               'Substation 02 Relay',
-              'Intake Socket I is offline. Clear the crate blocking Socket I and use Magnetic Arm [F] to insert Power Core I.'
+              this.isTouchUiActive()
+                ? 'Intake Socket I is offline. Clear the crate blocking Socket I and tap Magnet to insert Power Core I.'
+                : 'Intake Socket I is offline. Clear the crate blocking Socket I and use Magnetic Arm [F] to insert Power Core I.'
             );
           } else if (!this.progress.pulledPastValve) {
             this.showLog(
               'Substation 02 Diagnostic',
-              'Main coolant loop is corroded and seized in the Present. Use Chrono-Anchor [R] to open the bypass valve in the Past!'
+              this.isTouchUiActive()
+                ? 'Main coolant loop is corroded and seized in the Present. Tap Chrono to open the bypass valve in the Past!'
+                : 'Main coolant loop is corroded and seized in the Present. Use Chrono-Anchor [R] to open the bypass valve in the Past!'
             );
           }
           this.saveCurrentGame();
@@ -716,7 +727,9 @@ export class GameEngine {
     this.saveCurrentGame();
     this.showLog(
       'Level 1 · The Awakening',
-      'Shift to the Past [R] to activate the Facility Exit Breaker [E] and open the way north.'
+      this.isTouchUiActive()
+        ? 'Tap Chrono to shift to the Past, then tap Use on the Facility Exit Breaker to open the way north.'
+        : 'Shift to the Past [R] to activate the Facility Exit Breaker [E] and open the way north.'
     );
     this.pushHudState(true);
   }
@@ -746,7 +759,9 @@ export class GameEngine {
       this.saveCurrentGame();
       this.showLog(
         'Calibration Complete · Level 1 Objective',
-        'Shift to the Past [R] inside the Awakening Bay to activate the Auxiliary Exit Breaker [E].'
+        this.isTouchUiActive()
+          ? 'Tap Chrono inside the Awakening Bay to shift to the Past and tap Use on the Auxiliary Exit Breaker.'
+          : 'Shift to the Past [R] inside the Awakening Bay to activate the Auxiliary Exit Breaker [E].'
       );
     } else {
       this.phase = this.previousActivePhase;
@@ -808,7 +823,9 @@ export class GameEngine {
     this.saveCurrentGame();
     this.showLog(
       'Campaign Reset · Level 1',
-      'Unit R-07 reinitialized at the Awakening Pad. Shift to the Past [R] to unseal the Facility Exit.'
+      this.isTouchUiActive()
+        ? 'Unit R-07 reinitialized at the Awakening Pad. Tap Chrono to shift to the Past and unseal the Facility Exit.'
+        : 'Unit R-07 reinitialized at the Awakening Pad. Shift to the Past [R] to unseal the Facility Exit.'
     );
     this.pushHudState(true);
   }
@@ -848,6 +865,7 @@ export class GameEngine {
 
   public applySettings(next: GameSettings, persist = true, notify = true) {
     this.settings = { ...next };
+    this.storySystem?.setTouchMode(this.isTouchUiActive());
     this.sound.syncSettings(this.settings.soundEnabled, this.settings.soundVolume);
     const enableShadows = !this.isSoftwareGl && this.settings.shadowsEnabled;
     if (this.renderer) {
@@ -901,7 +919,13 @@ export class GameEngine {
   public activateChronoAnchor() {
     if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
     if (!this.progress.chronoUnlocked) {
-      this.showLog('Chrono-Anchor Locked', 'Inspect the Awakening Relay Pod [E] first to synchronize your temporal anchor.', 4.0);
+      this.showLog(
+        'Chrono-Anchor Locked',
+        this.isTouchUiActive()
+          ? 'Inspect the Awakening Relay Pod (tap Use) first to synchronize your temporal anchor.'
+          : 'Inspect the Awakening Relay Pod [E] first to synchronize your temporal anchor.',
+        4.0
+      );
       return;
     }
     if (this.chronoCooldown > 0) return;
@@ -1074,15 +1098,15 @@ export class GameEngine {
       interact: {
         title: 'Data Link',
         instruction: touchUi
-          ? 'Walk to the glowing Awakening Relay Pod and tap Interact.'
+          ? 'Walk to the glowing Awakening Relay Pod and tap Use.'
           : 'Walk to the glowing Awakening Relay Pod and press E.',
-        keyHint: touchUi ? 'Interact' : 'E',
+        keyHint: touchUi ? 'Use' : 'E',
         progressRatio: this.tutInteracted ? 1 : 0,
       },
       chrono: {
         title: 'Chrono-Anchor Pulse',
         instruction: touchUi
-          ? 'Tap Chrono-Anchor to test shifting into the Past timeline.'
+          ? 'Tap Chrono on the right to test shifting into the Past timeline.'
           : 'Press R to test your newly synced Chrono-Anchor.',
         keyHint: touchUi ? 'Chrono' : 'R',
         progressRatio: this.tutChronoUsed ? 1 : 0,
@@ -1175,6 +1199,18 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+
+    const detected =
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      width < 768 ||
+      (width <= 960 && height <= 520);
+    if (detected !== this.touchDeviceDetected) {
+      this.touchDeviceDetected = detected;
+      this.storySystem?.setTouchMode(this.isTouchUiActive());
+      this.pushHudState(true);
+    }
   };
 
   private handleContextLost = (e: Event) => {
@@ -1213,6 +1249,7 @@ export class GameEngine {
   private handleGlobalFirstTouch = () => {
     if (!this.touchDeviceDetected) {
       this.touchDeviceDetected = true;
+      this.storySystem?.setTouchMode(this.isTouchUiActive());
       this.pushHudState(true);
     }
   };
@@ -1271,7 +1308,7 @@ export class GameEngine {
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
 
-    if (!this.pointerLocked && this.renderer.domElement.requestPointerLock) {
+    if (!this.isTouchUiActive() && !this.pointerLocked && this.renderer.domElement.requestPointerLock) {
       try {
         const res = this.renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
         if (res && typeof res.catch === 'function') {

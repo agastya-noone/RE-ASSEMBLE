@@ -65,7 +65,11 @@ const INITIAL_HUD_STATE: GameHudState = {
   soundEnabled: true,
   touchDeviceDetected:
     typeof window !== 'undefined' &&
-    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768),
+    ('ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      window.innerWidth < 768 ||
+      (window.innerWidth <= 960 && window.innerHeight <= 520)),
   webglError: null,
 };
 

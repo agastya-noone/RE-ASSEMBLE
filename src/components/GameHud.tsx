@@ -227,9 +227,15 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
 
             <div className="mt-1 flex items-center gap-3">
-              <kbd className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
-                {hud.tutorial.keyHint}
-              </kbd>
+              {touchActive ? (
+                <span className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2.5 py-1 text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+                  {hud.tutorial.keyHint}
+                </span>
+              ) : (
+                <kbd className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+                  {hud.tutorial.keyHint}
+                </kbd>
+              )}
               <div>
                 <p className="font-display text-xs sm:text-sm font-bold text-slate-50">
                   {hud.tutorial.title}
@@ -251,7 +257,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Center-bottom non-blocking prompts, abilities, logs, and controls */}
       <div
         className={`relative z-10 flex flex-col items-center justify-end gap-2.5 ${
-          touchActive && !hud.outOfBounds ? 'pb-36 sm:pb-40' : ''
+          touchActive && !hud.outOfBounds ? 'pb-32 md:pb-36' : ''
         }`}
       >
         {hud.webglError && (
@@ -288,7 +294,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {hud.activeLog && !hud.outOfBounds && (
           <div
-            className="pointer-events-auto relative w-full max-w-md sm:max-w-lg rounded-xl border border-cyan-400/35 px-4 py-3 pr-11"
+            className="touch-scroll-panel pointer-events-auto relative max-h-32 sm:max-h-44 w-full max-w-sm sm:max-w-lg overflow-y-auto rounded-xl border border-cyan-400/35 px-4 py-3 pr-11"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
           >
             <button
