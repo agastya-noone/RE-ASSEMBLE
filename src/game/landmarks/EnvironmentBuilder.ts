@@ -1,0 +1,1239 @@
+import * as THREE from 'three';
+import type { AssetManager } from '../assets/AssetManager';
+import type { WorldMaterials } from '../materials';
+import { CollisionWorld, groundHeightAt } from '../physics';
+import type { InteractableTarget } from '../types';
+import {
+  createDetailedTerminalProp,
+  type GeoTracker,
+  type PulsingMeshEntry,
+  seededRandom,
+} from './shared';
+
+export interface AnimatedRingEntry {
+  mesh: THREE.Object3D;
+  speedX: number;
+  speedY: number;
+  speedZ: number;
+}
+
+export function buildStartPadAndGantry(
+  mats: WorldMaterials,
+  collisions: CollisionWorld,
+  trackGeo: GeoTracker,
+  localMaterials: THREE.Material[],
+  pulsingMeshes: PulsingMeshEntry[],
+  interactables: InteractableTarget[],
+  assetManager?: AssetManager
+): THREE.Group {
+  const startGroup = new THREE.Group();
+  startGroup.name = 'AwakeningPad';
+  const startY = groundHeightAt(0, 18);
+
+  // Two-step octagonal concrete landing pad
+  const padLowerGeo = trackGeo(new THREE.CylinderGeometry(6.1, 6.6, 0.24, 8));
+  const padLower = new THREE.Mesh(padLowerGeo, mats.concreteDark);
+  padLower.position.set(0, startY + 0.04, 18);
+  padLower.receiveShadow = true;
+  startGroup.add(padLower);
+
+  const padGeo = trackGeo(new THREE.CylinderGeometry(5.55, 5.85, 0.28, 8));
+  const padMesh = new THREE.Mesh(padGeo, mats.concreteWeathered);
+  padMesh.position.set(0, startY + 0.19, 18);
+  padMesh.receiveShadow = true;
+  padMesh.castShadow = true;
+  startGroup.add(padMesh);
+
+  collisions.addCylinder({
+    id: 'awakening-pad',
+    x: 0,
+    z: 18,
+    radius: 5.7,
+    minY: startY - 0.5,
+    maxY: startY + 0.33,
+    walkable: true,
+  });
+
+  // Glowing cyan boot-up ring inlaid with steel bezel
+  const bezelGeo = trackGeo(new THREE.RingGeometry(2.02, 2.48, 32));
+  bezelGeo.rotateX(-Math.PI / 2);
+  const bezelMat = mats.steelDark.clone();
+  bezelMat.polygonOffset = true;
+  bezelMat.polygonOffsetFactor = -1;
+  bezelMat.polygonOffsetUnits = -1;
+  localMaterials.push(bezelMat);
+  const bezelRing = new THREE.Mesh(bezelGeo, bezelMat);
+  bezelRing.position.set(0, startY + 0.335, 18);
+  startGroup.add(bezelRing);
+
+  const ringGeo = trackGeo(new THREE.RingGeometry(2.12, 2.34, 32));
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = mats.cyanBeacon.clone();
+  ringMat.polygonOffset = true;
+  ringMat.polygonOffsetFactor = -2;
+  ringMat.polygonOffsetUnits = -2;
+  localMaterials.push(ringMat);
+  const bootRing = new THREE.Mesh(ringGeo, ringMat);
+  bootRing.position.set(0, startY + 0.34, 18);
+  startGroup.add(bootRing);
+
+  // Detailed Industrial Overhead Gantry Crane behind pad (z = 23) -> industrial_crane.glb
+  const gantry = new THREE.Group();
+  gantry.name = 'IndustrialCraneProceduralFallback';
+
+  const footingGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.55, 1.5));
+  const legChordGeo = trackGeo(new THREE.BoxGeometry(0.22, 5.2, 0.22));
+  const braceGeo = trackGeo(new THREE.BoxGeometry(0.1, 1.25, 0.1));
+
+  for (const side of [-1, 1]) {
+    const px = side * 4.3;
+    const legGroup = new THREE.Group();
+    legGroup.position.set(px, 0, 0);
+    if (side === 1) legGroup.rotation.z = 0.06;
+
+    const footing = new THREE.Mesh(footingGeo, mats.concreteDark);
+    footing.position.y = 0.25;
+    footing.castShadow = true;
+    footing.receiveShadow = true;
+    legGroup.add(footing);
+
+    // 4-post lattice tower column
+    for (const cx of [-0.36, 0.36]) {
+      for (const cz of [-0.36, 0.36]) {
+        const chord = new THREE.Mesh(legChordGeo, mats.steelDark);
+        chord.position.set(cx, 2.8, cz);
+        chord.castShadow = true;
+        legGroup.add(chord);
+      }
+    }
+
+    // Diagonal truss cross-braces
+    for (let by = 0.9; by <= 4.4; by += 1.15) {
+      const braceF = new THREE.Mesh(braceGeo, mats.steelRusted);
+      braceF.position.set(0, by, 0.36);
+      braceF.rotation.z = 0.72;
+      legGroup.add(braceF);
+
+      const braceB = new THREE.Mesh(braceGeo, mats.steelRusted);
+      braceB.position.set(0, by, -0.36);
+      braceB.rotation.z = -0.72;
+      legGroup.add(braceB);
+    }
+
+    gantry.add(legGroup);
+  }
+
+  collisions.addBox({
+    id: 'start-arch-l',
+    minX: -4.95,
+    maxX: -3.65,
+    minY: startY,
+    maxY: startY + 5.3,
+    minZ: 22.35,
+    maxZ: 23.65,
+  });
+  collisions.addBox({
+    id: 'start-arch-r',
+    minX: 3.65,
+    maxX: 4.95,
+    minY: startY,
+    maxY: startY + 5.1,
+    minZ: 22.35,
+    maxZ: 23.65,
+  });
+
+  // Top bridge girder + hoist trolley + hanging hook cable
+  const girderGroup = new THREE.Group();
+  girderGroup.position.set(0, 5.4, 0);
+  girderGroup.rotation.z = -0.04;
+
+  const girderGeo = trackGeo(new THREE.BoxGeometry(10.4, 0.65, 0.95));
+  const girder = new THREE.Mesh(girderGeo, mats.industrialYellow);
+  girder.castShadow = true;
+  girderGroup.add(girder);
+
+  const trolleyGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.42, 1.1));
+  const trolley = new THREE.Mesh(trolleyGeo, mats.steelDark);
+  trolley.position.set(1.4, -0.25, 0);
+  trolley.castShadow = true;
+  girderGroup.add(trolley);
+
+  const hoistCableGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 6));
+  const hoistCable = new THREE.Mesh(hoistCableGeo, mats.steelBrushed);
+  hoistCable.position.set(1.4, -1.45, 0);
+  girderGroup.add(hoistCable);
+
+  const hookBlockGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.36, 0.24));
+  const hookBlock = new THREE.Mesh(hookBlockGeo, mats.industrialYellow);
+  hookBlock.position.set(1.4, -2.55, 0);
+  girderGroup.add(hookBlock);
+
+  const craneBeaconMat = mats.amberBeacon.clone();
+  localMaterials.push(craneBeaconMat);
+  const beaconGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 10));
+  const craneBeacon = new THREE.Mesh(beaconGeo, craneBeaconMat);
+  craneBeacon.position.set(-4.3, 0.42, 0);
+  girderGroup.add(craneBeacon);
+  pulsingMeshes.push({ mesh: craneBeacon, mat: craneBeaconMat, baseIntensity: 1.5, flicker: true });
+
+  gantry.add(girderGroup);
+  if (assetManager) {
+    const craneAnchor = assetManager.mountWithFallback({
+      assetId: 'industrial_crane',
+      fallbackGroup: gantry,
+      transform: { groundBottom: true, centerXZ: true },
+    });
+    craneAnchor.anchor.position.set(0, startY, 23);
+    startGroup.add(craneAnchor.anchor);
+  } else {
+    gantry.position.set(0, startY, 23);
+    startGroup.add(gantry);
+  }
+
+  // Awakening Relay Pod (-3.8, 16)
+  const podGroup = createDetailedTerminalProp(
+    -3.8,
+    startY + 0.32,
+    16,
+    mats,
+    trackGeo,
+    localMaterials,
+    pulsingMeshes,
+    'cyan'
+  );
+  startGroup.add(podGroup.group);
+  collisions.addCylinder({
+    id: 'awakening-pod-col',
+    x: -3.8,
+    z: 16,
+    radius: 0.6,
+    minY: startY,
+    maxY: startY + 1.9,
+  });
+  interactables.push({
+    id: 'awakening-pod',
+    label: 'Inspect Awakening Pod',
+    title: 'Unit R-07 Awakening Pod',
+    description:
+      'Power reserves stabilized at 34%. Long-range telemetry detects an active resonance signal from The Origin to the north.',
+    position: new THREE.Vector3(-3.8, startY + 1.1, 16),
+    radius: 2.8,
+    activated: false,
+    onActivate: () => {
+      podGroup.beaconMat.emissive.setHex(0x38f2ff);
+      podGroup.beaconMat.emissiveIntensity = 2.6;
+    },
+  });
+
+  return startGroup;
+}
+
+export function buildRuinsAndBuildings(
+  mats: WorldMaterials,
+  collisions: CollisionWorld,
+  trackGeo: GeoTracker,
+  assetManager?: AssetManager
+): THREE.Group {
+  const ruinsGroup = new THREE.Group();
+  ruinsGroup.name = 'AbandonedRuinsAndBuildings';
+
+  // =========================================================================
+  // 1. CORRUGATED CARGO CONTAINERS WITH RIBS & LOCKING BARS
+  // =========================================================================
+  const containers: {
+    x: number;
+    z: number;
+    w: number;
+    h: number;
+    d: number;
+    rotY: number;
+    mat: THREE.MeshStandardMaterial;
+  }[] = [
+    { x: 14.5, z: 9.0, w: 2.6, h: 2.1, d: 5.2, rotY: 0.18, mat: mats.industrialYellow },
+    { x: 18.2, z: 7.4, w: 2.6, h: 1.4, d: 4.4, rotY: -0.25, mat: mats.industrialTeal },
+    { x: 22.0, z: -15.5, w: 2.8, h: 2.2, d: 5.6, rotY: 0.08, mat: mats.steelRusted },
+    { x: 25.5, z: -18.2, w: 2.8, h: 2.2, d: 5.2, rotY: -0.4, mat: mats.industrialYellow },
+    { x: -12.5, z: 11.5, w: 2.2, h: 1.35, d: 2.2, rotY: 0.3, mat: mats.industrialTeal },
+  ];
+
+  const ribGeo = trackGeo(new THREE.BoxGeometry(0.1, 1, 0.12));
+  const cornerPostGeo = trackGeo(new THREE.BoxGeometry(0.18, 1, 0.18));
+  const lockBarGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 1, 6));
+
+  containers.forEach((c, idx) => {
+    const cy = groundHeightAt(c.x, c.z);
+    const cGroup = new THREE.Group();
+    cGroup.position.set(c.x, cy + c.h / 2 - 0.06, c.z);
+    cGroup.rotation.y = c.rotY;
+
+    const bodyGeo = trackGeo(new THREE.BoxGeometry(c.w, c.h, c.d));
+    const mesh = new THREE.Mesh(bodyGeo, c.mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    cGroup.add(mesh);
+
+    // Corner structural frame posts
+    for (const sx of [-c.w / 2 + 0.06, c.w / 2 - 0.06]) {
+      for (const sz of [-c.d / 2 + 0.06, c.d / 2 - 0.06]) {
+        const post = new THREE.Mesh(cornerPostGeo, mats.steelDark);
+        post.position.set(sx, 0, sz);
+        post.scale.set(1, c.h + 0.04, 1);
+        cGroup.add(post);
+      }
+    }
+
+    // Corrugated steel vertical ribs along sides
+    const ribCount = Math.max(3, Math.floor(c.d / 0.55));
+    for (let r = 0; r < ribCount; r++) {
+      const rz = -c.d / 2 + 0.4 + (r / Math.max(1, ribCount - 1)) * (c.d - 0.8);
+      for (const sx of [-c.w / 2 - 0.02, c.w / 2 + 0.02]) {
+        const rib = new THREE.Mesh(ribGeo, c.mat);
+        rib.position.set(sx, 0, rz);
+        rib.scale.set(1, c.h * 0.88, 1);
+        cGroup.add(rib);
+      }
+    }
+
+    // Rear locking bars on +Z door end
+    for (const lx of [-0.35, 0.35]) {
+      const bar = new THREE.Mesh(lockBarGeo, mats.steelBrushed);
+      bar.position.set(lx, 0, c.d / 2 + 0.04);
+      bar.scale.set(1, c.h * 0.85, 1);
+      cGroup.add(bar);
+    }
+
+    // Organic moss patch on top
+    const mossGeo = trackGeo(new THREE.DodecahedronGeometry(0.55, 1));
+    const moss = new THREE.Mesh(mossGeo, mats.mossGreen);
+    moss.position.set(0.15, c.h / 2 + 0.04, -0.2);
+    moss.scale.set(c.w * 0.45, 0.16, c.d * 0.35);
+    cGroup.add(moss);
+
+    ruinsGroup.add(cGroup);
+
+    const halfX = (Math.abs(Math.cos(c.rotY)) * c.w + Math.abs(Math.sin(c.rotY)) * c.d) * 0.5;
+    const halfZ = (Math.abs(Math.sin(c.rotY)) * c.w + Math.abs(Math.cos(c.rotY)) * c.d) * 0.5;
+    collisions.addBox({
+      id: `container-${idx}`,
+      minX: c.x - halfX,
+      maxX: c.x + halfX,
+      minY: cy - 0.4,
+      maxY: cy + c.h - 0.06,
+      minZ: c.z - halfZ,
+      maxZ: c.z + halfZ,
+      walkable: true,
+    });
+  });
+
+  // =========================================================================
+  // 2. ABANDONED CONCRETE BUILDING SHELL & BROKEN OVERPASS -> industrial_building.glb
+  // =========================================================================
+  const bldgY = groundHeightAt(24, -29);
+  const bldgGroup = new THREE.Group();
+  bldgGroup.name = 'IndustrialBuildingProceduralFallback';
+
+  // Concrete building floor foundation
+  const floorGeo = trackGeo(new THREE.BoxGeometry(10.5, 0.35, 8.2));
+  const floor = new THREE.Mesh(floorGeo, mats.concreteDark);
+  floor.position.set(0, 0.12, 0);
+  floor.receiveShadow = true;
+  bldgGroup.add(floor);
+
+  // Broken north concrete wall with blown-out window frames & exposed rebar
+  const wallLeftGeo = trackGeo(new THREE.BoxGeometry(3.4, 3.6, 0.55));
+  const wallRightGeo = trackGeo(new THREE.BoxGeometry(3.2, 2.7, 0.55));
+  const wallSillGeo = trackGeo(new THREE.BoxGeometry(3.9, 1.1, 0.55));
+  const rebarGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.9, 6));
+
+  const wLeft = new THREE.Mesh(wallLeftGeo, mats.concreteWeathered);
+  wLeft.position.set(-3.4, 1.9, -3.6);
+  wLeft.castShadow = true;
+  wLeft.receiveShadow = true;
+  bldgGroup.add(wLeft);
+
+  const wSill = new THREE.Mesh(wallSillGeo, mats.concreteWeathered);
+  wSill.position.set(0.2, 0.65, -3.6);
+  wSill.castShadow = true;
+  wSill.receiveShadow = true;
+  bldgGroup.add(wSill);
+
+  const wRight = new THREE.Mesh(wallRightGeo, mats.concreteWeathered);
+  wRight.position.set(3.5, 1.45, -3.6);
+  wRight.castShadow = true;
+  wRight.receiveShadow = true;
+  bldgGroup.add(wRight);
+
+  // Exposed rusted steel rebar rods jutting out of broken concrete wall tops
+  for (const [rx, ry, rz, tilt] of [
+    [-2.1, 3.8, -3.6, 0.25],
+    [-1.85, 3.7, -3.55, -0.18],
+    [2.6, 2.95, -3.6, 0.32],
+    [3.1, 2.9, -3.58, -0.22],
+    [4.1, 2.95, -3.62, 0.14],
+  ]) {
+    const rod = new THREE.Mesh(rebarGeo, mats.steelRusted);
+    rod.position.set(rx, ry, rz);
+    rod.rotation.z = tilt;
+    bldgGroup.add(rod);
+  }
+
+  // Collapsed overpass concrete pillars & cracked deck slab
+  const colGeo = trackGeo(new THREE.CylinderGeometry(0.92, 1.12, 7.0, 16));
+  const capGeo = trackGeo(new THREE.BoxGeometry(6.2, 1.05, 2.6));
+
+  const pillar1 = new THREE.Mesh(colGeo, mats.concreteWeathered);
+  pillar1.position.set(-4.0, 3.5, 1.0);
+  pillar1.castShadow = true;
+  pillar1.receiveShadow = true;
+  bldgGroup.add(pillar1);
+
+  const pillar2 = new THREE.Mesh(colGeo, mats.concreteWeathered);
+  pillar2.position.set(3.0, 3.3, -1.0);
+  pillar2.rotation.z = -0.1;
+  pillar2.castShadow = true;
+  bldgGroup.add(pillar2);
+
+  const capBeam = new THREE.Mesh(capGeo, mats.concreteDark);
+  capBeam.position.set(-0.5, 6.9, 0);
+  capBeam.rotation.set(0, 0.24, -0.07);
+  capBeam.castShadow = true;
+  bldgGroup.add(capBeam);
+
+  // Steel I-beam girder resting diagonally off the broken wall
+  const fallenGirderGeo = trackGeo(new THREE.BoxGeometry(5.8, 0.34, 0.34));
+  const fallenGirder = new THREE.Mesh(fallenGirderGeo, mats.steelRusted);
+  fallenGirder.position.set(0.6, 1.35, 2.6);
+  fallenGirder.rotation.set(0, -0.3, -0.28);
+  fallenGirder.castShadow = true;
+  bldgGroup.add(fallenGirder);
+
+  if (assetManager) {
+    const buildingAnchor = assetManager.mountWithFallback({
+      assetId: 'industrial_building',
+      fallbackGroup: bldgGroup,
+      transform: { groundBottom: true, centerXZ: true },
+    });
+    buildingAnchor.anchor.position.set(24, bldgY, -30);
+    ruinsGroup.add(buildingAnchor.anchor);
+  } else {
+    bldgGroup.position.set(24, bldgY, -30);
+    ruinsGroup.add(bldgGroup);
+  }
+
+  collisions.addCylinder({
+    id: 'overpass-p1',
+    x: 20,
+    z: -29,
+    radius: 1.1,
+    minY: bldgY,
+    maxY: bldgY + 7.0,
+  });
+  collisions.addCylinder({
+    id: 'overpass-p2',
+    x: 27,
+    z: -31,
+    radius: 1.1,
+    minY: bldgY,
+    maxY: bldgY + 6.6,
+  });
+  collisions.addBox({
+    id: 'ruined-building-wall',
+    minX: 18.8,
+    maxX: 29.2,
+    minY: bldgY,
+    maxY: bldgY + 3.8,
+    minZ: -34.0,
+    maxZ: -33.2,
+  });
+
+  // Additional broken concrete wall ruin on west flank (-12, -36)
+  const westWallY = groundHeightAt(-13, -36);
+  const westWallGroup = new THREE.Group();
+  westWallGroup.position.set(-13, westWallY, -36);
+  westWallGroup.rotation.y = 0.28;
+
+  const ww1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 2.4, 0.55)), mats.concreteWeathered);
+  ww1.position.y = 1.15;
+  ww1.castShadow = true;
+  ww1.receiveShadow = true;
+  westWallGroup.add(ww1);
+
+  const wwButtress = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.85, 2.9, 1.2)), mats.concreteDark);
+  wwButtress.position.set(-2.2, 1.4, 0);
+  wwButtress.castShadow = true;
+  westWallGroup.add(wwButtress);
+
+  for (const rx of [-1.0, -0.6, 0.8, 1.4]) {
+    const r = new THREE.Mesh(rebarGeo, mats.steelRusted);
+    r.position.set(rx, 2.55, 0);
+    r.rotation.z = (rx % 2 === 0 ? 1 : -1) * 0.22;
+    westWallGroup.add(r);
+  }
+  ruinsGroup.add(westWallGroup);
+  collisions.addBox({
+    id: 'west-ruin-wall',
+    minX: -15.6,
+    maxX: -10.4,
+    minY: westWallY,
+    maxY: westWallY + 2.8,
+    minZ: -37.2,
+    maxZ: -34.8,
+  });
+
+  // =========================================================================
+  // 3. REINFORCED INDUSTRIAL SUPPLY CRATES (Walkable Stepping Obstacles)
+  // =========================================================================
+  const cratePositions: [number, number, number][] = [
+    [4.5, 10.5, 1.1],
+    [-5.8, 7.2, 1.35],
+    [8.2, -13.5, 1.5],
+    [-6.5, -24.0, 1.2],
+    [11.5, -34.0, 1.4],
+  ];
+  cratePositions.forEach(([cx, cz, size], idx) => {
+    const cy = groundHeightAt(cx, cz);
+    const crateGroup = new THREE.Group();
+    crateGroup.position.set(cx, cy + size / 2 - 0.05, cz);
+
+    const core = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(size * 0.92, size * 0.92, size * 0.92)),
+      idx % 2 === 0 ? mats.concreteWeathered : mats.industrialTeal
+    );
+    core.castShadow = true;
+    core.receiveShadow = true;
+    crateGroup.add(core);
+
+    const frame = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(size, size * 0.16, size)),
+      mats.steelDark
+    );
+    frame.position.y = size * 0.42;
+    frame.castShadow = true;
+    crateGroup.add(frame);
+
+    const baseFrame = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(size, size * 0.16, size)),
+      mats.steelDark
+    );
+    baseFrame.position.y = -size * 0.42;
+    crateGroup.add(baseFrame);
+
+    ruinsGroup.add(crateGroup);
+
+    collisions.addBox({
+      id: `crate-${idx}`,
+      minX: cx - size / 2,
+      maxX: cx + size / 2,
+      minY: cy - 0.3,
+      maxY: cy + size - 0.05,
+      minZ: cz - size / 2,
+      maxZ: cz + size / 2,
+      walkable: true,
+    });
+  });
+
+  return ruinsGroup;
+}
+
+export function buildOriginGateAndMegastructure(
+  mats: WorldMaterials,
+  collisions: CollisionWorld,
+  trackGeo: GeoTracker,
+  localMaterials: THREE.Material[],
+  pulsingMeshes: PulsingMeshEntry[],
+  animatedRings: AnimatedRingEntry[],
+  interactables: InteractableTarget[],
+  assetManager?: AssetManager
+): THREE.Group {
+  const gateAndOrigin = new THREE.Group();
+  gateAndOrigin.name = 'GateAndTheOrigin';
+  const gateY = groundHeightAt(0, -52);
+
+  // =========================================================================
+  // 1. SEALED ORIGIN GATE PLAZA (z = -52)
+  // =========================================================================
+  const plazaLower = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(11.3, 11.8, 0.25, 16)),
+    mats.concreteDark
+  );
+  plazaLower.position.set(0, gateY + 0.02, -52);
+  plazaLower.receiveShadow = true;
+  gateAndOrigin.add(plazaLower);
+
+  const plaza = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(10.5, 10.9, 0.32, 16)),
+    mats.concreteWeathered
+  );
+  plaza.position.set(0, gateY + 0.16, -52);
+  plaza.receiveShadow = true;
+  gateAndOrigin.add(plaza);
+
+  collisions.addCylinder({
+    id: 'gate-plaza',
+    x: 0,
+    z: -52,
+    radius: 10.6,
+    minY: gateY - 0.5,
+    maxY: gateY + 0.32,
+    walkable: true,
+  });
+
+  // Armored Monolith Gate Buttresses, Lintel, Blast Doors & Seal -> origin_gate.glb
+  const gateStructureGroup = new THREE.Group();
+  gateStructureGroup.name = 'OriginGateProceduralFallback';
+
+  const pillarGeo = trackGeo(new THREE.BoxGeometry(3.2, 11.6, 3.2));
+  const ribGeo = trackGeo(new THREE.BoxGeometry(3.55, 0.38, 3.55));
+  for (const side of [-1, 1]) {
+    const gx = side * 6.5;
+    const tower = new THREE.Mesh(pillarGeo, mats.originMonolith);
+    tower.position.set(gx, 5.75, 0);
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    gateStructureGroup.add(tower);
+
+    for (const ry of [2.0, 5.5, 9.0, 11.2]) {
+      const collar = new THREE.Mesh(ribGeo, mats.originTrim);
+      collar.position.set(gx, ry, 0);
+      gateStructureGroup.add(collar);
+    }
+  }
+
+  collisions.addBox({
+    id: 'gate-pillar-l',
+    minX: -8.1,
+    maxX: -4.9,
+    minY: gateY,
+    maxY: gateY + 11.5,
+    minZ: -56.6,
+    maxZ: -53.4,
+  });
+  collisions.addBox({
+    id: 'gate-pillar-r',
+    minX: 4.9,
+    maxX: 8.1,
+    minY: gateY,
+    maxY: gateY + 11.5,
+    minZ: -56.6,
+    maxZ: -53.4,
+  });
+
+  const lintel = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(17.8, 2.5, 3.8)),
+    mats.originMonolith
+  );
+  lintel.position.set(0, 11.8, 0);
+  lintel.castShadow = true;
+  gateStructureGroup.add(lintel);
+
+  // Heavy Ribbed Blast Doors with Hydraulic Locking Rams
+  const doorPanelGeo = trackGeo(new THREE.BoxGeometry(4.75, 8.9, 1.1));
+  const doorRibGeo = trackGeo(new THREE.BoxGeometry(4.4, 0.32, 1.32));
+  const ramGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 2.2, 10));
+  ramGeo.rotateZ(Math.PI / 2);
+
+  for (const side of [-1, 1]) {
+    const dx = side * 2.42;
+    const doorWing = new THREE.Group();
+    doorWing.name = side === -1 ? 'OriginDoorLeft' : 'OriginDoorRight';
+
+    const door = new THREE.Mesh(doorPanelGeo, mats.steelDark);
+    door.position.set(dx, 4.5, -0.1);
+    door.castShadow = true;
+    door.receiveShadow = true;
+    doorWing.add(door);
+
+    for (const ry of [1.8, 4.5, 7.2]) {
+      const dRib = new THREE.Mesh(doorRibGeo, mats.originTrim);
+      dRib.position.set(dx, ry, -0.1);
+      doorWing.add(dRib);
+    }
+
+    const ram = new THREE.Mesh(ramGeo, mats.steelBrushed);
+    ram.position.set(side * 4.3, 4.8, 0.65);
+    doorWing.add(ram);
+
+    gateStructureGroup.add(doorWing);
+  }
+
+  collisions.addBox({
+    id: 'origin-locked-door',
+    minX: -5.0,
+    maxX: 5.0,
+    minY: gateY,
+    maxY: gateY + 9.2,
+    minZ: -55.8,
+    maxZ: -54.4,
+  });
+
+  // Armored Seal Emblem + Ring
+  const sealMat = mats.amberBeacon.clone();
+  localMaterials.push(sealMat);
+  const sealRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.35, 0.14, 10, 24)),
+    mats.originTrim
+  );
+  sealRing.position.set(0, 4.8, 0.68);
+  gateStructureGroup.add(sealRing);
+
+  const sealCore = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 1)), sealMat);
+  sealCore.position.set(0, 4.8, 0.75);
+  gateStructureGroup.add(sealCore);
+  pulsingMeshes.push({ mesh: sealCore, mat: sealMat, baseIntensity: 1.7 });
+
+  if (assetManager) {
+    const gateAnchor = assetManager.mountWithFallback({
+      assetId: 'origin_gate',
+      fallbackGroup: gateStructureGroup,
+      transform: { groundBottom: true, centerXZ: true },
+    });
+    gateAnchor.anchor.position.set(0, gateY, -55);
+    gateAndOrigin.add(gateAnchor.anchor);
+  } else {
+    gateStructureGroup.position.set(0, gateY, -55);
+    gateAndOrigin.add(gateStructureGroup);
+  }
+
+  // Interactive Gate Console at (4.4, -49.5)
+  const gateTerm = createDetailedTerminalProp(
+    4.4,
+    gateY + 0.3,
+    -49.5,
+    mats,
+    trackGeo,
+    localMaterials,
+    pulsingMeshes,
+    'amber'
+  );
+  gateAndOrigin.add(gateTerm.group);
+  collisions.addCylinder({
+    id: 'gate-term-col',
+    x: 4.4,
+    z: -49.5,
+    radius: 0.58,
+    minY: gateY,
+    maxY: gateY + 2.0,
+  });
+  interactables.push({
+    id: 'origin-gate-console',
+    label: 'Scan Origin Seal',
+    title: 'Origin Access Gate',
+    description:
+      'SEALED: Three harmonic power nodes offline. Beyond the chasm, The Origin reactor core continues an automated standby cycle.',
+    position: new THREE.Vector3(4.4, gateY + 1.1, -49.5),
+    radius: 2.9,
+    activated: false,
+    onActivate: () => {
+      gateTerm.beaconMat.color.setHex(0x6ef3ff);
+      gateTerm.beaconMat.emissive.setHex(0x22d3ee);
+      gateTerm.beaconMat.emissiveIntensity = 2.6;
+      sealMat.color.setHex(0x6ef3ff);
+      sealMat.emissive.setHex(0x22d3ee);
+    },
+  });
+
+  // =========================================================================
+  // 2. NORTHERN VIADUCT BRIDGE -> LEVEL 4 ORIGIN CENTRAL AI CHAMBER
+  // =========================================================================
+  const bridge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(9.0, 0.72, 33.5)),
+    mats.concreteWeathered
+  );
+  bridge.position.set(0, gateY - 0.34, -73.8);
+  bridge.receiveShadow = true;
+  gateAndOrigin.add(bridge);
+
+  collisions.addBox({
+    id: 'origin-viaduct-deck',
+    minX: -4.5,
+    maxX: 4.5,
+    minY: gateY - 0.7,
+    maxY: gateY + 0.02,
+    minZ: -90.5,
+    maxZ: -57.0,
+    walkable: true,
+  });
+
+  // Glowing floor conduit guides along viaduct edges
+  const viaductStripMat = mats.originCoreGlow.clone();
+  localMaterials.push(viaductStripMat);
+  const vStripGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.06, 32.0));
+  for (const vx of [-3.35, 3.35]) {
+    const strip = new THREE.Mesh(vStripGeo, viaductStripMat);
+    strip.position.set(vx, gateY + 0.05, -73.8);
+    gateAndOrigin.add(strip);
+  }
+
+  const parapetGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.95, 32.5));
+  for (const px of [-4.22, 4.22]) {
+    const p = new THREE.Mesh(parapetGeo, mats.concreteDark);
+    p.position.set(px, gateY + 0.45, -73.8);
+    p.castShadow = true;
+    gateAndOrigin.add(p);
+
+    collisions.addBox({
+      id: `viaduct-parapet-${px > 0 ? 'r' : 'l'}`,
+      minX: px - 0.32,
+      maxX: px + 0.32,
+      minY: gateY - 0.2,
+      maxY: gateY + 1.05,
+      minZ: -90.0,
+      maxZ: -57.2,
+    });
+  }
+
+  // Bridge rib arches framing the walk into The Origin
+  const archRibGeo = trackGeo(new THREE.BoxGeometry(0.5, 4.6, 0.5));
+  const archTopGeo = trackGeo(new THREE.BoxGeometry(9.2, 0.55, 0.55));
+  for (const az of [-64, -73.5, -83]) {
+    for (const ax of [-4.15, 4.15]) {
+      const rib = new THREE.Mesh(archRibGeo, mats.originMonolith);
+      rib.position.set(ax, gateY + 2.3, az);
+      gateAndOrigin.add(rib);
+    }
+    const cross = new THREE.Mesh(archTopGeo, mats.originTrim);
+    cross.position.set(0, gateY + 4.7, az);
+    gateAndOrigin.add(cross);
+  }
+
+  // =========================================================================
+  // 3. COLOSSAL MEGASTRUCTURE & WALKABLE CENTRAL AI CHAMBER — "THE ORIGIN"
+  // =========================================================================
+  const originGroup = new THREE.Group();
+  originGroup.name = 'TheOriginSanctuary';
+  originGroup.position.set(0, -14, -104);
+
+  // Stepped monumental base plinth whose top aligns cleanly with chamber deck (y = 0.22)
+  const originPlinth = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(16.2, 22, 14.22, 12)),
+    mats.concreteDark
+  );
+  originPlinth.position.y = 7.11;
+  originPlinth.receiveShadow = true;
+  originGroup.add(originPlinth);
+
+  const chamberFloor = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(15.2, 15.6, 0.4, 16)),
+    mats.originMonolith
+  );
+  chamberFloor.position.y = 14.04;
+  chamberFloor.receiveShadow = true;
+  originGroup.add(chamberFloor);
+
+  collisions.addCylinder({
+    id: 'origin-chamber-deck',
+    x: 0,
+    z: -104,
+    radius: 15.2,
+    minY: -0.5,
+    maxY: 0.22,
+    walkable: true,
+  });
+
+  // Concentric glowing conduit inlay rings on the Central AI Chamber deck
+  const conduitMat = mats.originCoreGlow.clone();
+  localMaterials.push(conduitMat);
+  for (const r of [4.8, 9.4, 13.6]) {
+    const ring = new THREE.Mesh(trackGeo(new THREE.RingGeometry(r - 0.14, r + 0.14, 48)), conduitMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 14.26;
+    originGroup.add(ring);
+  }
+
+  // 6 Cathedral Monolith Pillars ringing the Chamber (open south portal at z = +15 toward viaduct)
+  const chamberColGeo = trackGeo(new THREE.BoxGeometry(2.1, 22, 2.1));
+  const chamberWallGeo = trackGeo(new THREE.BoxGeometry(10.8, 1.15, 0.85));
+  for (let i = 0; i < 6; i++) {
+    const angle = Math.PI / 2 + Math.PI / 6 + i * (Math.PI / 3);
+    const px = Math.cos(angle) * 14.2;
+    const pz = Math.sin(angle) * 14.2;
+
+    const col = new THREE.Mesh(chamberColGeo, mats.originMonolith);
+    col.position.set(px, 24.5, pz);
+    col.lookAt(0, 24.5, 0);
+    col.castShadow = true;
+    originGroup.add(col);
+
+    collisions.addCylinder({
+      id: `origin-chamber-pillar-${i}`,
+      x: px,
+      z: -104 + pz,
+      radius: 1.3,
+      minY: 0,
+      maxY: 16,
+    });
+
+    // Guardrail walls around all segments EXCEPT the south viaduct entrance (between pillar 5 and 0)
+    if (i < 5) {
+      const nextAngle = Math.PI / 2 + Math.PI / 6 + (i + 1) * (Math.PI / 3);
+      const midAngle = (angle + nextAngle) * 0.5;
+      const wx = Math.cos(midAngle) * 14.6;
+      const wz = Math.sin(midAngle) * 14.6;
+      const rail = new THREE.Mesh(chamberWallGeo, mats.originTrim);
+      rail.position.set(wx, 14.8, wz);
+      rail.lookAt(0, 14.8, 0);
+      originGroup.add(rail);
+
+      collisions.addCylinder({
+        id: `origin-chamber-rail-${i}`,
+        x: wx,
+        z: -104 + wz,
+        radius: 3.1,
+        minY: 0,
+        maxY: 2.2,
+      });
+    }
+  }
+
+  // Upper Fluted Central Spire suspended above the open Chamber canopy (starts at local y = 34)
+  const crownCollar = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(11.6, 15.6, 4.0, 12)),
+    mats.originTrim
+  );
+  crownCollar.position.y = 35.0;
+  originGroup.add(crownCollar);
+
+  const spire = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(4.4, 11.2, 62, 12)),
+    mats.originMonolith
+  );
+  spire.position.y = 66;
+  originGroup.add(spire);
+
+  // Vertical glowing energy channels along the upper spire + chamber columns
+  const conduitStripGeo = trackGeo(new THREE.BoxGeometry(0.65, 50, 0.65));
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const strip = new THREE.Mesh(conduitStripGeo, conduitMat);
+    strip.position.set(Math.cos(ang) * 8.2, 46, Math.sin(ang) * 8.2);
+    originGroup.add(strip);
+  }
+
+  // Three colossal angled outer buttress towers with structural ribs
+  const buttressGeo = trackGeo(new THREE.BoxGeometry(5.6, 68, 7.6));
+  const buttressRibGeo = trackGeo(new THREE.BoxGeometry(6.4, 1.4, 8.4));
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    const bx = Math.cos(angle) * 21.5;
+    const bz = Math.sin(angle) * 21.5;
+    const bGroup = new THREE.Group();
+    bGroup.position.set(bx, 34, bz);
+    bGroup.lookAt(0, 48, 0);
+
+    const tower = new THREE.Mesh(buttressGeo, mats.originMonolith);
+    bGroup.add(tower);
+
+    for (const ry of [-18, -4, 10, 22]) {
+      const rib = new THREE.Mesh(buttressRibGeo, mats.originTrim);
+      rib.position.y = ry;
+      bGroup.add(rib);
+    }
+    originGroup.add(bGroup);
+  }
+
+  // Radiant suspended crystalline Core visible high inside Chamber & across the valley!
+  const originCoreMat = conduitMat;
+  const originCore = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(5.2, 1)),
+    originCoreMat
+  );
+  originCore.name = 'OriginMainSpireCore';
+  originCore.position.y = 24.5;
+  originCore.scale.set(1, 1.65, 1);
+  originGroup.add(originCore);
+  pulsingMeshes.push({ mesh: originCore, mat: originCoreMat, baseIntensity: 2.3 });
+
+  // High Beacon Core atop Spire
+  const upperCore = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(6.5, 1)),
+    originCoreMat
+  );
+  upperCore.position.y = 66;
+  upperCore.scale.set(1, 1.6, 1);
+  originGroup.add(upperCore);
+
+  // Counter-rotating gyroscopic containment rings framing the Chamber ceiling
+  const buildGyroRing = (radius: number, tube: number, yPos: number) => {
+    const ringGroup = new THREE.Group();
+    ringGroup.position.y = yPos;
+    const ringMesh = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(radius, tube, 10, 40)),
+      mats.originTrim
+    );
+    ringGroup.add(ringMesh);
+
+    const nodeGeo = trackGeo(new THREE.BoxGeometry(tube * 2.4, tube * 2.4, tube * 2.4));
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const node = new THREE.Mesh(nodeGeo, mats.originMonolith);
+      node.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+      ringGroup.add(node);
+    }
+    return ringGroup;
+  };
+
+  const outerRing = buildGyroRing(10.5, 0.72, 24.5);
+  outerRing.rotation.x = 0.42;
+  originGroup.add(outerRing);
+  animatedRings.push({ mesh: outerRing, speedX: 0, speedY: 0.16, speedZ: 0.08 });
+
+  const innerRing = buildGyroRing(7.6, 0.52, 24.5);
+  innerRing.rotation.x = -0.55;
+  originGroup.add(innerRing);
+  animatedRings.push({ mesh: innerRing, speedX: 0.1, speedY: -0.24, speedZ: 0 });
+
+  const crownRing = buildGyroRing(21.5, 1.25, 66);
+  crownRing.rotation.x = 0.35;
+  originGroup.add(crownRing);
+  animatedRings.push({ mesh: crownRing, speedX: 0, speedY: 0.12, speedZ: 0.05 });
+
+  gateAndOrigin.add(originGroup);
+
+  // Bridge chasm support piers below the Northern Viaduct
+  const chasmPylonGeo = trackGeo(new THREE.BoxGeometry(3.8, 25, 3.8));
+  for (const pz of [-68, -82]) {
+    const p = new THREE.Mesh(chasmPylonGeo, mats.concreteDark);
+    p.position.set(0, -12.6, pz);
+    gateAndOrigin.add(p);
+  }
+
+  const bgTowerGeo = trackGeo(new THREE.BoxGeometry(11, 50, 11));
+  const bgTowers = [
+    [-82, -78, 1.2],
+    [88, -84, 1.35],
+    [-92, -25, 0.9],
+    [94, -18, 1.05],
+    [-76, 48, 0.8],
+    [78, 44, 0.85],
+  ];
+  bgTowers.forEach(([bx, bz, s]) => {
+    const tower = new THREE.Mesh(bgTowerGeo, mats.concreteDark);
+    tower.position.set(bx, -2 + s * 10, bz);
+    tower.scale.set(s, s, s);
+    tower.rotation.y = bx * 0.1;
+    gateAndOrigin.add(tower);
+  });
+
+  return gateAndOrigin;
+}
+
+export function buildVegetationAndRocks(
+  mats: WorldMaterials,
+  collisions: CollisionWorld,
+  trackGeo: GeoTracker
+): THREE.Group {
+  const natureGroup = new THREE.Group();
+  natureGroup.name = 'OvergrownVegetationAndRocks';
+  const rand = seededRandom(4207);
+  const dummy = new THREE.Object3D();
+
+  // =========================================================================
+  // 1. MULTI-CLUSTER REALISTIC TREES (Instanced Trunks + 3 Foliage Clusters)
+  // =========================================================================
+  const treeCoords: [number, number][] = [];
+  for (let i = 0; i < 42; i++) {
+    const tx = (rand() - 0.5) * 92;
+    const tz = -56 + rand() * 88;
+    if (Math.hypot(tx, tz - 18) < 8.5) continue;
+    if (Math.abs(tz + 2) < 4.5) continue;
+    if (Math.hypot(tx + 24, tz + 18) < 12.8) continue;
+    if (Math.hypot(tx, tz + 52) < 12.8) continue;
+    if (Math.hypot(tx - 24, tz + 30) < 8.0) continue;
+    if (groundHeightAt(tx, tz) < -0.2) continue;
+    treeCoords.push([tx, tz]);
+  }
+
+  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.4, 2.7, 10));
+  const branchGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.14, 1.4, 8));
+  const crownGeo = trackGeo(new THREE.IcosahedronGeometry(1.15, 1));
+
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, mats.treeBark, treeCoords.length);
+  const branchInst = new THREE.InstancedMesh(branchGeo, mats.treeBark, treeCoords.length * 2);
+  const crownInst = new THREE.InstancedMesh(crownGeo, mats.foliageLeaf, treeCoords.length * 3);
+  trunkInst.castShadow = true;
+  branchInst.castShadow = true;
+  crownInst.castShadow = true;
+  crownInst.receiveShadow = true;
+
+  const leafTint = new THREE.Color();
+  treeCoords.forEach(([tx, tz], i) => {
+    const ty = groundHeightAt(tx, tz);
+    const scale = 0.85 + rand() * 0.45;
+    const yaw = rand() * Math.PI * 2;
+
+    dummy.position.set(tx, ty + 1.25 * scale, tz);
+    dummy.rotation.set((rand() - 0.5) * 0.08, yaw, (rand() - 0.5) * 0.08);
+    dummy.scale.set(scale, scale, scale);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(i, dummy.matrix);
+
+    // Two angled branches
+    for (let b = 0; b < 2; b++) {
+      const bAng = yaw + b * 2.2;
+      dummy.position.set(
+        tx + Math.cos(bAng) * 0.45 * scale,
+        ty + 2.2 * scale,
+        tz + Math.sin(bAng) * 0.45 * scale
+      );
+      dummy.rotation.set(0.55 * Math.sin(bAng), bAng, -0.55 * Math.cos(bAng));
+      dummy.scale.set(scale, scale, scale);
+      dummy.updateMatrix();
+      branchInst.setMatrixAt(i * 2 + b, dummy.matrix);
+    }
+
+    // Three organic canopy clusters per tree
+    const offsets: [number, number, number, number][] = [
+      [0, 3.25, 0, 1.15],
+      [0.72 * Math.cos(yaw), 2.75, 0.72 * Math.sin(yaw), 0.88],
+      [-0.65 * Math.cos(yaw + 1.1), 2.85, -0.65 * Math.sin(yaw + 1.1), 0.82],
+    ];
+    offsets.forEach(([ox, oy, oz, cs], cIdx) => {
+      dummy.position.set(tx + ox * scale, ty + oy * scale, tz + oz * scale);
+      dummy.rotation.set(rand() * 0.5, rand() * Math.PI, rand() * 0.5);
+      dummy.scale.set(scale * cs * 1.12, scale * cs * 0.88, scale * cs);
+      dummy.updateMatrix();
+      const idx = i * 3 + cIdx;
+      crownInst.setMatrixAt(idx, dummy.matrix);
+
+      leafTint.setHSL(0.27 + (rand() - 0.5) * 0.05, 0.28 + rand() * 0.14, 0.36 + rand() * 0.14);
+      crownInst.setColorAt(idx, leafTint);
+    });
+
+    collisions.addCylinder({
+      id: `tree-${i}`,
+      x: tx,
+      z: tz,
+      radius: 0.46 * scale,
+      minY: ty,
+      maxY: ty + 3.2 * scale,
+    });
+  });
+
+  trunkInst.instanceMatrix.needsUpdate = true;
+  branchInst.instanceMatrix.needsUpdate = true;
+  crownInst.instanceMatrix.needsUpdate = true;
+  if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+  trunkInst.computeBoundingSphere();
+  branchInst.computeBoundingSphere();
+  crownInst.computeBoundingSphere();
+  natureGroup.add(trunkInst, branchInst, crownInst);
+
+  // =========================================================================
+  // 2. INSTANCED 3D GRASS TUFTS & MOSSY SHRUBS
+  // =========================================================================
+  const bushCount = 120;
+  const bushGeo = trackGeo(new THREE.IcosahedronGeometry(0.52, 1));
+  const bushInst = new THREE.InstancedMesh(bushGeo, mats.mossGreen, bushCount);
+  bushInst.receiveShadow = true;
+  let bPlaced = 0;
+  for (let i = 0; i < 190 && bPlaced < bushCount; i++) {
+    const bx = (rand() - 0.5) * 96;
+    const bz = -58 + rand() * 92;
+    if (Math.hypot(bx, bz - 18) < 6.4) continue;
+    const by = groundHeightAt(bx, bz);
+    if (by < -0.3) continue;
+
+    const s = 0.65 + rand() * 0.85;
+    dummy.position.set(bx, by + 0.18 * s, bz);
+    dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+    dummy.scale.set(s * 1.25, s * 0.68, s * 1.1);
+    dummy.updateMatrix();
+    bushInst.setMatrixAt(bPlaced, dummy.matrix);
+
+    leafTint.setHSL(0.28 + (rand() - 0.5) * 0.06, 0.3, 0.32 + rand() * 0.14);
+    bushInst.setColorAt(bPlaced, leafTint);
+    bPlaced++;
+  }
+  bushInst.count = bPlaced;
+  bushInst.instanceMatrix.needsUpdate = true;
+  if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+  bushInst.computeBoundingSphere();
+  natureGroup.add(bushInst);
+
+  // 3D Tapered Grass Blade Tufts (real 3D cone/blade geometry, no image planes)
+  const grassCount = 320;
+  const bladeGeo = trackGeo(new THREE.ConeGeometry(0.065, 0.48, 3));
+  bladeGeo.translate(0, 0.24, 0);
+  const grassInst = new THREE.InstancedMesh(bladeGeo, mats.grassBlade, grassCount);
+  let gPlaced = 0;
+  for (let i = 0; i < 420 && gPlaced < grassCount; i++) {
+    const gx = (rand() - 0.5) * 96;
+    const gz = -58 + rand() * 92;
+    if (Math.hypot(gx, gz - 18) < 6.2) continue;
+    if (Math.hypot(gx + 24, gz + 18) < 9.5) continue;
+    if (Math.hypot(gx, gz + 52) < 11.2) continue;
+    const gy = groundHeightAt(gx, gz);
+    if (gy < -0.25) continue;
+
+    const gs = 0.7 + rand() * 0.85;
+    dummy.position.set(gx, gy - 0.03, gz);
+    dummy.rotation.set((rand() - 0.5) * 0.35, rand() * Math.PI * 2, (rand() - 0.5) * 0.35);
+    dummy.scale.set(gs, gs * (0.8 + rand() * 0.5), gs);
+    dummy.updateMatrix();
+    grassInst.setMatrixAt(gPlaced, dummy.matrix);
+
+    leafTint.setHSL(0.26 + (rand() - 0.5) * 0.06, 0.32, 0.34 + rand() * 0.15);
+    grassInst.setColorAt(gPlaced, leafTint);
+    gPlaced++;
+  }
+  grassInst.count = gPlaced;
+  grassInst.instanceMatrix.needsUpdate = true;
+  if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+  grassInst.computeBoundingSphere();
+  natureGroup.add(grassInst);
+
+  // =========================================================================
+  // 3. DETAILED WEATHERED BOULDERS (Craggy subdivided rock geometry)
+  // =========================================================================
+  const rockCount = 48;
+  const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.76, 1));
+  // Subtle deterministic vertex crags
+  const rPos = rockGeo.attributes.position;
+  for (let v = 0; v < rPos.count; v++) {
+    const vx = rPos.getX(v);
+    const vy = rPos.getY(v);
+    const vz = rPos.getZ(v);
+    const n = 1 + Math.sin(vx * 5.2 + vy * 3.1) * Math.cos(vz * 4.7) * 0.14;
+    rPos.setXYZ(v, vx * n, vy * n, vz * n);
+  }
+  rockGeo.computeVertexNormals();
+
+  const rockInst = new THREE.InstancedMesh(rockGeo, mats.rockSlate, rockCount);
+  rockInst.castShadow = true;
+  rockInst.receiveShadow = true;
+  let rPlaced = 0;
+  for (let i = 0; i < 95 && rPlaced < rockCount; i++) {
+    const rx = (rand() - 0.5) * 94;
+    const rz = -58 + rand() * 90;
+    if (Math.hypot(rx, rz - 18) < 7.2) continue;
+    if (Math.abs(rz + 2) < 3.8) continue;
+    const ry = groundHeightAt(rx, rz);
+    if (ry < -0.4) continue;
+
+    const s = 0.75 + rand() * 1.1;
+    dummy.position.set(rx, ry + 0.22 * s, rz);
+    dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+    dummy.scale.set(s * 1.18, s * 0.78, s);
+    dummy.updateMatrix();
+    rockInst.setMatrixAt(rPlaced, dummy.matrix);
+    rPlaced++;
+
+    if (s > 1.1) {
+      collisions.addCylinder({
+        id: `rock-${rPlaced}`,
+        x: rx,
+        z: rz,
+        radius: 0.68 * s,
+        minY: ry - 0.2,
+        maxY: ry + 0.8 * s,
+        walkable: true,
+      });
+    }
+  }
+  rockInst.count = rPlaced;
+  rockInst.instanceMatrix.needsUpdate = true;
+  rockInst.computeBoundingSphere();
+  natureGroup.add(rockInst);
+
+  return natureGroup;
+}

@@ -10,6 +10,8 @@ export interface BoxCollider {
   maxZ: number;
   /** Walkable top surface if player is above topY - stepTolerance */
   walkable?: boolean;
+  /** Optional runtime enable/disable for dynamic doors, timelines, and puzzles */
+  enabled?: boolean;
 }
 
 export interface CylinderCollider {
@@ -20,6 +22,7 @@ export interface CylinderCollider {
   minY: number;
   maxY: number;
   walkable?: boolean;
+  enabled?: boolean;
 }
 
 export interface InteractableTarget {
@@ -30,10 +33,146 @@ export interface InteractableTarget {
   position: THREE.Vector3;
   radius: number;
   activated: boolean;
+  /** Optional visibility predicate depending on timeline or quest progress */
+  isAvailable?: () => boolean;
   onActivate?: () => void;
 }
 
+export type GamePhase =
+  | 'menu'
+  | 'loading'
+  | 'intro'
+  | 'tutorial'
+  | 'gameplay'
+  | 'paused'
+  | 'ending'
+  | 'ending_cinematic'
+  | 'credits';
+
+export type LevelId = 'level1' | 'level2' | 'level3' | 'level4';
+
+export type TimeState = 'present' | 'past';
+
+export type CheckpointId = 'awakening' | 'railway' | 'substation' | 'origin_gate' | 'origin_chamber';
+
+export type TutorialStepId =
+  | 'look'
+  | 'move'
+  | 'jump'
+  | 'interact'
+  | 'chrono'
+  | 'pause';
+
+export type EndingChoice = 'restore' | 'destroy';
+
+export interface GameSettings {
+  soundEnabled: boolean;
+  soundVolume: number; // 0..1
+  mouseSensitivity: number; // 0.5..2.0
+  invertY: boolean;
+  shadowsEnabled: boolean;
+}
+
+export interface QuestProgress {
+  tutorialCompleted: boolean;
+  chronoUnlocked: boolean;
+  magneticArmUnlocked: boolean;
+  readUnit07Log: boolean;
+  awakeningBridgeActivated: boolean;
+  inspectedRailTerminal: boolean;
+  readRailwayPlaque: boolean;
+  pickedUpMagneticTool: boolean;
+  returnedToolToEngineer: boolean;
+  railwayOperational: boolean;
+  blockadeCleared: boolean;
+  readSubstationTruthLog: boolean;
+  core1Placed: boolean;
+  pulledPastValve: boolean;
+  core2Placed: boolean;
+  originGateOpened: boolean;
+  enteredOriginChamber: boolean;
+  readOriginPurposeLog: boolean;
+}
+
+export interface SaveData {
+  version: number;
+  phase: 'tutorial' | 'gameplay';
+  checkpoint: CheckpointId;
+  timeState: TimeState;
+  progress: QuestProgress;
+  discoveredIds: string[];
+  completedEndings: EndingChoice[];
+  playTimeSeconds: number;
+  updatedAt: number;
+}
+
+export interface TutorialHudState {
+  step: TutorialStepId;
+  stepIndex: number;
+  totalSteps: number;
+  title: string;
+  instruction: string;
+  keyHint: string;
+  progressRatio: number; // 0..1
+}
+
+export interface IntroSubtitle {
+  speaker: string;
+  heading: string;
+  body: string;
+  index: number;
+  total: number;
+}
+
+export interface LoadingHudState {
+  progress: number; // 0..1
+  message: string;
+  ready: boolean;
+}
+
+export interface CinematicHudState {
+  active: boolean;
+  title: string;
+  subtitle: string;
+}
+
+export interface EndingCinematicHudState {
+  choice: EndingChoice;
+  title: string;
+  narrative: string;
+  quote: string;
+  progress: number; // 0..1
+}
+
 export interface GameHudState {
+  phase: GamePhase;
+  previousActivePhase: 'tutorial' | 'gameplay';
+  hasSaveData: boolean;
+  saveCheckpointLabel: string | null;
+
+  loading: LoadingHudState;
+  intro: IntroSubtitle;
+  tutorial: TutorialHudState | null;
+
+  levelId: LevelId;
+  levelLabel: string;
+  levelBanner: { title: string; subtitle: string } | null;
+  cinematic: CinematicHudState | null;
+
+  timeState: TimeState;
+  chronoCooldown: number; // seconds remaining
+  chronoUnlocked: boolean;
+  magneticArmUnlocked: boolean;
+  carryingMagnetObject: string | null;
+  nearbyMagnetTarget: string | null;
+
+  checkpoint: CheckpointId;
+  checkpointLabel: string;
+  objectiveTitle: string;
+  objectiveDetail: string;
+  puzzlesSolved: number;
+  totalPuzzles: number;
+
   pointerLocked: boolean;
   hasInteractedOnce: boolean;
   outOfBounds: boolean;
@@ -49,6 +188,14 @@ export interface GameHudState {
   } | null;
   discoveredCount: number;
   totalInteractables: number;
+
+  endingChoice: EndingChoice | null;
+  endingCompleted: boolean;
+  endingCinematic: EndingCinematicHudState | null;
+  completedEndings: EndingChoice[];
+  playTimeSeconds: number;
+
+  settings: GameSettings;
   soundEnabled: boolean;
   webglError: string | null;
 }

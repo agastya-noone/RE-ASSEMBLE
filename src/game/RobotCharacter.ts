@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AssetManager, LoadedModelInstance } from './assets/AssetManager';
 import type { WorldMaterials } from './materials';
 
 function createRoundedBoxShape(w: number, h: number, r: number): THREE.Shape {
@@ -24,8 +25,8 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(8, 12, 16, 0.55)');
-  grad.addColorStop(0.55, 'rgba(8, 12, 16, 0.24)');
+  grad.addColorStop(0, 'rgba(8, 12, 16, 0.58)');
+  grad.addColorStop(0.55, 'rgba(8, 12, 16, 0.26)');
   grad.addColorStop(1, 'rgba(8, 12, 16, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -36,16 +37,24 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 
 export class RobotCharacter {
   public readonly root = new THREE.Group();
+  public readonly proceduralVisual = new THREE.Group();
+  public readonly externalVisual = new THREE.Group();
   public readonly bodyPivot = new THREE.Group();
   private readonly headPivot = new THREE.Group();
   private readonly leftArmPivot = new THREE.Group();
   private readonly rightArmPivot = new THREE.Group();
   private readonly leftLegPivot = new THREE.Group();
   private readonly rightLegPivot = new THREE.Group();
+  private readonly leftForearmPivot = new THREE.Group();
+  private readonly rightForearmPivot = new THREE.Group();
+  private readonly leftShinPivot = new THREE.Group();
+  private readonly rightShinPivot = new THREE.Group();
   private readonly antennaPivot = new THREE.Group();
+
   private readonly leftEye: THREE.Mesh;
   private readonly rightEye: THREE.Mesh;
   private readonly chestCore: THREE.Mesh;
+  private readonly coreLight: THREE.PointLight;
   private readonly antennaTip: THREE.Mesh;
   private readonly contactShadow: THREE.Mesh;
   private readonly eyeMat: THREE.MeshStandardMaterial;
@@ -55,22 +64,42 @@ export class RobotCharacter {
   private readonly localMaterials: THREE.Material[] = [];
   private readonly localTextures: THREE.Texture[] = [];
 
+  private externalInstance: LoadedModelInstance | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private idleAction: THREE.AnimationAction | null = null;
+  private walkAction: THREE.AnimationAction | null = null;
+  private jumpAction: THREE.AnimationAction | null = null;
+  private activeClipAction: THREE.AnimationAction | null = null;
+  private disposed = false;
+
   private walkPhase = 0;
   private blinkTimer = 2.4;
   private blinkProgress = 0;
   private interactPulse = 0;
   private lastStepHalfCycle = -1;
 
-  public constructor(mats: WorldMaterials) {
-    this.root.name = 'MaintenanceRobot';
+  public constructor(
+    mats: WorldMaterials,
+    assetManager?: AssetManager,
+    options?: { castShadow?: boolean }
+  ) {
+    this.root.name = 'MaintenanceRobotRoot';
+    this.proceduralVisual.name = 'MaintenanceRobotProceduralFallback';
+    this.externalVisual.name = 'MaintenanceRobotExternalGLTF';
+    this.externalVisual.visible = false;
     this.eyeMat = mats.robotEyeGlow.clone();
     this.coreMat = mats.robotCoreGlow.clone();
     this.localMaterials.push(this.eyeMat, this.coreMat);
 
-    // Contact shadow plane directly under feet
+    const track = <T extends THREE.BufferGeometry>(g: T): T => {
+      this.geometries.push(g);
+      return g;
+    };
+
+    // Contact shadow grounding plane
     const shadowTex = createContactShadowTexture();
     this.localTextures.push(shadowTex);
-    const shadowGeo = new THREE.PlaneGeometry(1.15, 1.15);
+    const shadowGeo = track(new THREE.PlaneGeometry(1.22, 1.22));
     shadowGeo.rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
@@ -78,261 +107,624 @@ export class RobotCharacter {
       depthWrite: false,
       opacity: 0.72,
     });
-    this.geometries.push(shadowGeo);
     this.localMaterials.push(shadowMat);
     this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
     this.contactShadow.position.y = 0.015;
     this.root.add(this.contactShadow);
 
-    // Body pivot at waist height so hops/squashes feel lively
     this.bodyPivot.position.y = 0;
-    this.root.add(this.bodyPivot);
+    this.proceduralVisual.add(this.bodyPivot);
+    this.root.add(this.proceduralVisual);
+    this.root.add(this.externalVisual);
 
-    // --- PELVIS & WAIST ---
-    const pelvisGeo = new THREE.BoxGeometry(0.42, 0.14, 0.34);
-    const waistGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.1, 12);
-    const hipAxleGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.5, 10);
+    // Reusable hex bolt mesh builder
+    const boltGeo = track(new THREE.CylinderGeometry(0.014, 0.014, 0.018, 6));
+    const addBolt = (parent: THREE.Object3D, x: number, y: number, z: number, rx = Math.PI / 2, rz = 0) => {
+      const bolt = new THREE.Mesh(boltGeo, mats.steelBrushed);
+      bolt.position.set(x, y, z);
+      bolt.rotation.set(rx, 0, rz);
+      parent.add(bolt);
+    };
+
+    // =========================================================================
+    // 1. PELVIS, WAIST GIMBAL & EXPOSED HYDRAULIC PISTONS
+    // =========================================================================
+    const pelvisFrameGeo = track(new THREE.BoxGeometry(0.38, 0.11, 0.3));
+    const pelvisPlateGeo = track(new THREE.BoxGeometry(0.44, 0.09, 0.24));
+    const hipAxleGeo = track(new THREE.CylinderGeometry(0.048, 0.048, 0.5, 16));
     hipAxleGeo.rotateZ(Math.PI / 2);
-    this.geometries.push(pelvisGeo, waistGeo, hipAxleGeo);
+    const hipCollarGeo = track(new THREE.CylinderGeometry(0.072, 0.072, 0.06, 16));
+    hipCollarGeo.rotateZ(Math.PI / 2);
+    const waistCoreGeo = track(new THREE.CylinderGeometry(0.13, 0.15, 0.14, 16));
+    const waistRibGeo = track(new THREE.TorusGeometry(0.145, 0.014, 8, 18));
+    waistRibGeo.rotateX(Math.PI / 2);
 
-    const pelvis = new THREE.Mesh(pelvisGeo, mats.robotDarkFrame);
-    pelvis.position.y = 0.45;
-    pelvis.castShadow = true;
-    this.bodyPivot.add(pelvis);
+    const pelvisFrame = new THREE.Mesh(pelvisFrameGeo, mats.robotDarkFrame);
+    pelvisFrame.position.y = 0.45;
+    pelvisFrame.castShadow = true;
+    this.bodyPivot.add(pelvisFrame);
 
-    const hipAxle = new THREE.Mesh(hipAxleGeo, mats.robotCopperJoint);
-    hipAxle.position.y = 0.42;
+    const pelvisPlate = new THREE.Mesh(pelvisPlateGeo, mats.robotTitanium);
+    pelvisPlate.position.set(0, 0.46, 0.04);
+    pelvisPlate.castShadow = true;
+    this.bodyPivot.add(pelvisPlate);
+
+    const hipAxle = new THREE.Mesh(hipAxleGeo, mats.steelBrushed);
+    hipAxle.position.y = 0.43;
     this.bodyPivot.add(hipAxle);
 
-    const waist = new THREE.Mesh(waistGeo, mats.robotDarkFrame);
-    waist.position.y = 0.55;
-    this.bodyPivot.add(waist);
+    for (const sx of [-0.14, 0.14]) {
+      const collar = new THREE.Mesh(hipCollarGeo, mats.robotCopperJoint);
+      collar.position.set(sx, 0.43, 0);
+      this.bodyPivot.add(collar);
+    }
 
-    // --- LEGS (Left & Right) ---
-    const buildLeg = (side: -1 | 1, pivot: THREE.Group) => {
-      pivot.position.set(side * 0.17, 0.42, 0);
+    const waistCore = new THREE.Mesh(waistCoreGeo, mats.robotDarkFrame);
+    waistCore.position.y = 0.56;
+    this.bodyPivot.add(waistCore);
 
-      const thighGeo = new THREE.BoxGeometry(0.11, 0.2, 0.12);
-      const kneeGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.13, 10);
-      kneeGeo.rotateZ(Math.PI / 2);
-      const shinGeo = new THREE.BoxGeometry(0.12, 0.18, 0.14);
-      const footGeo = new THREE.BoxGeometry(0.16, 0.09, 0.26);
-      const toeGeo = new THREE.BoxGeometry(0.14, 0.05, 0.08);
-      this.geometries.push(thighGeo, kneeGeo, shinGeo, footGeo, toeGeo);
+    const waistRib = new THREE.Mesh(waistRibGeo, mats.robotCopperJoint);
+    waistRib.position.y = 0.55;
+    this.bodyPivot.add(waistRib);
 
-      const thigh = new THREE.Mesh(thighGeo, mats.robotDarkFrame);
-      thigh.position.y = -0.1;
-      thigh.castShadow = true;
-      pivot.add(thigh);
+    // Dual exposed waist hydraulic struts
+    const pistonSleeveGeo = track(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10));
+    const pistonRodGeo = track(new THREE.CylinderGeometry(0.013, 0.013, 0.14, 10));
+    for (const side of [-1, 1]) {
+      const sleeve = new THREE.Mesh(pistonSleeveGeo, mats.robotDarkFrame);
+      sleeve.position.set(side * 0.15, 0.53, 0.07);
+      sleeve.rotation.z = side * 0.14;
+      this.bodyPivot.add(sleeve);
 
-      const knee = new THREE.Mesh(kneeGeo, mats.robotCopperJoint);
-      knee.position.y = -0.2;
-      pivot.add(knee);
+      const rod = new THREE.Mesh(pistonRodGeo, mats.steelBrushed);
+      rod.position.set(side * 0.16, 0.59, 0.07);
+      rod.rotation.z = side * 0.14;
+      this.bodyPivot.add(rod);
+    }
 
-      const shin = new THREE.Mesh(shinGeo, mats.robotArmor);
-      shin.position.set(0, -0.29, 0.01);
-      shin.castShadow = true;
-      pivot.add(shin);
+    // =========================================================================
+    // 2. ARTICULATED LEGS & INDUSTRIAL HYDRAULIC FEET
+    // =========================================================================
+    const buildLeg = (side: -1 | 1, hipPivot: THREE.Group, shinPivot: THREE.Group) => {
+      hipPivot.position.set(side * 0.185, 0.43, 0);
 
-      const foot = new THREE.Mesh(footGeo, mats.robotDarkFrame);
-      foot.position.set(0, -0.375, 0.04);
-      foot.castShadow = true;
-      pivot.add(foot);
+      const hipBallGeo = track(new THREE.SphereGeometry(0.068, 14, 12));
+      const thighCoreGeo = track(new THREE.BoxGeometry(0.095, 0.19, 0.105));
+      const thighPlateGeo = track(new THREE.BoxGeometry(0.125, 0.15, 0.125));
+      const thighPistonGeo = track(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 8));
+      const kneeDrumGeo = track(new THREE.CylinderGeometry(0.056, 0.056, 0.135, 16));
+      kneeDrumGeo.rotateZ(Math.PI / 2);
+      const kneeCapGeo = track(new THREE.BoxGeometry(0.11, 0.075, 0.06));
 
-      const toe = new THREE.Mesh(toeGeo, mats.robotArmorAccent);
-      toe.position.set(0, -0.395, 0.16);
-      pivot.add(toe);
+      const hipBall = new THREE.Mesh(hipBallGeo, mats.robotTitanium);
+      hipPivot.add(hipBall);
 
-      this.bodyPivot.add(pivot);
+      const thighCore = new THREE.Mesh(thighCoreGeo, mats.robotDarkFrame);
+      thighCore.position.y = -0.105;
+      thighCore.castShadow = true;
+      hipPivot.add(thighCore);
+
+      const thighPlate = new THREE.Mesh(thighPlateGeo, mats.robotArmor);
+      thighPlate.position.set(side * 0.008, -0.1, 0.015);
+      thighPlate.castShadow = true;
+      hipPivot.add(thighPlate);
+      addBolt(hipPivot, side * 0.068, -0.05, 0.04, 0, Math.PI / 2);
+      addBolt(hipPivot, side * 0.068, -0.15, 0.04, 0, Math.PI / 2);
+
+      const thighPiston = new THREE.Mesh(thighPistonGeo, mats.steelBrushed);
+      thighPiston.position.set(0, -0.11, -0.065);
+      hipPivot.add(thighPiston);
+
+      // Lower leg articulated at knee
+      shinPivot.position.set(0, -0.21, 0);
+      hipPivot.add(shinPivot);
+
+      const kneeDrum = new THREE.Mesh(kneeDrumGeo, mats.robotCopperJoint);
+      kneeDrum.castShadow = true;
+      shinPivot.add(kneeDrum);
+
+      const kneeCap = new THREE.Mesh(kneeCapGeo, mats.robotArmorAccent);
+      kneeCap.position.set(0, 0.01, 0.058);
+      shinPivot.add(kneeCap);
+
+      const shinStrutGeo = track(new THREE.BoxGeometry(0.088, 0.16, 0.095));
+      const shinGuardGeo = track(new THREE.BoxGeometry(0.125, 0.145, 0.08));
+      const ankleGeo = track(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 12));
+      ankleGeo.rotateZ(Math.PI / 2);
+      const footSoleGeo = track(new THREE.BoxGeometry(0.165, 0.042, 0.28));
+      const footArchGeo = track(new THREE.BoxGeometry(0.145, 0.055, 0.16));
+      const toePadGeo = track(new THREE.BoxGeometry(0.068, 0.042, 0.095));
+
+      const shinStrut = new THREE.Mesh(shinStrutGeo, mats.robotDarkFrame);
+      shinStrut.position.set(0, -0.09, -0.005);
+      shinStrut.castShadow = true;
+      shinPivot.add(shinStrut);
+
+      const shinGuard = new THREE.Mesh(shinGuardGeo, mats.robotArmor);
+      shinGuard.position.set(0, -0.085, 0.032);
+      shinGuard.castShadow = true;
+      shinPivot.add(shinGuard);
+      addBolt(shinPivot, -0.04, -0.04, 0.075);
+      addBolt(shinPivot, 0.04, -0.04, 0.075);
+
+      const ankle = new THREE.Mesh(ankleGeo, mats.robotCopperJoint);
+      ankle.position.set(0, -0.165, 0);
+      shinPivot.add(ankle);
+
+      const footSole = new THREE.Mesh(footSoleGeo, mats.robotDarkFrame);
+      footSole.position.set(0, -0.199, 0.04);
+      footSole.castShadow = true;
+      footSole.receiveShadow = true;
+      shinPivot.add(footSole);
+
+      const footArch = new THREE.Mesh(footArchGeo, mats.robotTitanium);
+      footArch.position.set(0, -0.165, 0.01);
+      footArch.castShadow = true;
+      shinPivot.add(footArch);
+
+      // Split industrial toe pads
+      for (const tx of [-0.042, 0.042]) {
+        const toe = new THREE.Mesh(toePadGeo, mats.robotArmorAccent);
+        toe.position.set(tx, -0.19, 0.155);
+        toe.castShadow = true;
+        shinPivot.add(toe);
+      }
+
+      this.bodyPivot.add(hipPivot);
     };
-    buildLeg(-1, this.leftLegPivot);
-    buildLeg(1, this.rightLegPivot);
+    buildLeg(-1, this.leftLegPivot, this.leftShinPivot);
+    buildLeg(1, this.rightLegPivot, this.rightShinPivot);
 
-    // --- TORSO (Beveled extruded shell + chest energy indicator + backpack) ---
-    const torsoShape = createRoundedBoxShape(0.56, 0.42, 0.09);
-    const torsoGeo = new THREE.ExtrudeGeometry(torsoShape, {
-      depth: 0.36,
-      bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.035,
-      bevelSegments: 2,
-    });
-    torsoGeo.center();
-    this.geometries.push(torsoGeo);
+    // =========================================================================
+    // 3. TORSO CHASSIS, BOLTS, ENERGY CORE & BACKPACK POWER UNIT
+    // =========================================================================
+    // Dark recessed endoskeleton core
+    const endoGeo = track(new THREE.BoxGeometry(0.48, 0.38, 0.34));
+    const endo = new THREE.Mesh(endoGeo, mats.robotDarkFrame);
+    endo.position.set(0, 0.81, 0);
+    endo.castShadow = true;
+    this.bodyPivot.add(endo);
 
-    const torso = new THREE.Mesh(torsoGeo, mats.robotArmor);
-    torso.position.set(0, 0.8, 0);
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    this.bodyPivot.add(torso);
+    // Layered beveled steel chest carapace
+    const chestShape = createRoundedBoxShape(0.56, 0.39, 0.08);
+    const chestGeo = track(
+      new THREE.ExtrudeGeometry(chestShape, {
+        depth: 0.34,
+        bevelEnabled: true,
+        bevelThickness: 0.032,
+        bevelSize: 0.028,
+        bevelSegments: 3,
+      })
+    );
+    chestGeo.center();
 
-    // Orange chest collar / trim
-    const collarGeo = new THREE.BoxGeometry(0.46, 0.07, 0.4);
-    this.geometries.push(collarGeo);
-    const collar = new THREE.Mesh(collarGeo, mats.robotArmorAccent);
-    collar.position.set(0, 0.99, 0);
-    collar.castShadow = true;
-    this.bodyPivot.add(collar);
+    const chest = new THREE.Mesh(chestGeo, mats.robotArmor);
+    chest.position.set(0, 0.82, 0.01);
+    chest.castShadow = true;
+    chest.receiveShadow = true;
+    this.bodyPivot.add(chest);
 
-    // Chest energy core frame & glowing core
-    const coreRingGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.05, 12);
-    coreRingGeo.rotateX(Math.PI / 2);
-    const coreGlowGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.06, 12);
+    // Upper chest cowl / orange industrial trim plate
+    const cowlGeo = track(new THREE.BoxGeometry(0.46, 0.075, 0.38));
+    const cowl = new THREE.Mesh(cowlGeo, mats.robotArmorAccent);
+    cowl.position.set(0, 1.01, 0.01);
+    cowl.castShadow = true;
+    this.bodyPivot.add(cowl);
+
+    // Lower chest front armor apron + recessed side vent slats
+    const apronGeo = track(new THREE.BoxGeometry(0.36, 0.11, 0.05));
+    const apron = new THREE.Mesh(apronGeo, mats.robotTitanium);
+    apron.position.set(0, 0.67, 0.21);
+    this.bodyPivot.add(apron);
+
+    // Torso panel bolts
+    addBolt(this.bodyPivot, -0.22, 0.94, 0.215);
+    addBolt(this.bodyPivot, 0.22, 0.94, 0.215);
+    addBolt(this.bodyPivot, -0.22, 0.7, 0.215);
+    addBolt(this.bodyPivot, 0.22, 0.7, 0.215);
+    addBolt(this.bodyPivot, -0.14, 0.67, 0.238);
+    addBolt(this.bodyPivot, 0.14, 0.67, 0.238);
+
+    // Side cooling vent louvers
+    const ventGeo = track(new THREE.BoxGeometry(0.03, 0.024, 0.22));
+    for (const sx of [-0.305, 0.305]) {
+      for (let v = 0; v < 3; v++) {
+        const vent = new THREE.Mesh(ventGeo, mats.robotDarkFrame);
+        vent.position.set(sx, 0.76 + v * 0.045, 0);
+        this.bodyPivot.add(vent);
+      }
+    }
+
+    // --- CHEST ENERGY CORE (Machined bezel + copper ring + glowing plasma + glass lens) ---
+    const coreHousingGeo = track(new THREE.CylinderGeometry(0.125, 0.135, 0.055, 16));
+    coreHousingGeo.rotateX(Math.PI / 2);
+    const coreCopperRingGeo = track(new THREE.TorusGeometry(0.092, 0.013, 10, 20));
+    const coreGlowGeo = track(new THREE.CylinderGeometry(0.072, 0.072, 0.035, 18));
     coreGlowGeo.rotateX(Math.PI / 2);
-    this.geometries.push(coreRingGeo, coreGlowGeo);
+    const coreGlassGeo = track(new THREE.CylinderGeometry(0.088, 0.088, 0.015, 18));
+    coreGlassGeo.rotateX(Math.PI / 2);
 
-    const coreRing = new THREE.Mesh(coreRingGeo, mats.robotDarkFrame);
-    coreRing.position.set(0, 0.81, 0.215);
-    this.bodyPivot.add(coreRing);
+    const coreHousing = new THREE.Mesh(coreHousingGeo, mats.robotDarkFrame);
+    coreHousing.position.set(0, 0.84, 0.205);
+    this.bodyPivot.add(coreHousing);
+
+    const coreCopperRing = new THREE.Mesh(coreCopperRingGeo, mats.robotCopperJoint);
+    coreCopperRing.position.set(0, 0.84, 0.235);
+    this.bodyPivot.add(coreCopperRing);
 
     this.chestCore = new THREE.Mesh(coreGlowGeo, this.coreMat);
-    this.chestCore.position.set(0, 0.81, 0.22);
+    this.chestCore.position.set(0, 0.84, 0.222);
     this.bodyPivot.add(this.chestCore);
 
-    // Backpack power module (on -Z back)
-    const packGeo = new THREE.BoxGeometry(0.38, 0.34, 0.18);
-    const cellGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.26, 10);
-    this.geometries.push(packGeo, cellGeo);
+    const coreGlass = new THREE.Mesh(coreGlassGeo, mats.robotLensGlass);
+    coreGlass.position.set(0, 0.84, 0.242);
+    this.bodyPivot.add(coreGlass);
 
-    const pack = new THREE.Mesh(packGeo, mats.robotDarkFrame);
-    pack.position.set(0, 0.81, -0.25);
-    pack.castShadow = true;
-    this.bodyPivot.add(pack);
+    // Subtle chest PointLight for realistic illumination
+    this.coreLight = new THREE.PointLight(0x45e8ff, 0.85, 3.2, 2);
+    this.coreLight.position.set(0, 0.84, 0.35);
+    this.bodyPivot.add(this.coreLight);
 
-    const cellL = new THREE.Mesh(cellGeo, mats.robotArmorAccent);
-    cellL.position.set(-0.1, 0.82, -0.34);
-    this.bodyPivot.add(cellL);
+    // --- BACKPACK POWER MODULE WITH CONDUITS ---
+    const packBodyGeo = track(new THREE.BoxGeometry(0.38, 0.34, 0.16));
+    const cellGeo = track(new THREE.CylinderGeometry(0.056, 0.056, 0.27, 14));
+    const cellCapGeo = track(new THREE.CylinderGeometry(0.062, 0.062, 0.035, 14));
+    const radFinGeo = track(new THREE.BoxGeometry(0.14, 0.018, 0.06));
 
-    const cellR = new THREE.Mesh(cellGeo, mats.robotArmorAccent);
-    cellR.position.set(0.1, 0.82, -0.34);
-    this.bodyPivot.add(cellR);
+    const packBody = new THREE.Mesh(packBodyGeo, mats.robotTitanium);
+    packBody.position.set(0, 0.82, -0.24);
+    packBody.castShadow = true;
+    this.bodyPivot.add(packBody);
 
-    // --- ARMS (Left & Right) ---
-    const buildArm = (side: -1 | 1, pivot: THREE.Group) => {
-      pivot.position.set(side * 0.38, 0.9, 0);
+    for (const cx of [-0.11, 0.11]) {
+      const cell = new THREE.Mesh(cellGeo, mats.robotArmorAccent);
+      cell.position.set(cx, 0.83, -0.34);
+      cell.castShadow = true;
+      this.bodyPivot.add(cell);
 
-      const shoulderGeo = new THREE.SphereGeometry(0.085, 10, 10);
-      const upperArmGeo = new THREE.CylinderGeometry(0.048, 0.044, 0.18, 8);
-      const elbowGeo = new THREE.SphereGeometry(0.055, 8, 8);
-      const forearmGeo = new THREE.BoxGeometry(0.1, 0.18, 0.1);
-      const clawBaseGeo = new THREE.BoxGeometry(0.08, 0.05, 0.09);
-      const prongGeo = new THREE.BoxGeometry(0.025, 0.075, 0.045);
-      this.geometries.push(shoulderGeo, upperArmGeo, elbowGeo, forearmGeo, clawBaseGeo, prongGeo);
+      const capTop = new THREE.Mesh(cellCapGeo, mats.robotCopperJoint);
+      capTop.position.set(cx, 0.96, -0.34);
+      this.bodyPivot.add(capTop);
 
-      const shoulder = new THREE.Mesh(shoulderGeo, mats.robotArmorAccent);
-      shoulder.castShadow = true;
-      pivot.add(shoulder);
+      const capBot = new THREE.Mesh(cellCapGeo, mats.robotDarkFrame);
+      capBot.position.set(cx, 0.7, -0.34);
+      this.bodyPivot.add(capBot);
 
-      const upperArm = new THREE.Mesh(upperArmGeo, mats.robotDarkFrame);
-      upperArm.position.y = -0.12;
+      // Braided umbilical cable from backpack cell into waist
+      const cableCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cx, 0.69, -0.34),
+        new THREE.Vector3(cx * 1.1, 0.58, -0.28),
+        new THREE.Vector3(cx * 0.75, 0.53, -0.14),
+      ]);
+      const cableGeo = track(new THREE.TubeGeometry(cableCurve, 10, 0.016, 6, false));
+      this.bodyPivot.add(new THREE.Mesh(cableGeo, mats.cableRubber));
+    }
+
+    for (let f = 0; f < 4; f++) {
+      const fin = new THREE.Mesh(radFinGeo, mats.robotDarkFrame);
+      fin.position.set(0, 0.74 + f * 0.052, -0.33);
+      this.bodyPivot.add(fin);
+    }
+
+    // =========================================================================
+    // 4. REALISTIC ARTICULATED ARMS & MECHANICAL FINGERS
+    // =========================================================================
+    const buildArm = (side: -1 | 1, shoulderPivot: THREE.Group, forearmPivot: THREE.Group) => {
+      shoulderPivot.position.set(side * 0.39, 0.91, 0);
+
+      const pauldronGeo = track(new THREE.BoxGeometry(0.135, 0.1, 0.17));
+      const shoulderBallGeo = track(new THREE.SphereGeometry(0.072, 14, 12));
+      const servoDrumGeo = track(new THREE.CylinderGeometry(0.052, 0.052, 0.08, 12));
+      servoDrumGeo.rotateZ(Math.PI / 2);
+      const upperArmGeo = track(new THREE.BoxGeometry(0.075, 0.16, 0.085));
+      const upperPistonGeo = track(new THREE.CylinderGeometry(0.015, 0.015, 0.15, 8));
+
+      const shoulderBall = new THREE.Mesh(shoulderBallGeo, mats.robotDarkFrame);
+      shoulderPivot.add(shoulderBall);
+
+      const servoDrum = new THREE.Mesh(servoDrumGeo, mats.robotCopperJoint);
+      servoDrum.position.set(-side * 0.03, 0, 0);
+      shoulderPivot.add(servoDrum);
+
+      const pauldron = new THREE.Mesh(pauldronGeo, mats.robotArmorAccent);
+      pauldron.position.set(side * 0.035, 0.055, 0);
+      pauldron.rotation.z = -side * 0.22;
+      pauldron.castShadow = true;
+      shoulderPivot.add(pauldron);
+      addBolt(shoulderPivot, side * 0.075, 0.06, 0.05, 0, Math.PI / 2);
+
+      const upperArm = new THREE.Mesh(upperArmGeo, mats.robotTitanium);
+      upperArm.position.set(0, -0.11, 0);
       upperArm.castShadow = true;
-      pivot.add(upperArm);
+      shoulderPivot.add(upperArm);
 
-      const elbow = new THREE.Mesh(elbowGeo, mats.robotCopperJoint);
-      elbow.position.y = -0.22;
-      pivot.add(elbow);
+      const upperPiston = new THREE.Mesh(upperPistonGeo, mats.steelBrushed);
+      upperPiston.position.set(side * 0.042, -0.11, -0.02);
+      shoulderPivot.add(upperPiston);
 
-      const forearm = new THREE.Mesh(forearmGeo, mats.robotArmor);
-      forearm.position.set(0, -0.33, 0.02);
-      forearm.castShadow = true;
-      pivot.add(forearm);
+      // Elbow joint & articulated forearm
+      forearmPivot.position.set(0, -0.21, 0);
+      shoulderPivot.add(forearmPivot);
 
-      const clawBase = new THREE.Mesh(clawBaseGeo, mats.robotDarkFrame);
-      clawBase.position.set(0, -0.44, 0.03);
-      pivot.add(clawBase);
+      const elbowDrumGeo = track(new THREE.CylinderGeometry(0.048, 0.048, 0.095, 14));
+      elbowDrumGeo.rotateZ(Math.PI / 2);
+      const forearmHousingGeo = track(new THREE.BoxGeometry(0.105, 0.165, 0.11));
+      const wristCollarGeo = track(new THREE.CylinderGeometry(0.042, 0.046, 0.04, 12));
+      const palmGeo = track(new THREE.BoxGeometry(0.088, 0.065, 0.092));
+      const phalanx1Geo = track(new THREE.BoxGeometry(0.019, 0.042, 0.022));
+      const phalanx2Geo = track(new THREE.BoxGeometry(0.016, 0.036, 0.018));
+      const knucklePinGeo = track(new THREE.CylinderGeometry(0.008, 0.008, 0.024, 6));
+      knucklePinGeo.rotateZ(Math.PI / 2);
 
-      const prongA = new THREE.Mesh(prongGeo, mats.robotCopperJoint);
-      prongA.position.set(0, -0.49, 0.06);
-      pivot.add(prongA);
+      const elbowDrum = new THREE.Mesh(elbowDrumGeo, mats.robotCopperJoint);
+      elbowDrum.castShadow = true;
+      forearmPivot.add(elbowDrum);
 
-      const prongB = new THREE.Mesh(prongGeo, mats.robotCopperJoint);
-      prongB.position.set(0, -0.49, 0.0);
-      pivot.add(prongB);
+      const forearmHousing = new THREE.Mesh(forearmHousingGeo, mats.robotArmor);
+      forearmHousing.position.set(0, -0.095, 0.01);
+      forearmHousing.castShadow = true;
+      forearmPivot.add(forearmHousing);
+      addBolt(forearmPivot, side * 0.054, -0.06, 0.035, 0, Math.PI / 2);
 
-      this.bodyPivot.add(pivot);
+      const wristCollar = new THREE.Mesh(wristCollarGeo, mats.robotDarkFrame);
+      wristCollar.position.set(0, -0.195, 0.015);
+      forearmPivot.add(wristCollar);
+
+      // Palm assembly
+      const palm = new THREE.Mesh(palmGeo, mats.robotTitanium);
+      palm.position.set(0, -0.24, 0.02);
+      palm.castShadow = true;
+      forearmPivot.add(palm);
+
+      // 3 Articulated Mechanical Fingers (Index, Middle, Ring)
+      for (const fz of [0.046, 0.018, -0.01]) {
+        const fingerBase = new THREE.Group();
+        fingerBase.position.set(0, -0.274, fz);
+
+        const pin = new THREE.Mesh(knucklePinGeo, mats.robotCopperJoint);
+        fingerBase.add(pin);
+
+        const seg1 = new THREE.Mesh(phalanx1Geo, mats.robotDarkFrame);
+        seg1.position.set(-side * 0.008, -0.022, 0);
+        seg1.rotation.z = -side * 0.16;
+        fingerBase.add(seg1);
+
+        const seg2 = new THREE.Mesh(phalanx2Geo, mats.steelBrushed);
+        seg2.position.set(-side * 0.02, -0.054, 0);
+        seg2.rotation.z = -side * 0.42;
+        fingerBase.add(seg2);
+
+        forearmPivot.add(fingerBase);
+      }
+
+      // Opposable Mechanical Thumb
+      const thumbBase = new THREE.Group();
+      thumbBase.position.set(-side * 0.042, -0.248, 0.052);
+      thumbBase.rotation.set(0.35, 0, side * 0.52);
+
+      const thumbPin = new THREE.Mesh(knucklePinGeo, mats.robotCopperJoint);
+      thumbBase.add(thumbPin);
+
+      const thumbSeg1 = new THREE.Mesh(phalanx1Geo, mats.robotDarkFrame);
+      thumbSeg1.position.y = -0.02;
+      thumbBase.add(thumbSeg1);
+
+      const thumbSeg2 = new THREE.Mesh(phalanx2Geo, mats.robotArmorAccent);
+      thumbSeg2.position.set(side * 0.008, -0.048, 0);
+      thumbSeg2.rotation.z = side * 0.35;
+      thumbBase.add(thumbSeg2);
+
+      forearmPivot.add(thumbBase);
+
+      this.bodyPivot.add(shoulderPivot);
     };
-    buildArm(-1, this.leftArmPivot);
-    buildArm(1, this.rightArmPivot);
+    buildArm(-1, this.leftArmPivot, this.leftForearmPivot);
+    buildArm(1, this.rightArmPivot, this.rightForearmPivot);
 
-    // --- HEAD & EXPRESSIVE VISOR ---
-    const neckGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.11, 10);
-    this.geometries.push(neckGeo);
-    const neck = new THREE.Mesh(neckGeo, mats.robotDarkFrame);
-    neck.position.set(0, 1.07, 0);
-    this.bodyPivot.add(neck);
+    // =========================================================================
+    // 5. HEAD, SENSOR PODS, OPTICAL LENSES & ANTENNA
+    // =========================================================================
+    const neckCollarGeo = track(new THREE.CylinderGeometry(0.105, 0.12, 0.06, 16));
+    const neckPistonGeo = track(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 14));
+    const neckCollar = new THREE.Mesh(neckCollarGeo, mats.robotTitanium);
+    neckCollar.position.set(0, 1.05, 0);
+    this.bodyPivot.add(neckCollar);
 
-    this.headPivot.position.set(0, 1.24, 0.02);
+    const neckPiston = new THREE.Mesh(neckPistonGeo, mats.robotDarkFrame);
+    neckPiston.position.set(0, 1.095, 0);
+    this.bodyPivot.add(neckPiston);
+
+    this.headPivot.position.set(0, 1.255, 0.02);
     this.bodyPivot.add(this.headPivot);
 
-    const headShape = createRoundedBoxShape(0.62, 0.36, 0.1);
-    const headGeo = new THREE.ExtrudeGeometry(headShape, {
-      depth: 0.42,
-      bevelEnabled: true,
-      bevelThickness: 0.04,
-      bevelSize: 0.035,
-      bevelSegments: 2,
-    });
+    const headShape = createRoundedBoxShape(0.62, 0.35, 0.095);
+    const headGeo = track(
+      new THREE.ExtrudeGeometry(headShape, {
+        depth: 0.42,
+        bevelEnabled: true,
+        bevelThickness: 0.036,
+        bevelSize: 0.032,
+        bevelSegments: 3,
+      })
+    );
     headGeo.center();
-    this.geometries.push(headGeo);
 
     const headShell = new THREE.Mesh(headGeo, mats.robotArmor);
     headShell.castShadow = true;
     headShell.receiveShadow = true;
     this.headPivot.add(headShell);
 
-    // Side sensor ear pods
-    const earGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.07, 12);
-    earGeo.rotateZ(Math.PI / 2);
-    this.geometries.push(earGeo);
-    const earL = new THREE.Mesh(earGeo, mats.robotArmorAccent);
-    earL.position.set(-0.35, 0, -0.02);
-    this.headPivot.add(earL);
-    const earR = new THREE.Mesh(earGeo, mats.robotArmorAccent);
-    earR.position.set(0.35, 0, -0.02);
-    this.headPivot.add(earR);
+    // Top dark titanium crest plate with bolts
+    const crestGeo = track(new THREE.BoxGeometry(0.46, 0.04, 0.34));
+    const crest = new THREE.Mesh(crestGeo, mats.robotTitanium);
+    crest.position.set(0, 0.2, -0.02);
+    crest.castShadow = true;
+    this.headPivot.add(crest);
+    addBolt(this.headPivot, -0.19, 0.222, 0.1, 0, 0);
+    addBolt(this.headPivot, 0.19, 0.222, 0.1, 0, 0);
+    addBolt(this.headPivot, -0.19, 0.222, -0.14, 0, 0);
+    addBolt(this.headPivot, 0.19, 0.222, -0.14, 0, 0);
 
-    // Glossy recessed visor
-    const visorShape = createRoundedBoxShape(0.5, 0.24, 0.06);
-    const visorGeo = new THREE.ExtrudeGeometry(visorShape, {
-      depth: 0.04,
-      bevelEnabled: true,
-      bevelThickness: 0.01,
-      bevelSize: 0.01,
-      bevelSegments: 1,
-    });
-    visorGeo.center();
-    this.geometries.push(visorGeo);
+    // Detailed Side Telemetry Ear Pods
+    const earOuterGeo = track(new THREE.CylinderGeometry(0.115, 0.115, 0.065, 18));
+    earOuterGeo.rotateZ(Math.PI / 2);
+    const earInnerGeo = track(new THREE.CylinderGeometry(0.075, 0.075, 0.08, 16));
+    earInnerGeo.rotateZ(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const earOuter = new THREE.Mesh(earOuterGeo, mats.robotArmorAccent);
+      earOuter.position.set(side * 0.35, 0, -0.02);
+      earOuter.castShadow = true;
+      this.headPivot.add(earOuter);
 
-    const visor = new THREE.Mesh(visorGeo, mats.robotVisorGlass);
-    visor.position.set(0, 0, 0.235);
-    this.headPivot.add(visor);
+      const earInner = new THREE.Mesh(earInnerGeo, mats.robotDarkFrame);
+      earInner.position.set(side * 0.365, 0, -0.02);
+      this.headPivot.add(earInner);
+    }
 
-    // Expressive glowing eyes
-    const eyeGeo = new THREE.CapsuleGeometry(0.038, 0.045, 4, 8);
-    this.geometries.push(eyeGeo);
+    // Recessed Dark Optical Visor Bay + Curved Glass Shield
+    const visorBezelGeo = track(
+      new THREE.ExtrudeGeometry(createRoundedBoxShape(0.54, 0.26, 0.065), {
+        depth: 0.04,
+        bevelEnabled: true,
+        bevelThickness: 0.01,
+        bevelSize: 0.01,
+        bevelSegments: 2,
+      })
+    );
+    visorBezelGeo.center();
+    const visorBezel = new THREE.Mesh(visorBezelGeo, mats.robotDarkFrame);
+    visorBezel.position.set(0, 0, 0.225);
+    this.headPivot.add(visorBezel);
 
-    this.leftEye = new THREE.Mesh(eyeGeo, this.eyeMat);
-    this.leftEye.position.set(-0.11, 0.01, 0.265);
-    this.headPivot.add(this.leftEye);
+    const visorGlassGeo = track(
+      new THREE.ExtrudeGeometry(createRoundedBoxShape(0.49, 0.22, 0.055), {
+        depth: 0.02,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.008,
+        bevelSegments: 2,
+      })
+    );
+    visorGlassGeo.center();
+    const visorGlass = new THREE.Mesh(visorGlassGeo, mats.robotVisorGlass);
+    visorGlass.position.set(0, 0, 0.245);
+    this.headPivot.add(visorGlass);
 
-    this.rightEye = new THREE.Mesh(eyeGeo, this.eyeMat);
-    this.rightEye.position.set(0.11, 0.01, 0.265);
-    this.headPivot.add(this.rightEye);
+    // Twin Multi-Part Optical Camera Lenses (Barrel + Copper Ring + Glowing Iris + Glass Dome)
+    const barrelGeo = track(new THREE.CylinderGeometry(0.068, 0.072, 0.045, 20));
+    barrelGeo.rotateX(Math.PI / 2);
+    const focusRingGeo = track(new THREE.TorusGeometry(0.062, 0.009, 8, 20));
+    const irisGeo = track(new THREE.CapsuleGeometry(0.036, 0.032, 6, 12));
+    const lensDomeGeo = track(new THREE.SphereGeometry(0.054, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5));
+    lensDomeGeo.rotateX(Math.PI / 2);
 
-    // Head antenna
-    this.antennaPivot.position.set(0.19, 0.2, -0.05);
-    const stemGeo = new THREE.CylinderGeometry(0.014, 0.02, 0.24, 8);
-    const tipGeo = new THREE.SphereGeometry(0.038, 10, 10);
-    this.geometries.push(stemGeo, tipGeo);
+    const buildEyeLens = (xOffset: number): THREE.Mesh => {
+      const barrel = new THREE.Mesh(barrelGeo, mats.robotTitanium);
+      barrel.position.set(xOffset, 0.005, 0.255);
+      this.headPivot.add(barrel);
 
-    const stem = new THREE.Mesh(stemGeo, mats.robotDarkFrame);
-    stem.position.y = 0.12;
-    this.antennaPivot.add(stem);
+      const ring = new THREE.Mesh(focusRingGeo, mats.robotCopperJoint);
+      ring.position.set(xOffset, 0.005, 0.275);
+      this.headPivot.add(ring);
 
-    this.antennaTip = new THREE.Mesh(tipGeo, this.coreMat);
-    this.antennaTip.position.y = 0.25;
+      const iris = new THREE.Mesh(irisGeo, this.eyeMat);
+      iris.position.set(xOffset, 0.005, 0.268);
+      this.headPivot.add(iris);
+
+      const dome = new THREE.Mesh(lensDomeGeo, mats.robotLensGlass);
+      dome.position.set(xOffset, 0.005, 0.262);
+      this.headPivot.add(dome);
+
+      return iris;
+    };
+
+    this.leftEye = buildEyeLens(-0.125);
+    this.rightEye = buildEyeLens(0.125);
+
+    // Articulated Spring-Base Communications Antenna
+    this.antennaPivot.position.set(0.21, 0.21, -0.06);
+    const antBaseGeo = track(new THREE.CylinderGeometry(0.028, 0.034, 0.04, 10));
+    const antSpringGeo = track(new THREE.TorusGeometry(0.018, 0.005, 6, 12));
+    antSpringGeo.rotateX(Math.PI / 2);
+    const antStemGeo = track(new THREE.CylinderGeometry(0.011, 0.017, 0.22, 10));
+    const antTipGeo = track(new THREE.SphereGeometry(0.034, 12, 12));
+
+    const antBase = new THREE.Mesh(antBaseGeo, mats.robotCopperJoint);
+    antBase.position.y = 0.02;
+    this.antennaPivot.add(antBase);
+
+    for (let s = 0; s < 3; s++) {
+      const coil = new THREE.Mesh(antSpringGeo, mats.steelBrushed);
+      coil.position.y = 0.048 + s * 0.014;
+      this.antennaPivot.add(coil);
+    }
+
+    const antStem = new THREE.Mesh(antStemGeo, mats.robotDarkFrame);
+    antStem.position.y = 0.16;
+    this.antennaPivot.add(antStem);
+
+    this.antennaTip = new THREE.Mesh(antTipGeo, this.coreMat);
+    this.antennaTip.position.y = 0.285;
     this.antennaPivot.add(this.antennaTip);
     this.headPivot.add(this.antennaPivot);
+
+    if (assetManager) {
+      void this.loadExternalModel(assetManager, options?.castShadow ?? true);
+    }
+  }
+
+  public async loadExternalModel(
+    assetManager: AssetManager,
+    castShadow = true
+  ): Promise<boolean> {
+    const instance = await assetManager.instantiateModel('robot', {
+      castShadow,
+      receiveShadow: true,
+      targetHeight: 1.48,
+      groundBottom: true,
+      centerXZ: true,
+    });
+
+    if (!instance || this.disposed) {
+      instance?.dispose();
+      return false;
+    }
+
+    this.externalInstance?.dispose();
+    this.externalVisual.clear();
+    this.externalVisual.add(instance.group);
+    this.externalInstance = instance;
+
+    if (instance.animations.length > 0) {
+      const mixer = new THREE.AnimationMixer(instance.group);
+      this.mixer = mixer;
+
+      const findClip = (keywords: string[]) =>
+        instance.animations.find((c) =>
+          keywords.some((kw) => c.name.toLowerCase().includes(kw))
+        );
+
+      const idleClip = findClip(['idle', 'stand', 'breath']) ?? instance.animations[0];
+      const walkClip = findClip(['walk', 'run', 'move', 'locomotion']);
+      const jumpClip = findClip(['jump', 'air', 'hop', 'fall']);
+
+      this.idleAction = idleClip ? mixer.clipAction(idleClip) : null;
+      this.walkAction = walkClip ? mixer.clipAction(walkClip) : null;
+      this.jumpAction = jumpClip ? mixer.clipAction(jumpClip) : null;
+
+      if (this.idleAction) {
+        this.idleAction.play();
+        this.activeClipAction = this.idleAction;
+      }
+    }
+
+    this.proceduralVisual.visible = false;
+    this.externalVisual.visible = true;
+    return true;
+  }
+
+  public isUsingExternalModel(): boolean {
+    return this.externalInstance !== null;
   }
 
   public triggerInteractPulse() {
@@ -350,7 +742,6 @@ export class RobotCharacter {
   ) {
     const moveFactor = THREE.MathUtils.clamp(horizontalSpeed / 7.5, 0, 1);
 
-    // Walk cycle vs idle breathing
     if (isGrounded && moveFactor > 0.05) {
       this.walkPhase += dt * (6.5 + moveFactor * 5.5);
       const halfCycle = Math.floor(this.walkPhase / Math.PI);
@@ -359,60 +750,94 @@ export class RobotCharacter {
         onFootstep?.();
       }
     } else if (isGrounded) {
-      // Gently return walk phase toward neutral
       this.walkPhase += dt * 1.8;
       this.lastStepHalfCycle = -1;
     }
 
-    const stride = isGrounded ? Math.sin(this.walkPhase) * 0.72 * moveFactor : 0;
+    if (this.interactPulse > 0) {
+      this.interactPulse = Math.max(0, this.interactPulse - dt * 2.2);
+    }
+
+    if (this.externalInstance) {
+      if (this.mixer) {
+        let desiredAction = this.idleAction;
+        if (!isGrounded && this.jumpAction) {
+          desiredAction = this.jumpAction;
+        } else if (moveFactor > 0.14 && this.walkAction) {
+          desiredAction = this.walkAction;
+        }
+        if (desiredAction && desiredAction !== this.activeClipAction) {
+          desiredAction.reset().play();
+          if (this.activeClipAction) {
+            this.activeClipAction.crossFadeTo(desiredAction, 0.18, true);
+          }
+          this.activeClipAction = desiredAction;
+        }
+        if (this.walkAction && desiredAction === this.walkAction) {
+          this.walkAction.timeScale = THREE.MathUtils.lerp(0.8, 1.35, moveFactor);
+        }
+        this.mixer.update(dt);
+      }
+
+      const targetLeanX = isGrounded ? moveFactor * 0.08 : THREE.MathUtils.clamp(-verticalVelocity * 0.018, -0.16, 0.16);
+      const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.06, -0.14, 0.14);
+      const bob = !this.mixer && isGrounded ? Math.abs(Math.cos(this.walkPhase)) * 0.032 * moveFactor : 0;
+      this.externalVisual.rotation.x = THREE.MathUtils.damp(this.externalVisual.rotation.x, targetLeanX, 10, dt);
+      this.externalVisual.rotation.z = THREE.MathUtils.damp(this.externalVisual.rotation.z, targetLeanZ, 10, dt);
+      this.externalVisual.position.y = THREE.MathUtils.damp(this.externalVisual.position.y, bob, 14, dt);
+      return;
+    }
+
+    const stride = isGrounded ? Math.sin(this.walkPhase) * 0.68 * moveFactor : 0;
     const bounce = isGrounded
-      ? Math.abs(Math.cos(this.walkPhase)) * 0.045 * moveFactor + Math.sin(elapsed * 2.4) * 0.012 * (1 - moveFactor)
+      ? Math.abs(Math.cos(this.walkPhase)) * 0.045 * moveFactor + Math.sin(elapsed * 2.4) * 0.011 * (1 - moveFactor)
       : 0;
 
-    // Legs & arms swing in opposition
-    const targetLeftLeg = isGrounded ? stride : -0.35;
-    const targetRightLeg = isGrounded ? -stride : 0.25;
-    const targetLeftArm = isGrounded ? -stride * 0.85 : -0.9;
-    const targetRightArm = isGrounded ? stride * 0.85 : -0.9;
-
+    // Hip & shoulder swing + natural secondary elbow/knee bend
     const dampLambda = 14;
-    this.leftLegPivot.rotation.x = THREE.MathUtils.damp(this.leftLegPivot.rotation.x, targetLeftLeg, dampLambda, dt);
-    this.rightLegPivot.rotation.x = THREE.MathUtils.damp(this.rightLegPivot.rotation.x, targetRightLeg, dampLambda, dt);
-    this.leftArmPivot.rotation.x = THREE.MathUtils.damp(this.leftArmPivot.rotation.x, targetLeftArm, dampLambda, dt);
-    this.rightArmPivot.rotation.x = THREE.MathUtils.damp(this.rightArmPivot.rotation.x, targetRightArm, dampLambda, dt);
+    this.leftLegPivot.rotation.x = THREE.MathUtils.damp(this.leftLegPivot.rotation.x, isGrounded ? stride : -0.38, dampLambda, dt);
+    this.rightLegPivot.rotation.x = THREE.MathUtils.damp(this.rightLegPivot.rotation.x, isGrounded ? -stride : 0.24, dampLambda, dt);
 
-    // Slight outward splay on arms when jumping
-    const targetArmZ = isGrounded ? 0.12 : 0.42;
+    const leftKneeBend = isGrounded ? Math.max(0, -Math.cos(this.walkPhase) * 0.45 * moveFactor) : 0.48;
+    const rightKneeBend = isGrounded ? Math.max(0, Math.cos(this.walkPhase) * 0.45 * moveFactor) : 0.32;
+    this.leftShinPivot.rotation.x = THREE.MathUtils.damp(this.leftShinPivot.rotation.x, leftKneeBend, 14, dt);
+    this.rightShinPivot.rotation.x = THREE.MathUtils.damp(this.rightShinPivot.rotation.x, rightKneeBend, 14, dt);
+
+    this.leftArmPivot.rotation.x = THREE.MathUtils.damp(this.leftArmPivot.rotation.x, isGrounded ? -stride * 0.78 : -0.82, dampLambda, dt);
+    this.rightArmPivot.rotation.x = THREE.MathUtils.damp(this.rightArmPivot.rotation.x, isGrounded ? stride * 0.78 : -0.82, dampLambda, dt);
+
+    const leftElbowBend = isGrounded ? -0.22 - Math.max(0, -stride) * 0.35 : -0.55;
+    const rightElbowBend = isGrounded ? -0.22 - Math.max(0, stride) * 0.35 : -0.55;
+    this.leftForearmPivot.rotation.x = THREE.MathUtils.damp(this.leftForearmPivot.rotation.x, leftElbowBend, 12, dt);
+    this.rightForearmPivot.rotation.x = THREE.MathUtils.damp(this.rightForearmPivot.rotation.x, rightElbowBend, 12, dt);
+
+    const targetArmZ = isGrounded ? 0.14 : 0.44;
     this.leftArmPivot.rotation.z = THREE.MathUtils.damp(this.leftArmPivot.rotation.z, -targetArmZ, 10, dt);
     this.rightArmPivot.rotation.z = THREE.MathUtils.damp(this.rightArmPivot.rotation.z, targetArmZ, 10, dt);
 
-    // Body lean forward when running, tilt slightly into turns
-    const targetLeanX = isGrounded ? moveFactor * 0.14 : THREE.MathUtils.clamp(-verticalVelocity * 0.025, -0.22, 0.22);
-    const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.08, -0.18, 0.18);
+    const targetLeanX = isGrounded ? moveFactor * 0.13 : THREE.MathUtils.clamp(-verticalVelocity * 0.024, -0.22, 0.22);
+    const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.075, -0.18, 0.18);
     this.bodyPivot.rotation.x = THREE.MathUtils.damp(this.bodyPivot.rotation.x, targetLeanX, 10, dt);
     this.bodyPivot.rotation.z = THREE.MathUtils.damp(this.bodyPivot.rotation.z, targetLeanZ, 10, dt);
     this.bodyPivot.position.y = THREE.MathUtils.damp(this.bodyPivot.position.y, bounce, 14, dt);
 
-    // Cute head bob + subtle curious scan when idle
-    const idleLookY = moveFactor < 0.08 ? Math.sin(elapsed * 0.9) * 0.14 : 0;
-    const headBob = Math.sin(elapsed * 2.4) * 0.03 * (1 - moveFactor);
+    const idleLookY = moveFactor < 0.08 ? Math.sin(elapsed * 0.85) * 0.16 : 0;
+    const headBob = Math.sin(elapsed * 2.4) * 0.025 * (1 - moveFactor);
     this.headPivot.rotation.y = THREE.MathUtils.damp(this.headPivot.rotation.y, idleLookY + turnRate * 0.06, 8, dt);
     this.headPivot.rotation.x = THREE.MathUtils.damp(
       this.headPivot.rotation.x,
-      headBob + (isGrounded ? -moveFactor * 0.06 : THREE.MathUtils.clamp(verticalVelocity * 0.02, -0.2, 0.15)),
+      headBob + (isGrounded ? -moveFactor * 0.05 : THREE.MathUtils.clamp(verticalVelocity * 0.02, -0.2, 0.15)),
       10,
       dt
     );
 
-    // Antenna wobble
     this.antennaPivot.rotation.x = THREE.MathUtils.damp(
       this.antennaPivot.rotation.x,
-      -moveFactor * 0.35 + Math.sin(elapsed * 5.2) * 0.06,
+      -moveFactor * 0.36 + Math.sin(elapsed * 5.2) * 0.05,
       8,
       dt
     );
 
-    // Eye blinking & expression
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.blinkProgress += dt * 7.5;
@@ -422,17 +847,14 @@ export class RobotCharacter {
       }
     }
     const blinkScaleY = this.blinkTimer <= 0 ? Math.max(0.12, Math.cos(this.blinkProgress) ** 2) : 1;
-    const excitedScale = this.interactPulse > 0 ? 1 + this.interactPulse * 0.25 : 1;
+    const excitedScale = this.interactPulse > 0 ? 1 + this.interactPulse * 0.24 : 1;
     this.leftEye.scale.set(excitedScale, blinkScaleY * excitedScale, 1);
     this.rightEye.scale.set(excitedScale, blinkScaleY * excitedScale, 1);
 
-    // Energy core & interaction glow pulse
-    if (this.interactPulse > 0) {
-      this.interactPulse = Math.max(0, this.interactPulse - dt * 2.2);
-    }
-    const corePulse = 1.6 + Math.sin(elapsed * 3.0) * 0.25 + this.interactPulse * 2.0;
-    this.coreMat.emissiveIntensity = corePulse;
-    this.eyeMat.emissiveIntensity = 2.1 + this.interactPulse * 1.4;
+    const coreIntensity = 1.9 + Math.sin(elapsed * 3.0) * 0.3 + this.interactPulse * 2.2;
+    this.coreMat.emissiveIntensity = coreIntensity;
+    this.coreLight.intensity = 0.75 + this.interactPulse * 1.1;
+    this.eyeMat.emissiveIntensity = 2.2 + this.interactPulse * 1.4;
     this.chestCore.scale.setScalar(1 + this.interactPulse * 0.14);
     this.antennaTip.scale.setScalar(1 + this.interactPulse * 0.25);
   }
@@ -445,6 +867,15 @@ export class RobotCharacter {
   }
 
   public dispose() {
+    this.disposed = true;
+    if (this.mixer && this.externalInstance) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.externalInstance.group);
+    }
+    this.mixer = null;
+    this.externalInstance?.dispose();
+    this.externalInstance = null;
+
     this.geometries.forEach((g) => g.dispose());
     this.localMaterials.forEach((m) => m.dispose());
     this.localTextures.forEach((t) => t.dispose());

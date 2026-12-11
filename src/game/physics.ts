@@ -4,7 +4,7 @@ import type { BoxCollider, CylinderCollider } from './types';
 export const PLAYABLE_BOUNDS = {
   minX: -52,
   maxX: 52,
-  minZ: -64,
+  minZ: -124,
   maxZ: 38,
   abyssY: -5.5,
 };
@@ -14,16 +14,20 @@ export const PLAYABLE_BOUNDS = {
  * player ground collision, and camera anti-clipping.
  */
 export function groundHeightAt(x: number, z: number): number {
+  const onNorthBridge = Math.abs(x) < 4.55 && z <= -57.5 && z >= -90.5;
+  const distChamber = Math.hypot(x, z + 104);
+  const onOriginChamber = distChamber <= 15.2;
+
+  if (onOriginChamber || onNorthBridge) {
+    return 0.22;
+  }
+
   // Check if outside the main industrial plateau shelf -> drops into the chasm
   const edgeX = Math.max(0, Math.abs(x) - 50);
   const edgeSouth = Math.max(0, z - 36);
   const edgeNorth = Math.max(0, -60 - z);
 
-  // Narrow broken viaduct bridge extends north from z=-60 to z=-67 around x in [-4.5, 4.5]
-  const onNorthBridge = Math.abs(x) < 4.8 && z <= -58 && z >= -67.5;
-  const effectiveNorthEdge = onNorthBridge ? Math.max(0, -67.5 - z) : edgeNorth;
-
-  const dropDist = Math.max(edgeX, edgeSouth, effectiveNorthEdge);
+  const dropDist = Math.max(edgeX, edgeSouth, edgeNorth);
   if (dropDist > 0.001) {
     // Smooth cliff drop into the outer industrial canyon
     return -Math.min(18, dropDist * 2.1);
@@ -77,6 +81,15 @@ export class CollisionWorld {
     this.cylinders.push(collider);
   }
 
+  public getBox(id: string): BoxCollider | undefined {
+    return this.boxes.find((b) => b.id === id);
+  }
+
+  public setBoxEnabled(id: string, enabled: boolean) {
+    const b = this.boxes.find((box) => box.id === id);
+    if (b) b.enabled = enabled;
+  }
+
   public clear() {
     this.boxes.length = 0;
     this.cylinders.length = 0;
@@ -91,7 +104,7 @@ export class CollisionWorld {
 
     for (let i = 0; i < this.boxes.length; i++) {
       const b = this.boxes[i];
-      if (!b.walkable) continue;
+      if (b.enabled === false || !b.walkable) continue;
       if (
         x + radius * 0.65 > b.minX &&
         x - radius * 0.65 < b.maxX &&
@@ -106,7 +119,7 @@ export class CollisionWorld {
 
     for (let i = 0; i < this.cylinders.length; i++) {
       const c = this.cylinders[i];
-      if (!c.walkable) continue;
+      if (c.enabled === false || !c.walkable) continue;
       const dx = x - c.x;
       const dz = z - c.z;
       if (dx * dx + dz * dz < (c.radius + radius * 0.5) ** 2) {
@@ -136,6 +149,7 @@ export class CollisionWorld {
     for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < this.boxes.length; i++) {
         const b = this.boxes[i];
+        if (b.enabled === false) continue;
         // Skip if player is cleanly above or below collider
         if (feetY >= b.maxY - stepAllowance || headY <= b.minY) continue;
 
@@ -168,6 +182,7 @@ export class CollisionWorld {
 
       for (let i = 0; i < this.cylinders.length; i++) {
         const c = this.cylinders[i];
+        if (c.enabled === false) continue;
         if (feetY >= c.maxY - stepAllowance || headY <= c.minY) continue;
 
         const dx = pos.x - c.x;

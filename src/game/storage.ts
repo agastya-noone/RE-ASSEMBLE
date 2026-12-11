@@ -1,0 +1,120 @@
+import type { CheckpointId, GameSettings, LevelId, QuestProgress, SaveData } from './types';
+
+const SAVE_STORAGE_KEY = 'reassemble_save_v1';
+const SETTINGS_STORAGE_KEY = 'reassemble_settings_v1';
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  soundEnabled: true,
+  soundVolume: 0.75,
+  mouseSensitivity: 1.0,
+  invertY: false,
+  shadowsEnabled: true,
+};
+
+export function createInitialProgress(): QuestProgress {
+  return {
+    tutorialCompleted: false,
+    chronoUnlocked: false,
+    magneticArmUnlocked: false,
+    readUnit07Log: false,
+    awakeningBridgeActivated: false,
+    inspectedRailTerminal: false,
+    readRailwayPlaque: false,
+    pickedUpMagneticTool: false,
+    returnedToolToEngineer: false,
+    railwayOperational: false,
+    blockadeCleared: false,
+    readSubstationTruthLog: false,
+    core1Placed: false,
+    pulledPastValve: false,
+    core2Placed: false,
+    originGateOpened: false,
+    enteredOriginChamber: false,
+    readOriginPurposeLog: false,
+  };
+}
+
+export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
+  awakening: 'Level 1 · The Awakening',
+  railway: 'Level 2 · The Forgotten Railway',
+  substation: 'Level 3 · Substation 02',
+  origin_gate: 'Level 4 · Origin Viaduct',
+  origin_chamber: 'Level 4 · Central AI Chamber',
+};
+
+export const LEVEL_LABELS: Record<LevelId, string> = {
+  level1: 'Level 1 · The Awakening',
+  level2: 'Level 2 · The Forgotten Railway',
+  level3: 'Level 3 · Substation 02',
+  level4: 'Level 4 · The Origin',
+};
+
+export function loadSettings(): GameSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+      soundVolume: typeof parsed.soundVolume === 'number' ? Math.max(0, Math.min(1, parsed.soundVolume)) : DEFAULT_SETTINGS.soundVolume,
+      mouseSensitivity:
+        typeof parsed.mouseSensitivity === 'number'
+          ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity))
+          : DEFAULT_SETTINGS.mouseSensitivity,
+      invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : DEFAULT_SETTINGS.invertY,
+      shadowsEnabled:
+        typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : DEFAULT_SETTINGS.shadowsEnabled,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: GameSettings): void {
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota / restricted iframe errors gracefully
+  }
+}
+
+export function loadSavedGame(): SaveData | null {
+  try {
+    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    if (!parsed || parsed.version !== 1 || !parsed.progress) return null;
+    return {
+      version: 1,
+      phase: parsed.phase === 'gameplay' ? 'gameplay' : 'tutorial',
+      checkpoint: parsed.checkpoint ?? 'awakening',
+      timeState: parsed.timeState === 'past' ? 'past' : 'present',
+      progress: {
+        ...createInitialProgress(),
+        ...parsed.progress,
+      },
+      discoveredIds: Array.isArray(parsed.discoveredIds) ? parsed.discoveredIds : [],
+      completedEndings: Array.isArray(parsed.completedEndings) ? parsed.completedEndings : [],
+      playTimeSeconds: typeof parsed.playTimeSeconds === 'number' ? parsed.playTimeSeconds : 0,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSavedGame(data: SaveData): void {
+  try {
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors silently
+  }
+}
+
+export function clearSavedGame(): void {
+  try {
+    window.localStorage.removeItem(SAVE_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors silently
+  }
+}

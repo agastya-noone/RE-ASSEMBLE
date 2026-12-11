@@ -1,16 +1,66 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { LoadingOverlay } from './components/LoadingOverlay';
+import { MainMenuOverlay } from './components/MainMenuOverlay';
+import {
+  CreditsOverlay,
+  EndingCinematicOverlay,
+  EndingOverlay,
+  PauseMenuOverlay,
+} from './components/PauseAndEndingOverlays';
+import { HowToPlayModal, SettingsModal } from './components/SettingsAndHelpModals';
+import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { GameEngine } from './game/GameEngine';
-import type { GameHudState } from './game/types';
+import { DEFAULT_SETTINGS } from './game/storage';
+import type { EndingChoice, GameHudState, GameSettings } from './game/types';
 
 const INITIAL_HUD_STATE: GameHudState = {
+  phase: 'menu',
+  previousActivePhase: 'tutorial',
+  hasSaveData: false,
+  saveCheckpointLabel: null,
+  loading: {
+    progress: 0,
+    message: 'Restoring memory...',
+    ready: false,
+  },
+  intro: {
+    speaker: 'System Archive',
+    heading: 'Awakening in Silence',
+    body: '',
+    index: 0,
+    total: 3,
+  },
+  tutorial: null,
+  levelId: 'level1',
+  levelLabel: 'Level 1 · The Awakening',
+  levelBanner: null,
+  cinematic: null,
+  timeState: 'present',
+  chronoCooldown: 0,
+  chronoUnlocked: false,
+  magneticArmUnlocked: false,
+  carryingMagnetObject: null,
+  nearbyMagnetTarget: null,
+  checkpoint: 'awakening',
+  checkpointLabel: 'Level 1 · The Awakening',
+  objectiveTitle: 'Awakening Pad',
+  objectiveDetail: 'Explore the forgotten world.',
+  puzzlesSolved: 0,
+  totalPuzzles: 4,
   pointerLocked: false,
   hasInteractedOnce: false,
   outOfBounds: false,
   nearbyInteractable: null,
   activeLog: null,
   discoveredCount: 0,
-  totalInteractables: 4,
+  totalInteractables: 11,
+  endingChoice: null,
+  endingCompleted: false,
+  endingCinematic: null,
+  completedEndings: [],
+  playTimeSeconds: 0,
+  settings: { ...DEFAULT_SETTINGS },
   soundEnabled: true,
   webglError: null,
 };
@@ -19,36 +69,132 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
+  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay'>('none');
 
-  useEffect(() => {
+  const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
-    if (!mountEl) return;
+    if (!mountEl) return null;
+    if (engineRef.current) return engineRef.current;
 
-    let engine: GameEngine | null = null;
     try {
-      engine = new GameEngine(mountEl, (nextState) => {
+      const engine = new GameEngine(mountEl, (nextState) => {
         setHud(nextState);
       });
       engineRef.current = engine;
-    } catch {
+      return engine;
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[RE:ASSEMBLE] Unable to initialize 3D engine:', err);
       setHud((prev) => ({
         ...prev,
-        webglError: 'Unable to initialize 3D WebGL context in this browser.',
+        webglError:
+          detail ||
+          'Unable to initialize the 3D WebGL viewport in this browser. Enable WebGL / hardware acceleration and reload.',
       }));
+      return null;
     }
+  }, []);
 
+  useEffect(() => {
+    const engine = initEngine();
     return () => {
       engine?.dispose();
       engineRef.current = null;
     };
+  }, [initEngine]);
+
+  useEffect(() => {
+    if (modal === 'none') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setModal('none');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [modal]);
+
+  // Handlers
+  const handleNewGame = useCallback(() => {
+    setModal('none');
+    const engine = engineRef.current ?? initEngine();
+    if (!engine) return;
+    try {
+      engine.startNewGame();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[RE:ASSEMBLE] Failed to start new game:', err);
+      setHud((prev) => ({
+        ...prev,
+        webglError: `Unable to start game: ${detail}`,
+      }));
+    }
+  }, [initEngine]);
+
+  const handleContinue = useCallback(() => {
+    setModal('none');
+    const engine = engineRef.current ?? initEngine();
+    if (!engine) return;
+    try {
+      engine.continueSavedGame();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[RE:ASSEMBLE] Failed to continue saved game:', err);
+      setHud((prev) => ({
+        ...prev,
+        webglError: `Unable to resume saved game: ${detail}`,
+      }));
+    }
+  }, [initEngine]);
+
+  const handleSkipIntro = useCallback(() => {
+    engineRef.current?.skipIntro();
   }, []);
 
-  const handleRestart = useCallback(() => {
-    engineRef.current?.restartPlayer();
+  const handleNextIntro = useCallback(() => {
+    engineRef.current?.nextIntroSlide();
+  }, []);
+
+  const handleSkipTutorial = useCallback(() => {
+    engineRef.current?.skipTutorial();
+  }, []);
+
+  const handlePause = useCallback(() => {
+    engineRef.current?.pauseGame();
+  }, []);
+
+  const handleResume = useCallback(() => {
+    setModal('none');
+    engineRef.current?.resumeGame();
+  }, []);
+
+  const handleRespawnCheckpoint = useCallback(() => {
+    setModal('none');
+    engineRef.current?.respawnAtCheckpoint();
+  }, []);
+
+  const handleRestartLevel = useCallback(() => {
+    setModal('none');
+    engineRef.current?.restartLevel();
+  }, []);
+
+  const handleMainMenu = useCallback(() => {
+    setModal('none');
+    engineRef.current?.returnToMainMenu();
   }, []);
 
   const handleToggleSound = useCallback(() => {
     engineRef.current?.toggleSound();
+  }, []);
+
+  const handleUpdateSettings = useCallback((next: GameSettings) => {
+    engineRef.current?.applySettings(next);
+  }, []);
+
+  const handleClearSave = useCallback(() => {
+    engineRef.current?.clearSavedProgress();
   }, []);
 
   const handleDismissLog = useCallback(() => {
@@ -59,6 +205,28 @@ export default function App() {
     engineRef.current?.requestPointerLock();
   }, []);
 
+  const handleActivateChrono = useCallback(() => {
+    engineRef.current?.activateChronoAnchor();
+  }, []);
+
+  const handleTriggerMagnet = useCallback(() => {
+    engineRef.current?.triggerMagneticArm();
+  }, []);
+
+  const handleChooseEnding = useCallback((choice: EndingChoice) => {
+    engineRef.current?.chooseEnding(choice);
+  }, []);
+
+  const handleFinishEndingCinematic = useCallback(() => {
+    engineRef.current?.finishEndingCinematic();
+  }, []);
+
+  const handleSkipCinematic = useCallback(() => {
+    engineRef.current?.skipCinematicShot();
+  }, []);
+
+  const showGameplayHud = hud.phase === 'tutorial' || hud.phase === 'gameplay';
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#101820]">
       {/* Dedicated WebGL mount container isolated from React HUD overlays */}
@@ -68,14 +236,88 @@ export default function App() {
         aria-label="RE:ASSEMBLE 3D Game Viewport"
       />
 
-      {/* Minimal HUD overlay */}
-      <GameHud
-        hud={hud}
-        onRestart={handleRestart}
-        onToggleSound={handleToggleSound}
-        onDismissLog={handleDismissLog}
-        onLockPointer={handleLockPointer}
-      />
+      {hud.phase === 'menu' && (
+        <MainMenuOverlay
+          hud={hud}
+          onNewGame={handleNewGame}
+          onContinue={handleContinue}
+          onOpenHowToPlay={() => setModal('howtoplay')}
+          onOpenSettings={() => setModal('settings')}
+        />
+      )}
+
+      {hud.phase === 'loading' && <LoadingOverlay loading={hud.loading} />}
+
+      {hud.phase === 'intro' && (
+        <StoryIntroOverlay
+          intro={hud.intro}
+          onNext={handleNextIntro}
+          onSkip={handleSkipIntro}
+        />
+      )}
+
+      {showGameplayHud && (
+        <GameHud
+          hud={hud}
+          onRespawnCheckpoint={handleRespawnCheckpoint}
+          onToggleSound={handleToggleSound}
+          onPause={handlePause}
+          onDismissLog={handleDismissLog}
+          onLockPointer={handleLockPointer}
+          onActivateChrono={handleActivateChrono}
+          onTriggerMagnet={handleTriggerMagnet}
+          onSkipTutorial={handleSkipTutorial}
+          onSkipCinematic={handleSkipCinematic}
+        />
+      )}
+
+      {hud.phase === 'paused' && (
+        <PauseMenuOverlay
+          hud={hud}
+          onResume={handleResume}
+          onRespawnCheckpoint={handleRespawnCheckpoint}
+          onRestartLevel={handleRestartLevel}
+          onOpenSettings={() => setModal('settings')}
+          onOpenHowToPlay={() => setModal('howtoplay')}
+          onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {hud.phase === 'ending' && (
+        <EndingOverlay
+          hud={hud}
+          onChooseEnding={handleChooseEnding}
+          onPlayAgain={handleNewGame}
+          onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {hud.phase === 'ending_cinematic' && (
+        <EndingCinematicOverlay
+          hud={hud}
+          onContinueToCredits={handleFinishEndingCinematic}
+        />
+      )}
+
+      {hud.phase === 'credits' && (
+        <CreditsOverlay
+          hud={hud}
+          onPlayAgain={handleNewGame}
+          onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {modal === 'settings' && (
+        <SettingsModal
+          settings={hud.settings}
+          hasSaveData={hud.hasSaveData}
+          onUpdateSettings={handleUpdateSettings}
+          onClearSave={handleClearSave}
+          onClose={() => setModal('none')}
+        />
+      )}
+
+      {modal === 'howtoplay' && <HowToPlayModal onClose={() => setModal('none')} />}
     </main>
   );
 }

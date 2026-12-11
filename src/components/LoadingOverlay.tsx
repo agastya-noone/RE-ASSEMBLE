@@ -1,0 +1,53 @@
+import React from 'react';
+import type { LoadingHudState } from '../game/types';
+
+interface LoadingOverlayProps {
+  loading: LoadingHudState;
+}
+
+export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({ loading }) => {
+  const pct = Math.min(100, Math.max(0, Math.round(loading.progress * 100)));
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex flex-col items-center justify-center px-6"
+      style={{ backgroundColor: 'rgba(9, 15, 22, 0.94)' }}
+      aria-live="polite"
+    >
+      <div className="w-full max-w-md text-center">
+        <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-xl border border-cyan-400/40 bg-cyan-400/10">
+          <svg
+            viewBox="0 0 48 48"
+            className="h-9 w-9 text-cyan-300"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            aria-hidden="true"
+          >
+            <polygon points="24,4 42,14 42,34 24,44 6,34 6,14" />
+            <circle cx="24" cy="24" r="6" />
+          </svg>
+        </div>
+
+        <h2 className="font-display text-3xl font-bold tracking-widest text-slate-50">
+          RE:ASSEMBLE
+        </h2>
+
+        <p className="mt-3 text-sm text-cyan-200/90">{loading.message}</p>
+
+        <div className="mt-6">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-cyan-400 transition-transform duration-150 ease-out origin-left"
+              style={{ transform: `scaleX(${Math.max(0.04, loading.progress)})` }}
+            />
+          </div>
+          <div className="mt-2 flex items-center justify-between text-xs text-slate-400 font-mono-tabular">
+            <span>Initializing sector geometry &amp; shaders</span>
+            <span>{pct}%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
