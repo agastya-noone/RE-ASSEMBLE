@@ -32,14 +32,14 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
 }) => {
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center p-4"
+      className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
       style={{ backgroundColor: 'rgba(7, 12, 18, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-heading"
     >
       <div
-        className="w-full max-w-md rounded-xl border border-cyan-400/30 p-6 text-slate-100 shadow-2xl"
+        className="touch-scroll-panel max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-cyan-400/30 p-5 sm:p-6 text-slate-100 shadow-2xl"
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.95)' }}
       >
         <div className="border-b border-white/10 pb-4">
@@ -67,7 +67,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
           <button
             type="button"
             onClick={onRespawnCheckpoint}
-            className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
+            className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
           >
             <MapPin className="h-3.5 w-3.5 text-cyan-300" />
             <span>Respawn at Checkpoint</span>
@@ -76,7 +76,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
           <button
             type="button"
             onClick={onRestartLevel}
-            className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
+            className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5 text-cyan-300" />
             <span>Restart Level</span>
@@ -86,7 +86,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5 text-cyan-300" />
               <span>Settings</span>
@@ -95,7 +95,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
             <button
               type="button"
               onClick={onOpenHowToPlay}
-              className="flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
             >
               <HelpCircle className="h-3.5 w-3.5 text-cyan-300" />
               <span>How to Play</span>
@@ -105,7 +105,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
           <button
             type="button"
             onClick={onMainMenu}
-            className="mt-1 flex h-10 items-center justify-center gap-2 rounded-lg border border-white/12 px-4 text-xs font-medium text-slate-300 transition-colors hover:border-amber-400/40 hover:text-amber-200 cursor-pointer"
+            className="mt-1 flex h-11 items-center justify-center gap-2 rounded-lg border border-white/12 px-4 text-xs font-medium text-slate-300 transition-colors hover:border-amber-400/40 hover:text-amber-200 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Return to Main Menu</span>
@@ -138,14 +138,14 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
   if (!hud.endingCompleted) {
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center p-4"
+        className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
         style={{ backgroundColor: 'rgba(6, 12, 18, 0.86)' }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ending-truth-title"
       >
         <div
-          className="w-full max-w-2xl rounded-xl border border-cyan-400/35 p-6 sm:p-8 text-slate-100 shadow-2xl"
+          className="touch-scroll-panel max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-cyan-400/35 p-5 sm:p-8 text-slate-100 shadow-2xl"
           style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
         >
           <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">
@@ -208,14 +208,14 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center p-4"
+      className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
       style={{ backgroundColor: 'rgba(6, 12, 18, 0.88)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ending-complete-title"
     >
       <div
-        className="w-full max-w-xl rounded-xl border border-cyan-400/35 p-6 sm:p-8 text-slate-100 shadow-2xl"
+        className="touch-scroll-panel max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-xl border border-cyan-400/35 p-5 sm:p-8 text-slate-100 shadow-2xl"
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
       >
         <p className={`text-xs font-medium tracking-widest uppercase ${isRestore ? 'text-cyan-300' : 'text-amber-300'}`}>
@@ -236,14 +236,14 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
           <button
             type="button"
             onClick={onMainMenu}
-            className="h-10 rounded-lg border border-white/15 px-5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
+            className="h-11 rounded-lg border border-white/15 px-5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
           >
             Main Menu
           </button>
           <button
             type="button"
             onClick={onPlayAgain}
-            className="h-10 rounded-lg bg-cyan-400 px-6 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
+            className="h-11 rounded-lg bg-cyan-400 px-6 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
           >
             Play Again
           </button>
@@ -268,9 +268,9 @@ export const EndingCinematicOverlay: React.FC<EndingCinematicOverlayProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between select-none">
-      <div className="flex h-16 items-center justify-between bg-black/88 px-6">
+      <div className="flex h-16 items-center justify-between gap-3 bg-black/88 px-4 sm:px-6">
         <span
-          className={`font-display text-xs font-bold tracking-widest uppercase ${
+          className={`font-display text-xs font-bold tracking-widest uppercase truncate ${
             isRestore ? 'text-cyan-300' : 'text-emerald-300'
           }`}
         >
@@ -279,7 +279,7 @@ export const EndingCinematicOverlay: React.FC<EndingCinematicOverlayProps> = ({
         <button
           type="button"
           onClick={onContinueToCredits}
-          className="pointer-events-auto h-8 rounded-md border border-white/20 px-3 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white cursor-pointer"
+          className="pointer-events-auto h-11 rounded-md border border-white/20 px-4 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
         >
           Continue to Credits
         </button>
@@ -329,14 +329,14 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center p-4"
+      className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
       style={{ backgroundColor: 'rgba(6, 11, 17, 0.9)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="credits-title"
     >
       <div
-        className="w-full max-w-xl rounded-xl border border-cyan-400/35 p-6 sm:p-8 text-slate-100 shadow-2xl text-center"
+        className="touch-scroll-panel max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-xl border border-cyan-400/35 p-5 sm:p-8 text-slate-100 shadow-2xl text-center"
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
       >
         <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">
@@ -353,7 +353,7 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
             : 'NOT EVERYTHING NEEDS TO BE PERFECT TO BE WORTH SAVING.'}
         </p>
 
-        <div className="mt-6 grid grid-cols-4 gap-3 border-y border-white/10 py-4 text-center">
+        <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 border-y border-white/10 py-4 text-center">
           <div>
             <p className="text-[11px] text-slate-400">Time</p>
             <p className="mt-1 font-mono-tabular text-sm font-semibold text-slate-100">
@@ -391,14 +391,14 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
           <button
             type="button"
             onClick={onMainMenu}
-            className="h-10 rounded-lg border border-white/15 px-5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
+            className="h-11 rounded-lg border border-white/15 px-5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
           >
             Return to Main Menu
           </button>
           <button
             type="button"
             onClick={onPlayAgain}
-            className="h-10 rounded-lg bg-cyan-400 px-6 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
+            className="h-11 rounded-lg bg-cyan-400 px-6 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
           >
             Play Again
           </button>

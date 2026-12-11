@@ -177,6 +177,16 @@ export class GameEngine {
   private lastPointerX = 0;
   private lastPointerY = 0;
   private hasInteractedOnce = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private cameraTouchId: number | null = null;
+  private lastTouchX = 0;
+  private lastTouchY = 0;
+  private touchDeviceDetected =
+    typeof window !== 'undefined' &&
+    (navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      window.innerWidth < 768);
 
   // Game Flow & Narrative State
   private phase: GamePhase = 'menu';
@@ -511,12 +521,17 @@ export class GameEngine {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('touchstart', this.handleGlobalFirstTouch, { passive: true });
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     document.addEventListener('mousemove', this.handleMouseMove);
     window.addEventListener('mouseup', this.handleMouseUp);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('mousedown', this.handleCanvasMouseDown);
+    canvas.addEventListener('touchstart', this.handleCanvasTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', this.handleCanvasTouchMove, { passive: false });
+    canvas.addEventListener('touchend', this.handleCanvasTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', this.handleCanvasTouchEnd, { passive: false });
     canvas.addEventListener('webglcontextlost', this.handleContextLost);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
@@ -526,18 +541,24 @@ export class GameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('touchstart', this.handleGlobalFirstTouch);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     document.removeEventListener('mousemove', this.handleMouseMove);
     window.removeEventListener('mouseup', this.handleMouseUp);
 
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('mousedown', this.handleCanvasMouseDown);
+    canvas.removeEventListener('touchstart', this.handleCanvasTouchStart);
+    canvas.removeEventListener('touchmove', this.handleCanvasTouchMove);
+    canvas.removeEventListener('touchend', this.handleCanvasTouchEnd);
+    canvas.removeEventListener('touchcancel', this.handleCanvasTouchEnd);
     canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
   private exitPointerLock() {
     this.isDragging = false;
+    this.cameraTouchId = null;
     if (document.pointerLockElement === this.renderer.domElement) {
       this.suppressNextUnlockPause = true;
       document.exitPointerLock?.();
@@ -549,6 +570,9 @@ export class GameEngine {
     for (const k of Object.keys(this.keys)) {
       this.keys[k] = false;
     }
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.cameraTouchId = null;
     this.jumpQueued = false;
   }
 
@@ -911,6 +935,41 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
+  public setTouchMove(right: number, forward: number) {
+    this.touchMoveX = THREE.MathUtils.clamp(right, -1, 1);
+    this.touchMoveY = THREE.MathUtils.clamp(forward, -1, 1);
+  }
+
+  public triggerJump() {
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.activeCinematic) {
+      this.skipCinematicShot();
+      return;
+    }
+    this.jumpQueued = true;
+  }
+
+  public triggerTouchInteract() {
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.activeCinematic) {
+      this.skipCinematicShot();
+      return;
+    }
+    this.triggerInteraction();
+  }
+
+  public rotateCameraBy(dx: number, dy: number) {
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    this.hasInteractedOnce = true;
+    const sensitivity = 0.0038 * this.settings.mouseSensitivity;
+    const ySign = this.settings.invertY ? -1 : 1;
+    this.camYaw -= dx * sensitivity;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * sensitivity * ySign, -0.08, 1.08);
+    if (this.phase === 'tutorial') {
+      this.tutLookAccum += Math.hypot(dx, dy) * sensitivity;
+    }
+  }
+
   // ===========================================================================
   // INTERNAL HELPERS & STATE LOGIC
   // ===========================================================================
@@ -972,10 +1031,17 @@ export class GameEngine {
     return TUTORIAL_ORDER[Math.min(this.tutorialStepIndex, TUTORIAL_ORDER.length - 1)];
   }
 
+  private isTouchUiActive(): boolean {
+    if (this.settings.touchControls === 'on') return true;
+    if (this.settings.touchControls === 'off') return false;
+    return this.touchDeviceDetected;
+  }
+
   private getTutorialHud(): TutorialHudState | null {
     if (this.phase !== 'tutorial') return null;
     const step = this.currentTutorialStep();
     const totalSteps = TUTORIAL_ORDER.length;
+    const touchUi = this.isTouchUiActive();
 
     const specs: Record<
       TutorialStepId,
@@ -983,38 +1049,50 @@ export class GameEngine {
     > = {
       look: {
         title: 'Optical Calibration',
-        instruction: 'Click the viewport and move your mouse to look around.',
-        keyHint: 'Mouse',
+        instruction: touchUi
+          ? 'Drag anywhere across the 3D scene to rotate the camera.'
+          : 'Click the viewport and move your mouse to look around.',
+        keyHint: touchUi ? 'Swipe' : 'Mouse',
         progressRatio: Math.min(1, this.tutLookAccum / 0.42),
       },
       move: {
         title: 'Locomotion Check',
-        instruction: 'Use W A S D to walk across the Awakening Pad.',
-        keyHint: 'W A S D',
+        instruction: touchUi
+          ? 'Slide the left thumbstick to walk across the Awakening Pad.'
+          : 'Use W A S D to walk across the Awakening Pad.',
+        keyHint: touchUi ? 'Stick' : 'W A S D',
         progressRatio: Math.min(1, this.tutMoveAccum / 2.6),
       },
       jump: {
         title: 'Thruster Boost',
-        instruction: 'Press SPACE to jump over debris.',
-        keyHint: 'SPACE',
+        instruction: touchUi
+          ? 'Tap the Jump button on the right to leap over debris.'
+          : 'Press SPACE to jump over debris.',
+        keyHint: touchUi ? 'Jump' : 'SPACE',
         progressRatio: this.tutJumped ? 1 : 0,
       },
       interact: {
         title: 'Data Link',
-        instruction: 'Walk to the glowing Awakening Relay Pod and press E.',
-        keyHint: 'E',
+        instruction: touchUi
+          ? 'Walk to the glowing Awakening Relay Pod and tap Interact.'
+          : 'Walk to the glowing Awakening Relay Pod and press E.',
+        keyHint: touchUi ? 'Interact' : 'E',
         progressRatio: this.tutInteracted ? 1 : 0,
       },
       chrono: {
         title: 'Chrono-Anchor Pulse',
-        instruction: 'Press R to test your newly synced Chrono-Anchor.',
-        keyHint: 'R',
+        instruction: touchUi
+          ? 'Tap Chrono-Anchor to test shifting into the Past timeline.'
+          : 'Press R to test your newly synced Chrono-Anchor.',
+        keyHint: touchUi ? 'Chrono' : 'R',
         progressRatio: this.tutChronoUsed ? 1 : 0,
       },
       pause: {
         title: 'System Pause',
-        instruction: 'Press ESC to open the Pause Menu, then click Resume to begin.',
-        keyHint: 'ESC',
+        instruction: touchUi
+          ? 'Tap Pause at the top right, then tap Resume to begin.'
+          : 'Press ESC to open the Pause Menu, then click Resume to begin.',
+        keyHint: touchUi ? 'Pause' : 'ESC',
         progressRatio: this.tutPauseTested ? 1 : 0,
       },
     };
@@ -1130,6 +1208,53 @@ export class GameEngine {
     }
     this.suppressNextUnlockPause = false;
     this.pushHudState(true);
+  };
+
+  private handleGlobalFirstTouch = () => {
+    if (!this.touchDeviceDetected) {
+      this.touchDeviceDetected = true;
+      this.pushHudState(true);
+    }
+  };
+
+  private handleCanvasTouchStart = (e: TouchEvent) => {
+    this.handleGlobalFirstTouch();
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (e.cancelable) e.preventDefault();
+    if (this.cameraTouchId === null && e.changedTouches.length > 0) {
+      const touch = e.changedTouches[0];
+      this.cameraTouchId = touch.identifier;
+      this.lastTouchX = touch.clientX;
+      this.lastTouchY = touch.clientY;
+      this.hasInteractedOnce = true;
+    }
+  };
+
+  private handleCanvasTouchMove = (e: TouchEvent) => {
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.cameraTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i];
+      if (touch.identifier === this.cameraTouchId) {
+        if (e.cancelable) e.preventDefault();
+        const dx = touch.clientX - this.lastTouchX;
+        const dy = touch.clientY - this.lastTouchY;
+        this.lastTouchX = touch.clientX;
+        this.lastTouchY = touch.clientY;
+        this.rotateCameraBy(dx, dy);
+        break;
+      }
+    }
+  };
+
+  private handleCanvasTouchEnd = (e: TouchEvent) => {
+    if (this.cameraTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.cameraTouchId) {
+        this.cameraTouchId = null;
+        break;
+      }
+    }
   };
 
   private handleCanvasMouseDown = (e: MouseEvent) => {
@@ -1523,8 +1648,8 @@ export class GameEngine {
     _forward.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw)).normalize();
     _right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).normalize();
 
-    let inputForward = 0;
-    let inputRight = 0;
+    let inputForward = this.touchMoveY;
+    let inputRight = this.touchMoveX;
     if (this.keys['KeyW'] || this.keys['ArrowUp']) inputForward += 1;
     if (this.keys['KeyS'] || this.keys['ArrowDown']) inputForward -= 1;
     if (this.keys['KeyD'] || this.keys['ArrowRight']) inputRight += 1;
@@ -1534,13 +1659,15 @@ export class GameEngine {
     _moveDir.addScaledVector(_forward, inputForward);
     _moveDir.addScaledVector(_right, inputRight);
 
-    const hasInput = _moveDir.lengthSq() > 0.001;
+    const rawMag = _moveDir.length();
+    const moveScale = Math.min(1, rawMag);
+    const hasInput = rawMag > 0.04;
     if (hasInput) {
-      _moveDir.normalize();
+      _moveDir.divideScalar(rawMag);
     }
 
-    // 2. Smooth acceleration & deceleration
-    const maxSpeed = 7.4;
+    // 2. Smooth acceleration & deceleration (supports analog stick speed scaling)
+    const maxSpeed = 7.4 * moveScale;
     const accel = this.isGrounded ? 15 : 6.5;
     const targetVx = hasInput ? _moveDir.x * maxSpeed : 0;
     const targetVz = hasInput ? _moveDir.z * maxSpeed : 0;
@@ -1860,6 +1987,7 @@ export class GameEngine {
 
       settings: { ...this.settings },
       soundEnabled: this.settings.soundEnabled,
+      touchDeviceDetected: this.touchDeviceDetected,
       webglError: this.webglError,
     });
   }

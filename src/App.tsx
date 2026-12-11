@@ -9,6 +9,7 @@ import {
   PauseMenuOverlay,
 } from './components/PauseAndEndingOverlays';
 import { HowToPlayModal, SettingsModal } from './components/SettingsAndHelpModals';
+import { MobileTouchControls } from './components/MobileTouchControls';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { GameEngine } from './game/GameEngine';
 import { DEFAULT_SETTINGS } from './game/storage';
@@ -62,6 +63,9 @@ const INITIAL_HUD_STATE: GameHudState = {
   playTimeSeconds: 0,
   settings: { ...DEFAULT_SETTINGS },
   soundEnabled: true,
+  touchDeviceDetected:
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768),
   webglError: null,
 };
 
@@ -225,10 +229,25 @@ export default function App() {
     engineRef.current?.skipCinematicShot();
   }, []);
 
+  const handleTouchMove = useCallback((right: number, forward: number) => {
+    engineRef.current?.setTouchMove(right, forward);
+  }, []);
+
+  const handleJump = useCallback(() => {
+    engineRef.current?.triggerJump();
+  }, []);
+
+  const handleTouchInteract = useCallback(() => {
+    engineRef.current?.triggerTouchInteract();
+  }, []);
+
   const showGameplayHud = hud.phase === 'tutorial' || hud.phase === 'gameplay';
+  const touchActive =
+    hud.settings.touchControls === 'on' ||
+    (hud.settings.touchControls === 'auto' && hud.touchDeviceDetected);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#101820]">
+    <main className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#101820]">
       {/* Dedicated WebGL mount container isolated from React HUD overlays */}
       <div
         ref={canvasMountRef}
@@ -259,6 +278,7 @@ export default function App() {
       {showGameplayHud && (
         <GameHud
           hud={hud}
+          touchActive={touchActive}
           onRespawnCheckpoint={handleRespawnCheckpoint}
           onToggleSound={handleToggleSound}
           onPause={handlePause}
@@ -268,6 +288,17 @@ export default function App() {
           onTriggerMagnet={handleTriggerMagnet}
           onSkipTutorial={handleSkipTutorial}
           onSkipCinematic={handleSkipCinematic}
+        />
+      )}
+
+      {showGameplayHud && touchActive && !hud.outOfBounds && !hud.cinematic?.active && (
+        <MobileTouchControls
+          hud={hud}
+          onMoveStick={handleTouchMove}
+          onJump={handleJump}
+          onInteract={handleTouchInteract}
+          onActivateChrono={handleActivateChrono}
+          onTriggerMagnet={handleTriggerMagnet}
         />
       )}
 
@@ -317,7 +348,9 @@ export default function App() {
         />
       )}
 
-      {modal === 'howtoplay' && <HowToPlayModal onClose={() => setModal('none')} />}
+      {modal === 'howtoplay' && (
+        <HowToPlayModal touchActive={touchActive} onClose={() => setModal('none')} />
+      )}
     </main>
   );
 }

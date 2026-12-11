@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   mouseSensitivity: 1.0,
   invertY: false,
   shadowsEnabled: true,
+  touchControls: 'auto',
 };
 
 export function createInitialProgress(): QuestProgress {
@@ -54,6 +55,10 @@ export function loadSettings(): GameSettings {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const touchControls =
+      parsed.touchControls === 'on' || parsed.touchControls === 'off' || parsed.touchControls === 'auto'
+        ? parsed.touchControls
+        : DEFAULT_SETTINGS.touchControls;
     return {
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
       soundVolume: typeof parsed.soundVolume === 'number' ? Math.max(0, Math.min(1, parsed.soundVolume)) : DEFAULT_SETTINGS.soundVolume,
@@ -64,6 +69,7 @@ export function loadSettings(): GameSettings {
       invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : DEFAULT_SETTINGS.invertY,
       shadowsEnabled:
         typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : DEFAULT_SETTINGS.shadowsEnabled,
+      touchControls,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

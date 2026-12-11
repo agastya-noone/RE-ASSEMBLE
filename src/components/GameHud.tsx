@@ -15,6 +15,7 @@ import type { GameHudState } from '../game/types';
 
 interface GameHudProps {
   hud: GameHudState;
+  touchActive: boolean;
   onRespawnCheckpoint: () => void;
   onToggleSound: () => void;
   onPause: () => void;
@@ -28,6 +29,7 @@ interface GameHudProps {
 
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
+  touchActive,
   onRespawnCheckpoint,
   onToggleSound,
   onPause,
@@ -39,6 +41,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSkipCinematic,
 }) => {
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
+  const [objectiveExpanded, setObjectiveExpanded] = useState(false);
 
   const isPast = hud.timeState === 'past';
 
@@ -58,10 +61,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               onClick={onSkipCinematic}
-              className="mt-2.5 flex h-8 items-center gap-1.5 rounded-md border border-white/15 px-3 text-[11px] text-slate-300 hover:border-cyan-400/50 hover:text-white cursor-pointer"
+              className="mt-2.5 flex h-11 items-center gap-1.5 rounded-md border border-white/15 px-4 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-white cursor-pointer"
             >
-              <SkipForward className="h-3 w-3" />
-              <span>Skip [Space]</span>
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>{touchActive ? 'Skip' : 'Skip [Space]'}</span>
             </button>
           </div>
         </div>
@@ -71,7 +74,15 @@ export const GameHud: React.FC<GameHudProps> = ({
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-4 sm:p-6 select-none">
+    <div
+      className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-6 select-none"
+      style={{
+        paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+        paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+        paddingBottom: touchActive ? 'max(0.75rem, env(safe-area-inset-bottom))' : undefined,
+      }}
+    >
       {/* Subtle Golden Edge Vignette when exploring the Past timeline */}
       {isPast && (
         <div
@@ -84,15 +95,15 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Non-blocking Level Chapter Transition Banner */}
       {hud.levelBanner && !hud.outOfBounds && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-20 flex justify-center px-4">
           <div
-            className="rounded-xl border border-cyan-400/40 px-7 py-3 text-center shadow-2xl"
+            className="rounded-xl border border-cyan-400/40 px-4 py-2 sm:px-7 sm:py-3 text-center shadow-2xl"
             style={{ backgroundColor: 'rgba(9, 15, 22, 0.88)' }}
           >
-            <p className="font-display text-sm sm:text-base font-bold tracking-widest text-cyan-200 uppercase">
+            <p className="font-display text-xs sm:text-base font-bold tracking-widest text-cyan-200 uppercase">
               {hud.levelBanner.title}
             </p>
-            <p className="mt-0.5 text-xs tracking-wider text-slate-300">
+            <p className="mt-0.5 text-[11px] sm:text-xs tracking-wider text-slate-300">
               {hud.levelBanner.subtitle}
             </p>
           </div>
@@ -100,23 +111,45 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Top Bar: Objective Tracker on left, Timeline + Pause/Audio on right */}
-      <header className="relative z-10 flex items-start justify-between gap-4">
+      <header className="relative z-10 flex items-start justify-between gap-2 sm:gap-4">
         <div
-          className="pointer-events-auto max-w-sm rounded-xl border border-white/12 px-4 py-3"
+          onClick={() => setObjectiveExpanded((prev) => !prev)}
+          className="pointer-events-auto max-w-[calc(100vw-8.5rem)] sm:max-w-sm rounded-xl border border-white/12 px-3 py-2 sm:px-4 sm:py-3 cursor-pointer sm:cursor-default"
           style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
         >
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="font-display font-bold tracking-wider text-slate-100">RE:ASSEMBLE</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-cyan-300 font-medium">{hud.levelLabel}</span>
+          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="hidden sm:inline font-display font-bold tracking-wider text-slate-100">
+                RE:ASSEMBLE
+              </span>
+              <span className="hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="truncate text-cyan-300 font-medium">{hud.levelLabel}</span>
+            </div>
+            <span className="sm:hidden shrink-0 text-slate-400" aria-hidden="true">
+              {objectiveExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </span>
           </div>
 
-          <h2 className="mt-1.5 text-sm font-semibold text-cyan-200 leading-snug">
+          <h2 className="mt-0.5 sm:mt-1.5 text-xs sm:text-sm font-semibold text-cyan-200 leading-snug">
             {hud.objectiveTitle}
           </h2>
-          <p className="mt-1 text-xs text-slate-300 leading-relaxed">{hud.objectiveDetail}</p>
+          <p
+            className={
+              objectiveExpanded
+                ? 'mt-1 text-xs text-slate-300 leading-relaxed'
+                : 'hidden sm:block mt-1 text-xs text-slate-300 leading-relaxed'
+            }
+          >
+            {hud.objectiveDetail}
+          </p>
 
-          <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-400 font-mono-tabular">
+          <div className="mt-1 sm:mt-2 flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400 font-mono-tabular">
             <span>
               Puzzles {hud.puzzlesSolved}/{hud.totalPuzzles}
             </span>
@@ -127,13 +160,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          {hud.chronoUnlocked && (
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          {hud.chronoUnlocked && !touchActive && (
             <button
               type="button"
               onClick={onActivateChrono}
               title="Toggle Chrono-Anchor timeline (R)"
-              className={`flex h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden sm:flex h-11 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isPast
                   ? 'border-amber-400/60 bg-amber-400/20 text-amber-200'
                   : 'border-cyan-400/40 bg-cyan-400/12 text-cyan-200'
@@ -149,7 +182,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             onClick={onToggleSound}
             aria-label={hud.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
             title={hud.soundEnabled ? 'Mute sound' : 'Unmute sound'}
-            className="flex h-10 items-center gap-2 rounded-lg border border-white/12 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/12 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer shrink-0"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
           >
             {hud.soundEnabled ? (
@@ -163,10 +196,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             type="button"
             onClick={onPause}
             aria-label="Pause game"
-            className="flex h-10 items-center gap-2 rounded-lg border border-white/12 px-3.5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="flex h-11 items-center gap-1.5 sm:gap-2 rounded-lg border border-white/12 px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
           >
-            <Pause className="h-3.5 w-3.5 text-cyan-300" />
+            <Pause className="h-4 w-4 text-cyan-300" />
             <span>Pause</span>
           </button>
         </div>
@@ -176,7 +209,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {hud.phase === 'tutorial' && hud.tutorial && !hud.outOfBounds && (
         <div className="relative z-10 flex justify-center">
           <div
-            className="pointer-events-auto w-full max-w-md rounded-xl border border-cyan-400/40 px-5 py-3.5 shadow-xl"
+            className="pointer-events-auto w-full max-w-sm sm:max-w-md rounded-xl border border-cyan-400/40 px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-xl"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
           >
             <div className="flex items-center justify-between gap-4">
@@ -186,24 +219,26 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onSkipTutorial}
-                className="flex items-center gap-1 text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="flex min-h-[36px] items-center gap-1 px-2 text-xs text-slate-400 hover:text-white cursor-pointer"
               >
                 <SkipForward className="h-3 w-3" />
                 <span>Skip Tutorial</span>
               </button>
             </div>
 
-            <div className="mt-1.5 flex items-center gap-3">
-              <kbd className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2 py-0.5 font-mono-tabular text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
+            <div className="mt-1 flex items-center gap-3">
+              <kbd className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
                 {hud.tutorial.keyHint}
               </kbd>
               <div>
-                <p className="font-display text-sm font-bold text-slate-50">{hud.tutorial.title}</p>
-                <p className="text-xs text-slate-300">{hud.tutorial.instruction}</p>
+                <p className="font-display text-xs sm:text-sm font-bold text-slate-50">
+                  {hud.tutorial.title}
+                </p>
+                <p className="text-[11px] sm:text-xs text-slate-300">{hud.tutorial.instruction}</p>
               </div>
             </div>
 
-            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
               <div
                 className="h-full rounded-full bg-cyan-400 transition-transform duration-150 origin-left"
                 style={{ transform: `scaleX(${Math.max(0.05, hud.tutorial.progressRatio)})` }}
@@ -214,7 +249,11 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Center-bottom non-blocking prompts, abilities, logs, and controls */}
-      <div className="relative z-10 flex flex-col items-center justify-end gap-2.5">
+      <div
+        className={`relative z-10 flex flex-col items-center justify-end gap-2.5 ${
+          touchActive && !hud.outOfBounds ? 'pb-36 sm:pb-40' : ''
+        }`}
+      >
         {hud.webglError && (
           <div
             className="pointer-events-auto max-w-md rounded-xl border border-amber-400/40 px-5 py-4 text-center"
@@ -239,7 +278,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               onClick={onRespawnCheckpoint}
-              className="mt-3 flex h-10 items-center gap-2 rounded-lg bg-cyan-400 px-5 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
+              className="mt-3 flex h-11 items-center gap-2 rounded-lg bg-cyan-400 px-5 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Respawn at Checkpoint</span>
@@ -249,16 +288,16 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {hud.activeLog && !hud.outOfBounds && (
           <div
-            className="pointer-events-auto relative max-w-lg rounded-xl border border-cyan-400/35 px-4 py-3 pr-10"
+            className="pointer-events-auto relative w-full max-w-md sm:max-w-lg rounded-xl border border-cyan-400/35 px-4 py-3 pr-11"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
           >
             <button
               type="button"
               onClick={onDismissLog}
               aria-label="Close message"
-              className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
             <p className="font-display text-xs font-semibold tracking-wider text-cyan-300">
               {hud.activeLog.title}
@@ -269,41 +308,56 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
-        {/* Contextual Action Prompts */}
-        {!hud.outOfBounds && (hud.nearbyInteractable || hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {hud.nearbyInteractable && (
-              <div
-                className="rounded-lg border border-cyan-400/45 px-4 py-2 text-xs font-medium text-slate-100"
-                style={{ backgroundColor: 'rgba(11, 18, 25, 0.88)' }}
-              >
-                <kbd className="mr-2 inline-block rounded border border-cyan-300/50 bg-cyan-400/15 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-cyan-200">
-                  E
-                </kbd>
-                <span>{hud.nearbyInteractable.label}</span>
-              </div>
-            )}
+        {touchActive &&
+          !hud.hasInteractedOnce &&
+          !hud.activeLog &&
+          !hud.outOfBounds &&
+          hud.phase === 'gameplay' && (
+            <div
+              className="rounded-lg border border-white/12 px-3 py-1 text-[11px] text-slate-200"
+              style={{ backgroundColor: 'rgba(11, 18, 25, 0.78)' }}
+            >
+              Swipe open screen to rotate camera
+            </div>
+          )}
 
-            {hud.magneticArmUnlocked && (hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
-              <div
-                className="rounded-lg border border-cyan-400/45 px-4 py-2 text-xs font-medium text-slate-100"
-                style={{ backgroundColor: 'rgba(11, 18, 25, 0.88)' }}
-              >
-                <kbd className="mr-2 inline-block rounded border border-cyan-300/50 bg-cyan-400/15 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-cyan-200">
-                  F
-                </kbd>
-                <span>
-                  {hud.carryingMagnetObject
-                    ? `Release ${hud.carryingMagnetObject}`
-                    : `Magnet Grab ${hud.nearbyMagnetTarget}`}
-                </span>
-              </div>
-            )}
-          </div>
-        )}
+        {/* Desktop Contextual Action Prompts (hidden when touch thumb controls are active) */}
+        {!touchActive &&
+          !hud.outOfBounds &&
+          (hud.nearbyInteractable || hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {hud.nearbyInteractable && (
+                <div
+                  className="rounded-lg border border-cyan-400/45 px-4 py-2 text-xs font-medium text-slate-100"
+                  style={{ backgroundColor: 'rgba(11, 18, 25, 0.88)' }}
+                >
+                  <kbd className="mr-2 inline-block rounded border border-cyan-300/50 bg-cyan-400/15 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-cyan-200">
+                    E
+                  </kbd>
+                  <span>{hud.nearbyInteractable.label}</span>
+                </div>
+              )}
 
-        {/* Unlocked Ability Bar */}
-        {(hud.chronoUnlocked || hud.magneticArmUnlocked) && !hud.outOfBounds && (
+              {hud.magneticArmUnlocked && (hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
+                <div
+                  className="rounded-lg border border-cyan-400/45 px-4 py-2 text-xs font-medium text-slate-100"
+                  style={{ backgroundColor: 'rgba(11, 18, 25, 0.88)' }}
+                >
+                  <kbd className="mr-2 inline-block rounded border border-cyan-300/50 bg-cyan-400/15 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-cyan-200">
+                    F
+                  </kbd>
+                  <span>
+                    {hud.carryingMagnetObject
+                      ? `Release ${hud.carryingMagnetObject}`
+                      : `Magnet Grab ${hud.nearbyMagnetTarget}`}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+        {/* Desktop Unlocked Ability Bar */}
+        {!touchActive && (hud.chronoUnlocked || hud.magneticArmUnlocked) && !hud.outOfBounds && (
           <div className="pointer-events-auto flex items-center gap-2">
             {hud.chronoUnlocked && (
               <button
@@ -343,8 +397,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
-        {/* Click-to-look hint when pointer is unlocked */}
-        {!hud.pointerLocked && !hud.outOfBounds && (
+        {/* Desktop Click-to-look hint when pointer is unlocked */}
+        {!touchActive && !hud.pointerLocked && !hud.outOfBounds && (
           <button
             type="button"
             onClick={onLockPointer}
@@ -355,66 +409,72 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {/* Compact Collapsible Bottom Controls Dock */}
-        <div className="pointer-events-auto flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => setControlsCollapsed((prev) => !prev)}
-            className="flex h-7 items-center gap-1.5 rounded-t-lg border border-b-0 border-white/12 px-3 text-[11px] font-medium text-slate-300 transition-colors hover:text-white cursor-pointer"
-            style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
-          >
-            <span>{controlsCollapsed ? 'Show Controls' : 'Controls'}</span>
-            {controlsCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-
-          {!controlsCollapsed && (
-            <div
-              className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-xl border border-white/12 px-4 py-2 text-xs text-slate-300"
-              style={{ backgroundColor: 'rgba(11, 18, 25, 0.86)' }}
+        {/* Desktop Compact Collapsible Bottom Controls Dock */}
+        {!touchActive && (
+          <div className="pointer-events-auto flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => setControlsCollapsed((prev) => !prev)}
+              className="flex h-7 items-center gap-1.5 rounded-t-lg border border-b-0 border-white/12 px-3 text-[11px] font-medium text-slate-300 transition-colors hover:text-white cursor-pointer"
+              style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
             >
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                  W A S D
-                </kbd>
-                <span>Move</span>
-              </span>
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                  SPACE
-                </kbd>
-                <span>Jump</span>
-              </span>
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                  E
-                </kbd>
-                <span>Interact</span>
-              </span>
-              {hud.chronoUnlocked && (
+              <span>{controlsCollapsed ? 'Show Controls' : 'Controls'}</span>
+              {controlsCollapsed ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {!controlsCollapsed && (
+              <div
+                className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-xl border border-white/12 px-4 py-2 text-xs text-slate-300"
+                style={{ backgroundColor: 'rgba(11, 18, 25, 0.86)' }}
+              >
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                    R
+                    W A S D
                   </kbd>
-                  <span>Chrono-Anchor</span>
+                  <span>Move</span>
                 </span>
-              )}
-              {hud.magneticArmUnlocked && (
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                    F
+                    SPACE
                   </kbd>
-                  <span>Magnetic Arm</span>
+                  <span>Jump</span>
                 </span>
-              )}
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
-                  ESC
-                </kbd>
-                <span>Pause</span>
-              </span>
-            </div>
-          )}
-        </div>
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                    E
+                  </kbd>
+                  <span>Interact</span>
+                </span>
+                {hud.chronoUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      R
+                    </kbd>
+                    <span>Chrono-Anchor</span>
+                  </span>
+                )}
+                {hud.magneticArmUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      F
+                    </kbd>
+                    <span>Magnetic Arm</span>
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                    ESC
+                  </kbd>
+                  <span>Pause</span>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

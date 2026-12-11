@@ -18,8 +18,14 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 flex items-center bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-6 py-10 sm:px-14 lg:px-24">
-      <div className="w-full max-w-xl">
+    <div
+      className="touch-scroll-panel fixed inset-0 z-20 flex items-center overflow-y-auto bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-5 py-8 sm:px-14 lg:px-24"
+      style={{
+        paddingTop: 'max(2rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(2rem, env(safe-area-inset-bottom))',
+      }}
+    >
+      <div className="my-auto w-full max-w-xl">
         <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">
           3D Third-Person Sci-Fi Adventure
         </p>
@@ -107,7 +113,7 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
         </div>
 
         <p className="mt-8 text-xs text-slate-400">
-          Full keyboard + mouse adventure · Progress saves automatically at checkpoints
+          Touch controls &amp; keyboard/mouse supported · Saves automatically at checkpoints
         </p>
       </div>
     </div>

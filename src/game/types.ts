@@ -65,12 +65,15 @@ export type TutorialStepId =
 
 export type EndingChoice = 'restore' | 'destroy';
 
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+
 export interface GameSettings {
   soundEnabled: boolean;
   soundVolume: number; // 0..1
   mouseSensitivity: number; // 0.5..2.0
   invertY: boolean;
   shadowsEnabled: boolean;
+  touchControls: TouchControlsMode;
 }
 
 export interface QuestProgress {
@@ -197,5 +200,6 @@ export interface GameHudState {
 
   settings: GameSettings;
   soundEnabled: boolean;
+  touchDeviceDetected: boolean;
   webglError: string | null;
 }
