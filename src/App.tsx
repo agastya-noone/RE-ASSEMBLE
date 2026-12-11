@@ -11,6 +11,7 @@ import {
 import { HowToPlayModal, SettingsModal } from './components/SettingsAndHelpModals';
 import { MobileTouchControls } from './components/MobileTouchControls';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
+import { WorldMapOverlay } from './components/WorldMapOverlay';
 import { GameEngine } from './game/GameEngine';
 import { DEFAULT_SETTINGS } from './game/storage';
 import type { EndingChoice, GameHudState, GameSettings } from './game/types';
@@ -71,6 +72,8 @@ const INITIAL_HUD_STATE: GameHudState = {
       window.innerWidth < 768 ||
       (window.innerWidth <= 960 && window.innerHeight <= 520)),
   webglError: null,
+  mapOpen: false,
+  map: null,
 };
 
 export default function App() {
@@ -171,6 +174,14 @@ export default function App() {
 
   const handlePause = useCallback(() => {
     engineRef.current?.pauseGame();
+  }, []);
+
+  const handleToggleMap = useCallback(() => {
+    engineRef.current?.toggleMap();
+  }, []);
+
+  const handleCloseMap = useCallback(() => {
+    engineRef.current?.closeMap();
   }, []);
 
   const handleResume = useCallback(() => {
@@ -292,10 +303,11 @@ export default function App() {
           onTriggerMagnet={handleTriggerMagnet}
           onSkipTutorial={handleSkipTutorial}
           onSkipCinematic={handleSkipCinematic}
+          onToggleMap={handleToggleMap}
         />
       )}
 
-      {showGameplayHud && touchActive && !hud.outOfBounds && !hud.cinematic?.active && (
+      {showGameplayHud && touchActive && !hud.outOfBounds && !hud.cinematic?.active && !hud.mapOpen && (
         <MobileTouchControls
           hud={hud}
           onMoveStick={handleTouchMove}
@@ -304,6 +316,10 @@ export default function App() {
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
         />
+      )}
+
+      {showGameplayHud && hud.mapOpen && hud.map && (
+        <WorldMapOverlay map={hud.map} onClose={handleCloseMap} />
       )}
 
       {hud.phase === 'paused' && (

@@ -104,6 +104,7 @@ export function loadSavedGame(): SaveData | null {
         ...parsed.progress,
       },
       discoveredIds: Array.isArray(parsed.discoveredIds) ? parsed.discoveredIds : [],
+      discoveredMapIds: Array.isArray(parsed.discoveredMapIds) ? parsed.discoveredMapIds : [],
       completedEndings: Array.isArray(parsed.completedEndings) ? parsed.completedEndings : [],
       playTimeSeconds: typeof parsed.playTimeSeconds === 'number' ? parsed.playTimeSeconds : 0,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),

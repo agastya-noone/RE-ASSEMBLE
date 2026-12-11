@@ -10,6 +10,8 @@ import {
   Clock,
   Magnet,
   SkipForward,
+  Map as MapIcon,
+  Navigation,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
@@ -25,6 +27,7 @@ interface GameHudProps {
   onTriggerMagnet: () => void;
   onSkipTutorial: () => void;
   onSkipCinematic: () => void;
+  onToggleMap: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -39,6 +42,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTriggerMagnet,
   onSkipTutorial,
   onSkipCinematic,
+  onToggleMap,
 }) => {
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const [objectiveExpanded, setObjectiveExpanded] = useState(false);
@@ -179,6 +183,21 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           <button
             type="button"
+            onClick={onToggleMap}
+            aria-label={hud.mapOpen ? 'Close world map' : 'Open world map'}
+            title={touchActive ? 'World map' : hud.mapOpen ? 'Close world map' : 'Open world map (M)'}
+            className={`flex h-11 w-11 items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 ${
+              hud.mapOpen
+                ? 'border-cyan-300/70 bg-cyan-300/15 text-cyan-100'
+                : 'border-white/12 text-slate-200 hover:border-cyan-400/50 hover:text-white'
+            }`}
+            style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
+          >
+            <MapIcon className="h-4 w-4 text-cyan-300" />
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleSound}
             aria-label={hud.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
             title={hud.soundEnabled ? 'Mute sound' : 'Unmute sound'}
@@ -204,6 +223,23 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         </div>
       </header>
+
+      {hud.map?.navigation.distance !== null && hud.map?.navigation.distance !== undefined && (
+        <div className="pointer-events-none fixed right-3 top-[4.25rem] z-10 max-w-[190px] rounded-lg border border-cyan-300/20 px-2.5 py-2 sm:right-6 sm:top-20 sm:max-w-[230px] sm:px-3.5"
+          style={{ backgroundColor: 'rgba(8, 19, 29, 0.82)' }}>
+          <div className="flex items-center gap-1.5 text-[9px] font-semibold tracking-widest text-cyan-300">
+            <Navigation
+              className="h-3 w-3"
+              style={{ transform: `rotate(${(hud.map.navigation.bearing * 180) / Math.PI}deg)` }}
+            />
+            <span className="truncate">{hud.map.objective?.name}</span>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3 font-mono-tabular text-[11px] text-slate-100">
+            <span>{hud.map.navigation.distance < 1.5 ? 'ARRIVED' : hud.map.navigation.direction}</span>
+            <span className="text-cyan-100">{hud.map.navigation.distance.toFixed(0)} m</span>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Tutorial Step Banner */}
       {hud.phase === 'tutorial' && hud.tutorial && !hud.outOfBounds && (

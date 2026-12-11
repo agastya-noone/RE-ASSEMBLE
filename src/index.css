@@ -42,3 +42,21 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+.map-control {
+  display: inline-flex;
+  min-height: 36px;
+  min-width: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 0.5rem;
+  background: rgba(8, 19, 29, 0.88);
+  color: #d7f6fb;
+  cursor: pointer;
+}
+
+.map-control:hover {
+  border-color: rgba(103, 232, 249, 0.55);
+  color: #a5f3fc;
+}

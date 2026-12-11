@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { MapSnapshot } from './MapSystem';
 
 export interface BoxCollider {
   id: string;
@@ -108,6 +109,7 @@ export interface SaveData {
   timeState: TimeState;
   progress: QuestProgress;
   discoveredIds: string[];
+  discoveredMapIds: string[];
   completedEndings: EndingChoice[];
   playTimeSeconds: number;
   updatedAt: number;
@@ -206,4 +208,6 @@ export interface GameHudState {
   soundEnabled: boolean;
   touchDeviceDetected: boolean;
   webglError: string | null;
+  mapOpen: boolean;
+  map: MapSnapshot | null;
 }

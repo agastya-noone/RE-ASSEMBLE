@@ -1036,6 +1036,22 @@ export class StoryGameplaySystem {
     this.touchUi = touchUi;
   }
 
+  public getMapLocationOverrides(): Record<string, { x: number; z: number }> {
+    const positions: Record<string, { x: number; z: number }> = {
+      'freight-shuttle': { x: this.shuttleGroup.position.x, z: this.shuttleGroup.position.z },
+    };
+    const mapIds: Record<string, string> = {
+      'blocker-crate': 'steel-crate',
+      'core-1': 'power-core-one',
+      'core-2': 'power-core-two',
+    };
+    for (const object of this.magneticObjects) {
+      const mapId = mapIds[object.id];
+      if (mapId) positions[mapId] = { x: object.mesh.position.x, z: object.mesh.position.z };
+    }
+    return positions;
+  }
+
   public setState(timeState: TimeState, progress: QuestProgress) {
     this.timeState = timeState;
     this.progress = progress;

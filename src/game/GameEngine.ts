@@ -31,6 +31,7 @@ import type {
   TutorialStepId,
 } from './types';
 import { StoryGameplaySystem, type MagneticObjectEntry } from './world/StoryGameplaySystem';
+import { MapSystem } from './MapSystem';
 import { buildAbandonedWorld } from './WorldBuilder';
 
 // Pre-allocated math helpers for zero GC pressure in the render loop
@@ -158,6 +159,8 @@ export class GameEngine {
   private readonly robot: RobotCharacter | RobotCharacterLegacy;
   private readonly world: ReturnType<typeof buildAbandonedWorld>;
   private readonly storySystem: StoryGameplaySystem;
+  private readonly mapSystem = new MapSystem();
+  private readonly discoveredMapIds = new Set<string>();
   private readonly allInteractables: InteractableTarget[] = [];
   private readonly sound = new SoundEffects();
   private readonly clock = new THREE.Clock();
@@ -172,6 +175,7 @@ export class GameEngine {
   // Input state
   private readonly keys: Record<string, boolean> = {};
   private pointerLocked = false;
+  private mapOpen = false;
   private suppressNextUnlockPause = false;
   private isDragging = false;
   private lastPointerX = 0;
@@ -260,6 +264,9 @@ export class GameEngine {
   private lastHudPush = 0;
   private lastNearbyId: string | null = null;
   private webglError: string | null = null;
+  private mapDiscoveryNotice: string | null = null;
+  private mapDiscoveryNoticeTimer = 0;
+  private mapDiscoveryScanTimer = 0;
 
   public constructor(
     container: HTMLElement,
@@ -272,6 +279,7 @@ export class GameEngine {
     const saved = loadSavedGame();
     if (saved) {
       this.completedEndings = saved.completedEndings;
+      saved.discoveredMapIds.forEach((id) => this.discoveredMapIds.add(id));
     }
 
     // Scene & Horizon-matched Cinematic Atmospheric Fog
@@ -605,6 +613,10 @@ export class GameEngine {
   public startNewGame() {
     this.sound.playMenuClick();
     this.progress = createInitialProgress();
+    this.discoveredMapIds.clear();
+    this.mapSystem.getInitialDiscoveryIds('level1').forEach((id) => this.discoveredMapIds.add(id));
+    this.mapDiscoveryNotice = null;
+    this.mapOpen = false;
     this.timeState = 'present';
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
@@ -635,6 +647,13 @@ export class GameEngine {
     }
     this.sound.playMenuClick();
     this.progress = { ...createInitialProgress(), ...saved.progress };
+    this.discoveredMapIds.clear();
+    saved.discoveredMapIds.forEach((id) => this.discoveredMapIds.add(id));
+    if (this.discoveredMapIds.size === 0) {
+      this.mapSystem.getInitialDiscoveryIds(saved.checkpoint === 'railway' ? 'level2' : saved.checkpoint === 'substation' ? 'level3' : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber' ? 'level4' : 'level1')
+        .forEach((id) => this.discoveredMapIds.add(id));
+    }
+    this.mapOpen = false;
     // Ensure saves created prior to Level 1 exit / cinematic expansion behave seamlessly
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
@@ -759,6 +778,7 @@ export class GameEngine {
       this.tutPauseTested = true;
     }
     this.exitPointerLock();
+    this.mapOpen = false;
     this.clearKeys();
     this.phase = 'paused';
     this.pushHudState(true);
@@ -767,6 +787,7 @@ export class GameEngine {
   public resumeGame() {
     if (this.phase !== 'paused') return;
     this.sound.playMenuClick();
+    this.mapOpen = false;
     if (this.previousActivePhase === 'tutorial' && this.tutPauseTested) {
       this.progress.tutorialCompleted = true;
       this.progress.chronoUnlocked = true;
@@ -792,6 +813,7 @@ export class GameEngine {
     this.sound.playMenuClick();
     this.sound.stopAmbience();
     this.exitPointerLock();
+    this.mapOpen = false;
     this.clearKeys();
     this.activeCinematic = null;
     if (this.phase === 'gameplay' || this.phase === 'tutorial' || this.phase === 'paused') {
@@ -817,6 +839,10 @@ export class GameEngine {
     this.sound.playMenuClick();
     this.dropCarriedObject(true);
     this.progress = createInitialProgress();
+    this.discoveredMapIds.clear();
+    this.mapSystem.getInitialDiscoveryIds('level1').forEach((id) => this.discoveredMapIds.add(id));
+    this.mapDiscoveryNotice = null;
+    this.mapOpen = false;
     this.progress.tutorialCompleted = true;
     this.progress.chronoUnlocked = true;
     this.timeState = 'present';
@@ -911,6 +937,22 @@ export class GameEngine {
   public clearSavedProgress() {
     this.sound.playMenuClick();
     clearSavedGame();
+    this.pushHudState(true);
+  }
+
+  public toggleMap() {
+    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    this.mapOpen = !this.mapOpen;
+    if (this.mapOpen) {
+      this.exitPointerLock();
+      this.clearKeys();
+    }
+    this.pushHudState(true);
+  }
+
+  public closeMap() {
+    if (!this.mapOpen) return;
+    this.mapOpen = false;
     this.pushHudState(true);
   }
 
@@ -1072,6 +1114,7 @@ export class GameEngine {
       timeState: this.timeState,
       progress: this.progress,
       discoveredIds: this.allInteractables.filter((i) => i.activated).map((i) => i.id),
+      discoveredMapIds: [...this.discoveredMapIds],
       completedEndings: this.completedEndings,
       playTimeSeconds: Math.round(this.playTimeSeconds),
       updatedAt: Date.now(),
@@ -1391,11 +1434,22 @@ export class GameEngine {
 
     if (!this.keys[e.code]) {
       if (e.code === 'Escape') {
-        if (this.phase === 'tutorial' || this.phase === 'gameplay') {
+        if (this.mapOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.closeMap();
+        } else if (this.phase === 'tutorial' || this.phase === 'gameplay') {
           this.pauseGame();
         } else if (this.phase === 'paused') {
           this.resumeGame();
         }
+      } else if (e.code === 'KeyM' && (this.phase === 'tutorial' || this.phase === 'gameplay')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.toggleMap();
+      } else if (this.mapOpen) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
       } else if (this.phase === 'tutorial' || this.phase === 'gameplay') {
         if (this.activeCinematic && (e.code === 'Space' || e.code === 'KeyE')) {
           this.skipCinematicShot();
@@ -1516,6 +1570,21 @@ export class GameEngine {
       return 'level1';
     }
     return 'level2';
+  }
+
+  private getMapLevelId(): LevelId {
+    if (
+      this.checkpoint === 'substation' &&
+      this.playerPos.x < -10 &&
+      this.playerPos.z < -7.5 &&
+      this.playerPos.z > -26
+    ) {
+      return 'level3';
+    }
+    if (this.checkpoint === 'origin_gate' && this.playerPos.z < -40) {
+      return 'level4';
+    }
+    return this.currentLevelId;
   }
 
   private showLevelBanner(levelId: LevelId) {
@@ -1704,6 +1773,18 @@ export class GameEngine {
       this.updateAtmosphere(dt);
       this.world.update(elapsed, dt);
       this.storySystem.update(elapsed, dt, false);
+      return;
+    }
+
+    if (this.mapOpen) {
+      this.updateAtmosphere(dt);
+      this.world.update(elapsed, dt);
+      this.storySystem.update(elapsed, dt, false);
+      if (this.mapDiscoveryNoticeTimer > 0) {
+        this.mapDiscoveryNoticeTimer -= dt;
+        if (this.mapDiscoveryNoticeTimer <= 0) this.mapDiscoveryNotice = null;
+      }
+      this.pushHudState(false);
       return;
     }
 
@@ -1904,6 +1985,30 @@ export class GameEngine {
         this.checkpoint = 'origin_gate';
         this.saveCurrentGame();
       }
+    }
+
+    this.mapDiscoveryScanTimer -= dt;
+    if (this.mapDiscoveryScanTimer <= 0) {
+      this.mapDiscoveryScanTimer = 0.25;
+      const discoveries = this.mapSystem.discoverNearby(
+        this.getMapLevelId(),
+        this.playerPos.x,
+        this.playerPos.z,
+        this.progress,
+        this.timeState,
+        this.discoveredMapIds,
+        this.storySystem.getMapLocationOverrides()
+      );
+      if (discoveries.length > 0) {
+        this.mapDiscoveryNotice = discoveries.join(', ');
+        this.mapDiscoveryNoticeTimer = 4;
+        this.saveCurrentGame();
+        this.pushHudState(true);
+      }
+    }
+    if (this.mapDiscoveryNoticeTimer > 0) {
+      this.mapDiscoveryNoticeTimer -= dt;
+      if (this.mapDiscoveryNoticeTimer <= 0) this.mapDiscoveryNotice = null;
     }
 
     // Spatial arrival cinematics (only during active gameplay when no other shot is playing)
@@ -2119,6 +2224,19 @@ export class GameEngine {
       soundEnabled: this.settings.soundEnabled,
       touchDeviceDetected: this.touchDeviceDetected,
       webglError: this.webglError,
+      mapOpen: this.mapOpen,
+      map: this.mapSystem.createSnapshot({
+        level: this.getMapLevelId(),
+        player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.playerYaw },
+        timeline: this.timeState,
+        progress: this.progress,
+        discovered: this.discoveredMapIds,
+        objective: obj.targetPos
+          ? { name: obj.title, x: obj.targetPos.x, z: obj.targetPos.z }
+          : null,
+        discoveryNotice: this.mapDiscoveryNotice,
+        positionOverrides: this.storySystem.getMapLocationOverrides(),
+      }),
     });
   }
 
