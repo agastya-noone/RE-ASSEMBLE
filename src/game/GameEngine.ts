@@ -338,7 +338,6 @@ export class GameEngine {
 
     this.setupLighting();
     this.applySettings(this.settings, false, false);
-    this.sound.startMusic('menu');
 
     // Procedural materials, world, robot, and narrative gameplay system
     this.materials = createWorldMaterials(this.renderer);
@@ -638,6 +637,23 @@ export class GameEngine {
   // ===========================================================================
   // PUBLIC FLOW CONTROLS (Menu, Loading, Intro, Tutorial, Pause, Ending, Settings)
   // ===========================================================================
+
+  public attachIntroVideo(video: HTMLVideoElement) {
+    this.sound.attachIntroVideo(video);
+  }
+
+  public detachIntroVideo(video: HTMLVideoElement) {
+    this.sound.detachIntroVideo(video);
+  }
+
+  public completeStartupIntro() {
+    this.sound.finishIntroVideo();
+    this.sound.startMusic('menu');
+  }
+
+  public unlockAudio() {
+    this.sound.unlockAudio();
+  }
 
   public startNewGame() {
     this.sound.playMenuClick();

@@ -4,6 +4,7 @@ import type { GameHudState } from '../game/types';
 
 interface MainMenuOverlayProps {
   hud: GameHudState;
+  onUserInteraction: () => void;
   onNewGame: () => void;
   onContinue: () => void;
   onOpenHowToPlay: () => void;
@@ -13,6 +14,7 @@ interface MainMenuOverlayProps {
 
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   hud,
+  onUserInteraction,
   onNewGame,
   onContinue,
   onOpenHowToPlay,
@@ -21,6 +23,7 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
 }) => {
   return (
     <div
+      onPointerDown={onUserInteraction}
       className="main-menu-overlay touch-scroll-panel fixed inset-0 z-20 flex items-center overflow-y-auto bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-5 py-8 sm:px-14 lg:px-24"
       style={{
         paddingTop: 'max(2rem, env(safe-area-inset-top))',

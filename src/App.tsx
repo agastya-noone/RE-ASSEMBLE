@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { MainMenuOverlay } from './components/MainMenuOverlay';
 import {
@@ -87,6 +88,7 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
   const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
+  const [showStartupIntro, setShowStartupIntro] = useState(true);
 
   const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
@@ -149,6 +151,26 @@ export default function App() {
       }));
     }
   }, [initEngine]);
+
+  const handleMenuInteraction = useCallback(() => {
+    engineRef.current?.unlockAudio();
+  }, []);
+
+  const handleAttachIntroVideo = useCallback((video: HTMLVideoElement) => {
+    engineRef.current?.attachIntroVideo(video);
+  }, []);
+
+  const handleDetachIntroVideo = useCallback((video: HTMLVideoElement) => {
+    engineRef.current?.detachIntroVideo(video);
+  }, []);
+
+  const handleFinishStartupIntro = useCallback(() => {
+    engineRef.current?.completeStartupIntro();
+  }, []);
+
+  const handleDismissStartupIntro = useCallback(() => {
+    setShowStartupIntro(false);
+  }, []);
 
   const handleContinue = useCallback(() => {
     setModal('none');
@@ -279,11 +301,22 @@ export default function App() {
       {hud.phase === 'menu' && (
         <MainMenuOverlay
           hud={hud}
+          onUserInteraction={handleMenuInteraction}
           onNewGame={handleNewGame}
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
           onOpenCredits={() => setModal('credits')}
+        />
+      )}
+
+      {showStartupIntro && (
+        <IntroVideoOverlay
+          onAttachVideo={handleAttachIntroVideo}
+          onDetachVideo={handleDetachIntroVideo}
+          onUserInteraction={handleMenuInteraction}
+          onIntroFinished={handleFinishStartupIntro}
+          onDismiss={handleDismissStartupIntro}
         />
       )}
 

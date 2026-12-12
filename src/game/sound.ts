@@ -42,6 +42,9 @@ export class SoundEffects {
   private musicStep = 0;
   private musicTimer: number | null = null;
   private readonly musicPhraseSources = new Set<OscillatorNode>();
+  private themeAudio: HTMLAudioElement | null = null;
+  private introVideo: HTMLVideoElement | null = null;
+  private musicRequested = false;
   private lastVibrationAt = 0;
 
   public settings: Pick<GameSettings, 'soundEnabled' | 'soundVolume' | 'musicEnabled' | 'effectsEnabled' | 'musicVolume' | 'effectsVolume' | 'vibrationEnabled'> = {
@@ -109,6 +112,14 @@ export class SoundEffects {
         now,
         0.35
       );
+      if (this.themeAudio) {
+        this.themeAudio.volume = this.settings.soundEnabled && this.settings.musicEnabled
+          ? this.settings.soundVolume * this.settings.musicVolume
+          : 0;
+      }
+      if (this.introVideo) {
+        this.introVideo.volume = this.settings.soundEnabled ? this.settings.soundVolume : 0;
+      }
       if (this.ambienceGain) {
         this.ambienceGain.gain.setTargetAtTime(0.035, now, 0.6);
       }
@@ -157,78 +168,58 @@ export class SoundEffects {
     this.applyLevels();
     if (!this.shouldRunMusic()) {
       this.stopAmbience();
-    } else if (!wasMusicEnabled || !this.ambienceRunning) {
-      this.startMusic(this.musicMood);
+      this.themeAudio?.pause();
+    } else if (!wasMusicEnabled && this.musicRequested) {
+      this.playTheme();
     }
   }
 
   public startMusic(mood: MusicMood) {
+    this.musicMood = mood;
+    this.musicRequested = true;
     if (!this.shouldRunMusic()) {
-      this.musicMood = mood;
       this.stopAmbience();
+      this.themeAudio?.pause();
       return;
     }
-    const ctx = this.ensureContext();
-    if (!ctx || !this.musicBus) {
-      this.musicMood = mood;
-      return;
+    this.stopAmbience();
+    this.playTheme();
+  }
+
+  private playTheme() {
+    if (!this.shouldRunMusic() || !this.musicRequested) return;
+    if (!this.themeAudio) {
+      this.themeAudio = new Audio('/audio/reassemble-theme.mp3');
+      this.themeAudio.loop = true;
+      this.themeAudio.preload = 'auto';
+      this.themeAudio.addEventListener('error', () => {
+        console.error('[RE:ASSEMBLE] Background music failed to load:', this.themeAudio?.error);
+      });
     }
-    if (!this.ambienceRunning) {
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = MUSIC_PROFILES[mood].filter;
 
-      const droneGain = ctx.createGain();
-      droneGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      droneGain.gain.linearRampToValueAtTime(0.035, ctx.currentTime + 2.5);
+    this.themeAudio.volume = this.settings.soundVolume * this.settings.musicVolume;
+    if (!this.themeAudio.paused) return;
+    this.themeAudio.play().catch(() => {
+      // Playback is retried on the next user interaction if autoplay is blocked.
+    });
+  }
 
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      osc1.type = 'sine';
-      osc2.type = 'triangle';
-      osc1.frequency.value = MUSIC_PROFILES[mood].drone[0];
-      osc2.frequency.value = MUSIC_PROFILES[mood].drone[1];
-      const osc2Gain = ctx.createGain();
-      osc2Gain.gain.value = 0.18;
+  public attachIntroVideo(video: HTMLVideoElement) {
+    this.introVideo = video;
+    video.volume = this.settings.soundEnabled ? this.settings.soundVolume : 0;
+  }
 
-      if (!this.noiseBuffer || this.noiseBuffer.sampleRate !== ctx.sampleRate) {
-        const bufferSize = ctx.sampleRate * 2;
-        this.noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const noiseData = this.noiseBuffer.getChannelData(0);
-        let previous = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
-          noiseData[i] = (previous + 0.02 * white) / 1.02;
-          previous = noiseData[i];
-        }
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      noise.loop = true;
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.value = 0.18;
+  public detachIntroVideo(video: HTMLVideoElement) {
+    if (this.introVideo === video) this.introVideo = null;
+  }
 
-      osc1.connect(filter);
-      osc2.connect(osc2Gain);
-      osc2Gain.connect(filter);
-      noise.connect(noiseGain);
-      noiseGain.connect(filter);
-      filter.connect(droneGain);
-      droneGain.connect(this.musicBus);
-      osc1.start();
-      osc2.start();
-      noise.start();
+  public finishIntroVideo() {
+    this.introVideo = null;
+  }
 
-      this.ambienceGain = droneGain;
-      this.ambienceFilter = filter;
-      this.droneOsc1 = osc1;
-      this.droneOsc2 = osc2;
-      this.noiseSource = noise;
-      this.ambienceNodes = [filter, droneGain, osc1, osc2, osc2Gain, noise, noiseGain];
-      this.ambienceRunning = true;
-      this.applyLevels();
-    }
-    this.setMusicMood(mood);
+  public unlockAudio() {
+    this.ensureContext();
+    this.playTheme();
   }
 
   public startAmbience(mood: 'present' | 'past' | 'origin' = 'present') {
@@ -639,6 +630,11 @@ export class SoundEffects {
 
   public dispose() {
     this.stopAmbience();
+    this.themeAudio?.pause();
+    this.themeAudio?.removeAttribute('src');
+    this.themeAudio?.load();
+    this.themeAudio = null;
+    this.introVideo = null;
     this.noiseBuffer = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
