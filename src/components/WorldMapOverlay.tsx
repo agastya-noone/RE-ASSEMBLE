@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
-import { Check, Crosshair, LocateFixed, Map as MapIcon, Minus, Plus, X } from 'lucide-react';
-import type { MapMarker, MapSnapshot } from '../game/MapSystem';
+import { useRef, useState } from 'react';
+import { LocateFixed, Map as MapIcon, Minus, Plus, X } from 'lucide-react';
+import type { MapSnapshot } from '../game/MapSystem';
 import { formatDistance } from '../game/MapSystem';
 
 interface WorldMapOverlayProps {
@@ -8,39 +8,150 @@ interface WorldMapOverlayProps {
   onClose: () => void;
 }
 
-const kindSymbols: Record<MapMarker['kind'], string> = {
-  story: '◆',
-  landmark: '●',
-  collectible: '✦',
-  puzzle: '⬡',
-  checkpoint: '✚',
-  exit: '▲',
-};
+const VIEW_WIDTH = 1000;
+const VIEW_HEIGHT = 660;
+const MAP_PADDING = 42;
+
+function mapScale(map: MapSnapshot): number {
+  return Math.min(
+    (VIEW_WIDTH - MAP_PADDING * 2) / (map.maxX - map.minX),
+    (VIEW_HEIGHT - MAP_PADDING * 2) / (map.maxZ - map.minZ)
+  );
+}
 
 function mapPoint(map: MapSnapshot, x: number, z: number) {
-  const scale = Math.min(1000 / (map.maxX - map.minX), 600 / (map.maxZ - map.minZ));
-  const offsetX = (1000 - (map.maxX - map.minX) * scale) / 2;
-  const offsetY = (600 - (map.maxZ - map.minZ) * scale) / 2;
+  const scale = mapScale(map);
+  const offsetX = (VIEW_WIDTH - (map.maxX - map.minX) * scale) / 2;
+  const offsetY = (VIEW_HEIGHT - (map.maxZ - map.minZ) * scale) / 2;
   return {
     x: offsetX + (x - map.minX) * scale,
     y: offsetY + (z - map.minZ) * scale,
   };
 }
 
+function mapRect(map: MapSnapshot, x: number, z: number, width: number, depth: number) {
+  const topLeft = mapPoint(map, x - width / 2, z - depth / 2);
+  return { x: topLeft.x, y: topLeft.y, width: width * mapScale(map), height: depth * mapScale(map) };
+}
+
+function mapPath(map: MapSnapshot, points: Array<[number, number]>): string {
+  return points
+    .map(([x, z], index) => {
+      const point = mapPoint(map, x, z);
+      return `${index === 0 ? 'M' : 'L'}${point.x},${point.y}`;
+    })
+    .join(' ');
+}
+
+function AerialFeatures({ map }: { map: MapSnapshot }) {
+  const scale = mapScale(map);
+  const point = (x: number, z: number) => mapPoint(map, x, z);
+
+  if (map.level === 'level1') {
+    const pad = point(0, 18);
+    const bay = mapRect(map, 0, 17.8, 16.2, 11.4);
+    return (
+      <g aria-label="Awakening maintenance bay">
+        <path d={mapPath(map, [[0, 11.4], [2.8, 1]])} fill="none" stroke="#43534e" strokeWidth={3.4 * scale} strokeLinecap="round" />
+        <rect {...bay} rx={2 * scale} fill="#35464a" stroke="#718083" strokeWidth={0.16 * scale} />
+        <rect {...mapRect(map, 0, 18.1, 18.2, 13.4)} fill="none" stroke="#869293" strokeWidth={0.24 * scale} />
+        <path d={mapPath(map, [[-9.1, 11.4], [-3.3, 11.4]])} stroke="#b2b9ae" strokeWidth={0.38 * scale} />
+        <path d={mapPath(map, [[3.3, 11.4], [9.1, 11.4]])} stroke="#b2b9ae" strokeWidth={0.38 * scale} />
+        <circle cx={pad.x} cy={pad.y} r={6.6 * scale} fill="#253b43" stroke="#62d8e7" strokeWidth={0.3 * scale} />
+        <circle cx={pad.x} cy={pad.y} r={2.3 * scale} fill="none" stroke="#81e8ee" strokeWidth={0.22 * scale} />
+        <path d={mapPath(map, [[-5.2, 23], [5.2, 23]])} stroke="#c2a15b" strokeWidth={0.45 * scale} />
+        <text x={pad.x + 7 * scale} y={pad.y - 5 * scale} className="map-feature-label">AWAKENING BAY</text>
+      </g>
+    );
+  }
+
+  if (map.level === 'level2') {
+    const railbed = mapPath(map, [[map.minX, -2], [map.maxX, -2]]);
+    const rails: Array<[number, number]> = map.timeline === 'past' || map.railwayOperational
+      ? [[map.minX, map.maxX]]
+      : [[map.minX, 5.4], [13.5, map.maxX]];
+    const railLines = rails.flatMap(([start, end]) =>
+      [-0.95, 0.95].map((offset) => mapPath(map, [[start, -2 + offset], [end, -2 + offset]]))
+    );
+    const sleeperPath: string[] = [];
+    for (let x = Math.ceil(map.minX); x < map.maxX; x += 2) {
+      if (map.timeline !== 'past' && !map.railwayOperational && x > 5.4 && x < 13.5) continue;
+      sleeperPath.push(mapPath(map, [[x, -3.25], [x, -0.75]]));
+    }
+    const railcar = mapRect(map, -11, -2.6, 7.6, 3.1);
+    const terminal = mapRect(map, 3.6, 0.8, 1.4, 1.1);
+    return (
+      <g aria-label="Freight railway and service path">
+        <path d={mapPath(map, [[-14.6, -2], [-15.6, -15.05]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+        <path d={railbed} fill="none" stroke="#48514d" strokeWidth={4.7 * scale} strokeLinecap="round" />
+        {sleeperPath.map((d, index) => <path key={`sleeper-${index}`} d={d} stroke="#8c7865" strokeWidth={0.18 * scale} />)}
+        {railLines.map((d, index) => <path key={`rail-${index}`} d={d} stroke="#bbc4c1" strokeWidth={0.16 * scale} />)}
+        {rails.length > 1 && <path d={mapPath(map, [[5.4, -2], [13.5, -2]])} stroke="#f0aa53" strokeWidth={0.18 * scale} strokeDasharray={`${0.35 * scale} ${0.35 * scale}`} />}
+        <rect {...railcar} rx={1.2 * scale} fill="#3c5057" stroke="#829194" strokeWidth={0.2 * scale} transform={`rotate(-7 ${railcar.x + railcar.width / 2} ${railcar.y + railcar.height / 2})`} />
+        <rect {...terminal} rx={0.2 * scale} fill="#183c48" stroke="#58c9d6" strokeWidth={0.2 * scale} />
+        <text x={point(-11, -5).x} y={point(-11, -5).y} className="map-feature-label">FREIGHT LINE</text>
+      </g>
+    );
+  }
+
+  if (map.level === 'level3') {
+    const slab = mapRect(map, -24, -18, 15.2, 13.2);
+    const fence = mapRect(map, -24, -18, 15.2, 13);
+    const silos = [[-28.2, -21.2], [-28.4, -15.2]] as const;
+    const turbine = mapRect(map, -22.6, -17.3, 2.8, 1.8);
+    const coolant = mapRect(map, -23.8, -13.6, 3.6, 1.8);
+    const transformerOne = mapRect(map, -22.5, -21.8, 2.15, 2.15);
+    const transformerTwo = mapRect(map, -19, -21.8, 2.15, 2.15);
+    return (
+      <g aria-label="Substation 02 equipment and perimeter">
+        <path d={mapPath(map, [[-15.6, -15.05], [-14.6, -2]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+        <path d={mapPath(map, [[-17.5, -24.5], [-12.5, -32], [-11, -35]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+        <rect {...slab} fill="#35454a" stroke="#909b98" strokeWidth={0.22 * scale} />
+        <rect {...fence} fill="none" stroke="#a9b5b0" strokeWidth={0.2 * scale} strokeDasharray={`${0.7 * scale} ${0.45 * scale}`} />
+        {silos.map(([x, z], index) => {
+          const center = point(x, z);
+          return <circle key={`silo-${index}`} cx={center.x} cy={center.y} r={2.55 * scale} fill="#657477" stroke="#b2beb9" strokeWidth={0.22 * scale} />;
+        })}
+        <rect {...turbine} rx={0.25 * scale} fill="#1e6871" stroke="#7ee6df" strokeWidth={0.2 * scale} />
+        <rect {...coolant} rx={0.7 * scale} fill="#526367" stroke="#a5b1ad" strokeWidth={0.2 * scale} />
+        <rect {...transformerOne} fill="#586b6c" stroke="#acb8b2" strokeWidth={0.17 * scale} />
+        <rect {...transformerTwo} fill="#586b6c" stroke="#acb8b2" strokeWidth={0.17 * scale} />
+        <text x={point(-24, -27).x} y={point(-24, -27).y} className="map-feature-label">SUBSTATION 02</text>
+      </g>
+    );
+  }
+
+  const plaza = point(0, -52);
+  const chamber = point(0, -104);
+  const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);
+  const bridgeRight = mapPath(map, [[4.55, -57.5], [4.55, -90.5]]);
+  const bridgeDeck = mapRect(map, 0, -74, 9.1, 33);
+  return (
+    <g aria-label="Origin viaduct and central archive">
+      <path d={mapPath(map, [[-17.5, -24.5], [-8.7, -37], [0, -49]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+      <circle cx={plaza.x} cy={plaza.y} r={14 * scale} fill="#38494d" stroke="#82918f" strokeWidth={0.2 * scale} />
+      <rect {...bridgeDeck} fill="#45575c" stroke="#a4b2b0" strokeWidth={0.22 * scale} />
+      <path d={bridgeLeft} stroke="#c1c9c4" strokeWidth={0.23 * scale} />
+      <path d={bridgeRight} stroke="#c1c9c4" strokeWidth={0.23 * scale} />
+      <path d={mapPath(map, [[0, -57.5], [0, -90.5]])} stroke="#657a7e" strokeWidth={5.8 * scale} />
+      <circle cx={chamber.x} cy={chamber.y} r={15.2 * scale} fill="#263943" stroke="#7798a0" strokeWidth={0.28 * scale} />
+      <circle cx={chamber.x} cy={chamber.y} r={4.2 * scale} fill="#3c6874" stroke="#a1edf0" strokeWidth={0.26 * scale} />
+      <text x={chamber.x + 4 * scale} y={chamber.y - 7 * scale} className="map-feature-label">CENTRAL ARCHIVE</text>
+    </g>
+  );
+}
+
 export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [selected, setSelected] = useState<MapMarker | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchDistance = useRef<number | null>(null);
 
-  const visibleMarkers = useMemo(() => map.markers.filter((marker) => marker.status !== 'undiscovered'), [map.markers]);
-  const playerPoint = mapPoint(map, map.player.x, map.player.z);
-
-  const changeZoom = (next: number) => setZoom(Math.max(0.75, Math.min(2.8, next)));
+  const changeZoom = (next: number) => setZoom(Math.max(0.85, Math.min(3, next)));
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size === 1) {
@@ -57,15 +168,18 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const nextDistance = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchDistance.current) changeZoom(zoom * (nextDistance / pinchDistance.current));
+      if (pinchDistance.current && pinchDistance.current > 0) {
+        const ratio = nextDistance / pinchDistance.current;
+        setZoom((current) => Math.max(0.85, Math.min(3, current * ratio)));
+      }
       pinchDistance.current = nextDistance;
       return;
     }
     if (!drag.current || drag.current.id !== event.pointerId) return;
     const rect = event.currentTarget.getBoundingClientRect();
     setPan({
-      x: drag.current.startX + ((event.clientX - drag.current.x) / rect.width) * 1000,
-      y: drag.current.startY + ((event.clientY - drag.current.y) / rect.height) * 600,
+      x: drag.current.startX + ((event.clientX - drag.current.x) / rect.width) * VIEW_WIDTH,
+      y: drag.current.startY + ((event.clientY - drag.current.y) / rect.height) * VIEW_HEIGHT,
     });
   };
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -74,20 +188,30 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
     if (drag.current?.id === event.pointerId) drag.current = null;
   };
 
-  const getMarkerClass = (marker: MapMarker) => {
-    if (marker.status === 'active') return 'fill-cyan-300 stroke-white text-slate-950';
-    if (marker.status === 'other-timeline') return 'fill-amber-300 stroke-amber-100 text-slate-950';
-    if (marker.status === 'completed') return 'fill-emerald-400/80 stroke-emerald-100 text-slate-950';
-    if (marker.kind === 'collectible') return 'fill-amber-300 stroke-amber-100 text-slate-950';
-    return 'fill-slate-800 stroke-cyan-300 text-cyan-100';
-  };
+  const objectivePoint = map.objective
+    ? mapPoint(
+        map,
+        Math.max(map.minX, Math.min(map.maxX, map.objective.x)),
+        Math.max(map.minZ, Math.min(map.maxZ, map.objective.z))
+      )
+    : null;
+  const playerPoint = mapPoint(map, map.player.x, map.player.z);
+  const offMapVector = map.objective && objectivePoint
+    ? {
+        x: mapPoint(map, map.objective.x, map.objective.z).x - objectivePoint.x,
+        y: mapPoint(map, map.objective.x, map.objective.z).y - objectivePoint.y,
+      }
+    : null;
+  const edgeArrowAngle = offMapVector
+    ? (Math.atan2(offMapVector.x, -offMapVector.y) * 180) / Math.PI
+    : 0;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a11]/90 p-2 backdrop-blur-md sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#030a11]/92 p-2 backdrop-blur-md sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="World map"
+      aria-label="Aerial region map"
       style={{
         paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
         paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
@@ -96,35 +220,32 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
       }}
     >
       <div className="flex h-full max-h-[950px] w-full max-w-[1500px] flex-col overflow-hidden rounded-xl border border-cyan-300/25 bg-[#08121c]/95 shadow-[0_0_70px_rgba(8,145,178,0.12)]">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-cyan-300/15 px-4 py-3 sm:px-7 sm:py-4">
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-cyan-300/15 px-3 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-400/10 text-cyan-200">
-              <MapIcon className="h-5 w-5" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-400/10 text-cyan-200">
+              <MapIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-sm font-bold tracking-[0.22em] text-cyan-100 sm:text-lg">WORLD MAP</h1>
-              <p className="truncate text-[10px] tracking-[0.18em] text-slate-400 sm:text-xs">{map.regionName}</p>
+              <h1 className="font-display truncate text-xs font-bold tracking-[0.16em] text-cyan-100 sm:text-base">AERIAL MAP</h1>
+              <p className="truncate text-[10px] tracking-wide text-slate-400">{map.regionName}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden rounded border border-amber-300/25 bg-amber-300/5 px-3 py-1.5 text-[10px] font-semibold tracking-widest text-amber-200 sm:inline">
-              TIMELINE: {map.timeline.toUpperCase()}
+          <div className="flex shrink-0 items-center gap-2">
+            <span className={`rounded border px-2 py-1 text-[9px] font-semibold tracking-wider sm:px-3 sm:text-[10px] ${
+              map.timeline === 'past'
+                ? 'border-amber-300/25 bg-amber-300/5 text-amber-200'
+                : 'border-cyan-300/20 bg-cyan-300/5 text-cyan-200'
+            }`}>
+              {map.timeline.toUpperCase()}
             </span>
-            <button type="button" onClick={onClose} aria-label="Close map" className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100">
+            <button type="button" onClick={onClose} aria-label="Close map" className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100">
               <X className="h-5 w-5" />
             </button>
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          <section className="relative min-h-0 flex-1 overflow-hidden bg-[#07111a]">
-            <div className="absolute left-3 top-3 z-10 rounded border border-white/10 bg-[#07111a]/80 px-2.5 py-1.5 font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400 sm:left-5 sm:top-5 sm:text-[10px]">
-              World-coordinate schematic · routes not mapped
-            </div>
-            <div className="absolute right-3 top-3 z-10 flex h-10 w-10 flex-col items-center justify-center rounded-full border border-cyan-300/20 bg-[#07111a]/85 text-cyan-200 sm:right-5 sm:top-5">
-              <span className="text-[9px] font-bold">N</span>
-              <span className="-mt-1 text-xs">↑</span>
-            </div>
+        <main className="aerial-map-main flex min-h-0 flex-1 flex-col lg:flex-row">
+          <section className="aerial-map-viewport relative min-h-[220px] min-w-0 flex-1 overflow-hidden bg-[#101c22]">
             <div
               className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing"
               onWheel={(event) => {
@@ -137,145 +258,116 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
               onPointerCancel={onPointerUp}
               onDoubleClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
             >
-              <svg viewBox="0 0 1000 600" className="h-full w-full" aria-label={`${map.regionName} map`} preserveAspectRatio="xMidYMid meet">
+              <svg
+                viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+                className="h-full w-full"
+                aria-label={`${map.regionName} top-down map`}
+                preserveAspectRatio="xMidYMid meet"
+              >
                 <defs>
-                  <pattern id="world-map-grid" width="50" height="50" patternUnits="userSpaceOnUse">
-                    <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#164253" strokeWidth="0.8" opacity="0.35" />
+                  <pattern id="aerial-map-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+                    <path d="M48 0H0V48" fill="none" stroke="#557079" strokeWidth="0.8" opacity="0.16" />
                   </pattern>
-                  <radialGradient id="world-map-glow">
-                    <stop offset="0%" stopColor="#0e7490" stopOpacity="0.15" />
-                    <stop offset="100%" stopColor="#07111a" stopOpacity="0" />
+                  <radialGradient id="aerial-map-light">
+                    <stop offset="0%" stopColor="#285360" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#101c22" stopOpacity="0" />
                   </radialGradient>
                 </defs>
-                <rect width="1000" height="600" fill="url(#world-map-grid)" />
-                <rect width="1000" height="600" fill="url(#world-map-glow)" />
-                <g transform={`translate(${pan.x} ${pan.y}) translate(500 300) scale(${zoom}) translate(-500 -300)`}>
-                  {visibleMarkers.map((marker) => {
-                    const point = mapPoint(map, marker.x, marker.z);
-                    return (
-                      <g
-                        key={marker.id}
-                        transform={`translate(${point.x} ${point.y})`}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => { event.stopPropagation(); setSelected(marker); }}
-                        className="cursor-pointer"
-                        role="button"
-                        aria-label={`Inspect ${marker.name}`}
-                      >
-                        {marker.status === 'active' && <circle r="19" fill="none" stroke="#67e8f9" strokeWidth="1.5" opacity="0.7"><animate attributeName="r" values="11;21;11" dur="2.4s" repeatCount="indefinite" /></circle>}
-                        {marker.status === 'other-timeline' && <circle r="15" fill="none" stroke="#fbbf24" strokeWidth="1.5" strokeDasharray="3 3" />}
-                        <circle r="12" className={getMarkerClass(marker)} strokeWidth="2" />
-                        <text textAnchor="middle" dominantBaseline="central" className={getMarkerClass(marker)} fontSize="11" fontWeight="bold" pointerEvents="none">{kindSymbols[marker.kind]}</text>
-                        {marker.edge && <path d="M0 -7 L4 1 L0 -1 L-4 1 Z" transform={`rotate(${(map.navigation.bearing * 180) / Math.PI})`} fill="#07111a" stroke="#fff" strokeWidth="0.8" pointerEvents="none" />}
-                        <text x="16" y="4" fill="#d9edf2" fontSize="11" fontFamily="system-ui" paintOrder="stroke" stroke="#07111a" strokeWidth="3" pointerEvents="none">{marker.name}</text>
-                      </g>
-                    );
-                  })}
-                  <g transform={`translate(${playerPoint.x} ${playerPoint.y}) rotate(${180 - (map.player.yaw * 180) / Math.PI})`}>
-                    <circle r="16" fill="rgba(34,211,238,.13)" stroke="#67e8f9" strokeWidth="1.5" />
-                    <path d="M0 -12 L7 8 L0 4 L-7 8 Z" fill="#e0fbff" stroke="#22d3ee" strokeWidth="1.5" />
+                <rect width={VIEW_WIDTH} height={VIEW_HEIGHT} fill="#101c22" />
+                <rect width={VIEW_WIDTH} height={VIEW_HEIGHT} fill="url(#aerial-map-grid)" />
+                <rect width={VIEW_WIDTH} height={VIEW_HEIGHT} fill="url(#aerial-map-light)" />
+                <g transform={`translate(${pan.x} ${pan.y}) translate(${VIEW_WIDTH / 2} ${VIEW_HEIGHT / 2}) scale(${zoom}) translate(${-VIEW_WIDTH / 2} ${-VIEW_HEIGHT / 2})`}>
+                  <AerialFeatures map={map} />
+                  {map.objective && objectivePoint && (
+                    <>
+                      <path
+                        d={`M${playerPoint.x},${playerPoint.y} L${objectivePoint.x},${objectivePoint.y}`}
+                        fill="none"
+                        stroke="#67e8f9"
+                        strokeWidth="1.8"
+                        strokeDasharray="5 6"
+                        opacity="0.7"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <circle cx={objectivePoint.x} cy={objectivePoint.y} r="23" fill="none" stroke="#67e8f9" strokeWidth="1.5" opacity="0.75">
+                        <animate attributeName="r" values="17;25;17" dur="2.6s" repeatCount="indefinite" />
+                      </circle>
+                      <circle cx={objectivePoint.x} cy={objectivePoint.y} r="11" fill="#67e8f9" stroke="#f0fdff" strokeWidth="2" />
+                      {map.objective.edge && offMapVector && (
+                        <path
+                          d="M0 -9 L7 8 L0 4 L-7 8 Z"
+                          transform={`translate(${objectivePoint.x} ${objectivePoint.y}) rotate(${edgeArrowAngle})`}
+                          fill="#f8fafc"
+                          stroke="#164e63"
+                          strokeWidth="1"
+                        />
+                      )}
+                      <text x={objectivePoint.x + 17} y={objectivePoint.y - 15} className="map-objective-label">
+                        {map.objective.name}
+                      </text>
+                    </>
+                  )}
+                  <g transform={`translate(${playerPoint.x} ${playerPoint.y}) rotate(${180 - (map.player.yaw * 180) / Math.PI})`} className="transition-transform duration-200 ease-out">
+                    <circle r="18" fill="rgba(34,211,238,.18)" stroke="#67e8f9" strokeWidth="1.5" />
+                    <path d="M0 -12 L8 9 L0 5 L-8 9 Z" fill="#e0fbff" stroke="#0891b2" strokeWidth="1.5" />
                   </g>
+                  <text x={playerPoint.x + 15} y={playerPoint.y + 21} className="map-player-label">R-07</text>
                 </g>
               </svg>
             </div>
-
-            <div className="absolute bottom-3 left-3 flex items-center gap-1.5 sm:bottom-5 sm:left-5">
-              <button type="button" onClick={() => changeZoom(zoom / 1.2)} aria-label="Zoom out" className="map-control"><Minus className="h-4 w-4" /></button>
-              <span className="min-w-12 text-center font-mono-tabular text-[10px] text-slate-300">{Math.round(zoom * 100)}%</span>
-              <button type="button" onClick={() => changeZoom(zoom * 1.2)} aria-label="Zoom in" className="map-control"><Plus className="h-4 w-4" /></button>
-              <button type="button" onClick={() => {
-                const player = mapPoint(map, map.player.x, map.player.z);
-                setPan({ x: -(player.x - 500) * zoom, y: -(player.y - 300) * zoom });
-                setSelected(null);
-              }} className="map-control ml-1 gap-1.5 px-2.5 text-[10px]">
-                <LocateFixed className="h-3.5 w-3.5" /> Recenter
-              </button>
+            <div className="pointer-events-none absolute left-3 top-3 rounded bg-[#07111a]/75 px-2.5 py-1.5 text-[9px] tracking-wide text-slate-400 sm:left-5 sm:top-5 sm:text-[10px]">
+              BUILT GEOMETRY · NOT TO SCALE FOR WALKING DISTANCE
             </div>
           </section>
 
-          <aside className="touch-scroll-panel flex max-h-[42vh] shrink-0 flex-col border-t border-cyan-300/15 bg-[#0a1621] lg:max-h-none lg:w-[330px] lg:border-l lg:border-t-0 xl:w-[370px]">
-            <div className="border-b border-white/8 p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.18em] text-cyan-300">
-                <Crosshair className="h-3.5 w-3.5" /> ACTIVE OBJECTIVE
-              </div>
-              <h2 className="mt-2 text-sm font-semibold text-slate-100">{map.objective?.name ?? 'No active destination'}</h2>
-              <div className="mt-3 flex items-end justify-between gap-3">
-                <div>
-                  <p className="font-mono-tabular text-2xl font-semibold text-cyan-100">{formatDistance(map.navigation.distance)} m</p>
-                  <p className="mt-1 text-[10px] uppercase tracking-widest text-slate-500">Straight-line distance</p>
-                </div>
-                <span className="rounded border border-cyan-300/20 bg-cyan-300/5 px-2.5 py-1.5 text-right text-xs font-medium text-cyan-100">
-                  <span className="block">WORLD · {map.navigation.direction}</span>
-                  <span className="block text-[10px] text-slate-400">FACING · {map.navigation.relativeDirection}</span>
-                </span>
-              </div>
-              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
-                {map.objective?.timeline !== undefined &&
-                map.objective.timeline !== 'both' &&
-                map.objective.timeline !== map.timeline
-                  ? `This destination is in the ${map.objective.timeline.toUpperCase()} and is unavailable in the current timeline. `
-                  : ''}
-                {map.markers.find((marker) => marker.id === 'active-objective')?.edge
-                  ? 'Destination is beyond this region; the edge marker points toward it. '
-                  : ''}
-                No route graph is available. Direction and distance use live world coordinates; no traversable path is implied.
-              </p>
+          <aside className="aerial-map-sidebar flex shrink-0 flex-col justify-between gap-3 border-t border-cyan-300/15 bg-[#0a1621] p-3 sm:p-4 lg:w-[300px] lg:border-l lg:border-t-0">
+            <div className="min-w-0">
+              <p className="text-[9px] font-semibold tracking-[0.18em] text-cyan-300">ACTIVE DESTINATION</p>
+              {map.objective ? (
+                <>
+                  <h2 className="mt-1 truncate text-sm font-semibold text-slate-100">{map.objective.name}</h2>
+                  <div className="mt-2 flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold tracking-wide text-cyan-100">{map.navigation.directionInstruction}</p>
+                    <p className="shrink-0 font-mono-tabular text-lg font-bold text-cyan-100">
+                      {map.navigation.arrived ? 'ARRIVED' : `${formatDistance(map.navigation.distance)} m`}
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <p className="mt-2 text-sm leading-snug text-slate-200">
+                  {map.inactiveObjective
+                    ? `Switch to the ${map.inactiveObjective.timeline} timeline to reveal your next destination.`
+                    : 'No destination is currently assigned.'}
+                </p>
+              )}
+              {map.objective?.edge && (
+                <p className="mt-1 text-[10px] text-slate-400">Destination is beyond this region; follow the edge indicator.</p>
+              )}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-              {selected ? (
-                <div className="mb-5 rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[10px] font-semibold tracking-widest text-cyan-300">{selected.kind.toUpperCase()}</p>
-                      <h3 className="mt-1 text-sm font-semibold text-white">{selected.name}</h3>
-                    </div>
-                    <button type="button" onClick={() => setSelected(null)} aria-label="Dismiss marker details" className="text-slate-500 hover:text-white"><X className="h-4 w-4" /></button>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-300">{selected.description}</p>
-                  <p className="mt-2 font-mono-tabular text-[10px] text-slate-500">X {selected.x.toFixed(1)} · Z {selected.z.toFixed(1)}</p>
-                </div>
-              ) : null}
-              <h3 className="mb-3 text-[10px] font-semibold tracking-[0.18em] text-slate-400">LEGEND</h3>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[11px] text-slate-300">
-                {([
-                  ['◆', 'Story discovery', 'text-cyan-200'],
-                  ['●', 'Landmark', 'text-slate-200'],
-                  ['✦', 'Collectible', 'text-amber-200'],
-                  ['⬡', 'Puzzle mechanism', 'text-cyan-200'],
-                  ['✚', 'Checkpoint', 'text-emerald-200'],
-                  ['▲', 'Exit / entrance', 'text-cyan-200'],
-                  ['░', 'Undiscovered sector', 'text-slate-500'],
-                ] as const).map(([symbol, label, color]) => <div key={label} className="flex items-center gap-2"><span className={`${color} text-sm`}>{symbol}</span>{label}</div>)}
-                <div className="col-span-2 flex items-center gap-2"><span className="flex h-4 w-4 items-center justify-center rounded-full border border-emerald-300 text-[9px] text-emerald-200"><Check className="h-2.5 w-2.5" /></span> Completed / collected</div>
-                <div className="col-span-2 flex items-center gap-2"><span className="text-cyan-100">▲</span> R-07 position and facing</div>
+            <div className="aerial-map-controls flex items-center justify-between gap-2 border-t border-white/8 pt-3 lg:flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => changeZoom(zoom / 1.2)} aria-label="Zoom out" className="map-control h-11 w-11">
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="min-w-11 text-center font-mono-tabular text-[10px] text-slate-300">{Math.round(zoom * 100)}%</span>
+                <button type="button" onClick={() => changeZoom(zoom * 1.2)} aria-label="Zoom in" className="map-control h-11 w-11">
+                  <Plus className="h-4 w-4" />
+                </button>
               </div>
-              <div className="mt-5 border-t border-white/8 pt-4">
-                <h3 className="mb-2 text-[10px] font-semibold tracking-[0.18em] text-slate-400">LOCATIONS</h3>
-                <div className="space-y-1">
-                  {visibleMarkers.filter((marker) => marker.id !== 'active-objective').map((marker) => (
-                    <button key={marker.id} type="button" onClick={() => setSelected(marker)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-white/5">
-                      <span className={`w-5 text-center ${marker.status === 'completed' ? 'text-emerald-300' : marker.kind === 'collectible' ? 'text-amber-300' : 'text-cyan-200'}`}>{marker.status === 'completed' ? '✓' : kindSymbols[marker.kind]}</span>
-                      <span className={`min-w-0 flex-1 truncate text-xs ${marker.status === 'completed' ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{marker.name}</span>
-                      {marker.timeline !== 'both' && <span className="text-[9px] uppercase tracking-wider text-amber-300/80">{marker.timeline}</span>}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-3 text-[10px] text-slate-600">Explore nearby to discover additional locations. Map progress is saved with your campaign.</p>
-              </div>
+              <button
+                type="button"
+                onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+                className="map-control h-11 gap-2 px-3 text-xs"
+              >
+                <LocateFixed className="h-4 w-4" /> Recenter
+              </button>
             </div>
+            <p className="hidden text-[10px] leading-relaxed text-slate-500 lg:block">
+              Drag to pan · Wheel or pinch to zoom. Distance is horizontal world distance, not route length.
+            </p>
           </aside>
-        </div>
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-cyan-300/15 px-4 py-2 text-[9px] tracking-wider text-slate-500 sm:px-6 sm:text-[10px]">
-          <span className="truncate">R-07 · {map.player.x.toFixed(1)}, {map.player.z.toFixed(1)}</span>
-          <span className="hidden sm:inline">DRAG TO PAN · WHEEL / PINCH TO ZOOM</span>
-          <span className="shrink-0">{map.discoveredIds.length} DISCOVERED</span>
-        </footer>
-        {map.discoveryNotice && (
-          <div className="absolute left-1/2 top-20 z-20 -translate-x-1/2 rounded-lg border border-cyan-300/35 bg-[#0b1a26]/95 px-4 py-2 text-center text-xs text-cyan-100 shadow-xl">
-            Location discovered: <strong>{map.discoveryNotice}</strong>
-          </div>
-        )}
+        </main>
       </div>
     </div>
   );

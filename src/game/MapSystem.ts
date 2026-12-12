@@ -16,18 +16,18 @@ export interface MapMarker {
 }
 
 export interface MapSnapshot {
+  level: LevelId;
   regionName: string;
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-  markers: MapMarker[];
-  discoveredIds: string[];
   player: { x: number; z: number; yaw: number };
   timeline: TimeState;
-  objective: { name: string; x: number; z: number; timeline: TimeState | 'both' } | null;
-  navigation: { distance: number | null; direction: string; relativeDirection: string; bearing: number };
-  discoveryNotice: string | null;
+  objective: { name: string; x: number; z: number; timeline: TimeState | 'both'; edge: boolean } | null;
+  inactiveObjective: { name: string; timeline: TimeState } | null;
+  navigation: { distance: number | null; directionInstruction: string; relativeAngle: number; arrived: boolean };
+  railwayOperational: boolean;
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -37,16 +37,6 @@ interface MapLocation extends Omit<MapMarker, 'status'> {
 }
 
 const always = () => true;
-const relativeDirections = [
-  'Ahead',
-  'Ahead-right',
-  'Right',
-  'Behind-right',
-  'Behind',
-  'Behind-left',
-  'Left',
-  'Ahead-left',
-];
 const locations: MapLocation[] = [
   { id: 'awakening-pad', level: 'level1', name: 'Awakening Pad', description: 'R-07 boot and calibration platform.', x: 0, z: 18, kind: 'landmark', timeline: 'both', available: always },
   { id: 'maintenance-terminal', level: 'level1', name: 'Maintenance Terminal', description: 'Unit 07 facility boot log terminal.', x: 3.8, z: 16, kind: 'story', timeline: 'both', available: always },
@@ -82,9 +72,19 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level4: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
-function compassDirection(bearing: number): string {
-  const directions = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'];
-  return directions[Math.round(((bearing + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8] ?? 'North';
+function normalizeAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function directionInstruction(angle: number, arrived: boolean): string {
+  if (arrived) return 'ARRIVED';
+  const magnitude = Math.abs(angle);
+  if (magnitude < Math.PI / 12) return 'MOVE FORWARD';
+  if (magnitude > Math.PI * 5 / 6) return 'TURN AROUND';
+  const side = angle < 0 ? 'LEFT' : 'RIGHT';
+  if (magnitude < Math.PI / 4) return `TURN SLIGHTLY ${side}`;
+  if (magnitude < Math.PI * 2 / 3) return `TURN ${side}`;
+  return `TURN SHARPLY ${side}`;
 }
 
 export class MapSystem {
@@ -123,93 +123,69 @@ export class MapSystem {
     player: { x: number; z: number; yaw: number };
     timeline: TimeState;
     progress: QuestProgress;
-    discovered: Set<string>;
     objective: { name: string; x: number; z: number; timeline: TimeState | 'both' } | null;
-    discoveryNotice: string | null;
-    positionOverrides?: Record<string, { x: number; z: number }>;
   }): MapSnapshot {
     const region = REGIONS[input.level];
-    const markers = locations
-      .filter((item) => {
-        const completed = item.kind !== 'collectible' && item.completed?.(input.progress);
-        const inTimeline = item.timeline === 'both' || item.timeline === input.timeline;
-        return item.level === input.level &&
-          (inTimeline || completed) &&
-          (item.available(input.progress, input.timeline) || completed);
-      })
-      .map((item): MapMarker => ({
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        x: input.positionOverrides?.[item.id]?.x ?? item.x,
-        z: input.positionOverrides?.[item.id]?.z ?? item.z,
-        kind: item.kind,
-        timeline: item.timeline,
-        status: item.completed?.(input.progress)
-          ? 'completed'
-          : input.discovered.has(item.id)
-            ? 'available'
-            : 'undiscovered',
-      }));
+    const activeObjective = input.objective &&
+      (input.objective.timeline === 'both' || input.objective.timeline === input.timeline)
+      ? input.objective
+      : null;
+    const inactiveObjective = input.objective && !activeObjective &&
+      input.objective.timeline !== 'both'
+      ? { name: input.objective.name, timeline: input.objective.timeline }
+      : null;
 
     let distance: number | null = null;
-    let direction = 'No active destination';
-    let relativeDirection = 'Ahead';
-    let bearing = 0;
-    if (input.objective) {
-      const dx = input.objective.x - input.player.x;
-      const dz = input.objective.z - input.player.z;
+    let relativeAngle = 0;
+    let arrived = false;
+    if (activeObjective) {
+      const dx = activeObjective.x - input.player.x;
+      const dz = activeObjective.z - input.player.z;
       distance = Math.hypot(dx, dz);
-      bearing = Math.atan2(dx, -dz);
-      direction = distance < 1.5 ? 'Arrived' : compassDirection(bearing);
-      const facingBearing = Math.PI - input.player.yaw;
-      const relativeBearing = (bearing - facingBearing + Math.PI * 2) % (Math.PI * 2);
-      const relativeIndex = Math.round(relativeBearing / (Math.PI / 4)) % relativeDirections.length;
-      relativeDirection = relativeDirections[relativeIndex] ?? 'Ahead';
-      markers.push({
-        id: 'active-objective',
-        name: input.objective.name,
-        description:
-          input.objective.timeline !== 'both' && input.objective.timeline !== input.timeline
-            ? `Next objective in the ${input.objective.timeline}; it is unavailable in the current timeline.`
-            : 'Current campaign objective. Direction and distance use your live world position.',
-        x: input.objective.x,
-        z: input.objective.z,
-        kind: 'story',
-        status:
-          input.objective.timeline !== 'both' && input.objective.timeline !== input.timeline
-            ? 'other-timeline'
-            : 'active',
-        timeline: input.objective.timeline,
-        edge:
-          input.objective.x < region.minX ||
-          input.objective.x > region.maxX ||
-          input.objective.z < region.minZ ||
-          input.objective.z > region.maxZ,
-      });
-      const marker = markers[markers.length - 1];
-      marker.x = Math.max(region.minX, Math.min(region.maxX, input.objective.x));
-      marker.z = Math.max(region.minZ, Math.min(region.maxZ, input.objective.z));
+      arrived = distance <= 2.5;
+      const targetYaw = Math.atan2(dx, dz);
+      relativeAngle = normalizeAngle(targetYaw - input.player.yaw);
+      if (arrived) relativeAngle = 0;
     }
 
+    const objective = activeObjective
+      ? {
+          ...activeObjective,
+          edge:
+            activeObjective.x < region.minX ||
+            activeObjective.x > region.maxX ||
+            activeObjective.z < region.minZ ||
+            activeObjective.z > region.maxZ,
+        }
+      : null;
+
     return {
+      level: input.level,
       regionName: region.name,
       minX: region.minX,
       maxX: region.maxX,
       minZ: region.minZ,
       maxZ: region.maxZ,
-      markers,
-      discoveredIds: [...input.discovered],
       player: input.player,
       timeline: input.timeline,
-      objective: input.objective,
-      navigation: { distance, direction, relativeDirection, bearing },
-      discoveryNotice: input.discoveryNotice,
+      objective,
+      inactiveObjective,
+      navigation: {
+        distance,
+        directionInstruction: objective
+          ? directionInstruction(relativeAngle, arrived)
+          : inactiveObjective
+            ? `SWITCH TO ${inactiveObjective.timeline.toUpperCase()}`
+            : 'NO DESTINATION ASSIGNED',
+        relativeAngle,
+        arrived,
+      },
+      railwayOperational: input.progress.railwayOperational,
     };
   }
 }
 
 export function formatDistance(distance: number | null): string {
   if (distance === null) return '--';
-  return distance < 10 ? distance.toFixed(1) : Math.round(distance).toString();
+  return Math.round(distance).toString();
 }

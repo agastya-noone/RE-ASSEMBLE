@@ -225,29 +225,26 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </header>
 
-      {hud.map?.navigation.distance !== null && hud.map?.navigation.distance !== undefined && (
-        <div className="pointer-events-none fixed right-3 top-[4.25rem] z-10 max-w-[190px] rounded-lg border border-cyan-300/20 px-2.5 py-2 sm:right-6 sm:top-20 sm:max-w-[230px] sm:px-3.5"
+      {hud.map?.objective && hud.map.navigation.distance !== null && (
+        <div className="pointer-events-none fixed right-3 top-[4.25rem] z-10 w-[190px] rounded-lg border border-cyan-300/20 px-2.5 py-2 sm:right-6 sm:top-20 sm:w-[230px] sm:px-3.5"
           style={{ backgroundColor: 'rgba(8, 19, 29, 0.82)' }}>
-          <div className="flex items-center gap-1.5 text-[9px] font-semibold tracking-widest text-cyan-300">
+          <p className="truncate text-[10px] font-semibold tracking-wide text-cyan-200 sm:text-xs">
+            {hud.map.objective.name}
+          </p>
+          <div className="mt-1.5 flex items-center gap-2">
             <Navigation
-              className="h-3 w-3"
-              style={{ transform: `rotate(${(hud.map.navigation.bearing * 180) / Math.PI}deg)` }}
+              aria-hidden="true"
+              className="h-5 w-5 shrink-0 text-cyan-300 transition-transform duration-200 ease-out"
+              style={{ transform: `rotate(${(hud.map.navigation.relativeAngle * 180) / Math.PI}deg)` }}
             />
-            <span className="truncate">{hud.map.objective?.name}</span>
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-3 font-mono-tabular text-[11px] text-slate-100">
-            <span className="truncate">
-              {hud.map.navigation.distance < 1.5
-                ? 'ARRIVED'
-                : `${hud.map.navigation.direction} · ${hud.map.navigation.relativeDirection}${
-                    hud.map.objective?.timeline &&
-                    hud.map.objective.timeline !== 'both' &&
-                    hud.map.objective.timeline !== hud.map.timeline
-                      ? ` · ${hud.map.objective.timeline.toUpperCase()}`
-                      : ''
-                  }`}
+            <span className="min-w-0 flex-1 truncate text-[10px] font-semibold tracking-wide text-slate-100 sm:text-[11px]">
+              {hud.map.navigation.directionInstruction}
             </span>
-            <span className="shrink-0 text-cyan-100">{formatDistance(hud.map.navigation.distance)} m</span>
+            {!hud.map.navigation.arrived && (
+              <span className="shrink-0 font-mono-tabular text-xs font-semibold text-cyan-100">
+                {formatDistance(hud.map.navigation.distance)} m
+              </span>
+            )}
           </div>
         </div>
       )}

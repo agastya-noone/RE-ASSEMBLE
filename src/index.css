@@ -60,3 +60,48 @@
   border-color: rgba(103, 232, 249, 0.55);
   color: #a5f3fc;
 }
+
+.map-feature-label,
+.map-player-label,
+.map-objective-label {
+  fill: #d7e5e7;
+  font-family: var(--font-sans);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  paint-order: stroke;
+  stroke: #101c22;
+  stroke-linejoin: round;
+  stroke-width: 3px;
+}
+
+.map-player-label {
+  fill: #a5f3fc;
+  font-size: 9px;
+}
+
+.map-objective-label {
+  fill: #ecfeff;
+  font-size: 10px;
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .aerial-map-main {
+    flex-direction: row;
+  }
+
+  .aerial-map-viewport {
+    min-height: 0;
+  }
+
+  .aerial-map-sidebar {
+    width: min(38%, 260px);
+    border-top: 0;
+    border-left: 1px solid rgba(103, 232, 249, 0.15);
+    padding: 0.625rem;
+  }
+
+  .aerial-map-controls {
+    flex-wrap: wrap;
+  }
+}

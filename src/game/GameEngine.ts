@@ -2276,7 +2276,6 @@ export class GameEngine {
         player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.playerYaw },
         timeline: this.timeState,
         progress: this.progress,
-        discovered: this.discoveredMapIds,
         objective: obj.targetPos
           ? {
               name: obj.title,
@@ -2285,8 +2284,6 @@ export class GameEngine {
               timeline: obj.targetTimeline ?? 'both',
             }
           : null,
-        discoveryNotice: this.mapDiscoveryNotice,
-        positionOverrides: this.storySystem.getMapLocationOverrides(),
       }),
     });
   }
