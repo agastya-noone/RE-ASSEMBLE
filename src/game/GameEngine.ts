@@ -1428,6 +1428,18 @@ export class GameEngine {
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {
+    const target = e.target;
+    if (
+      e.code === 'KeyM' &&
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.closest('[contenteditable="true"]'))
+    ) {
+      return;
+    }
+
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault();
     }
@@ -1573,16 +1585,14 @@ export class GameEngine {
   }
 
   private getMapLevelId(): LevelId {
-    if (
-      this.checkpoint === 'substation' &&
-      this.playerPos.x < -10 &&
-      this.playerPos.z < -7.5 &&
-      this.playerPos.z > -26
-    ) {
+    if (this.playerPos.z < -40) {
+      return 'level4';
+    }
+    if (this.playerPos.x < -10 && this.playerPos.z > -26 && this.playerPos.z < -7.5) {
       return 'level3';
     }
-    if (this.checkpoint === 'origin_gate' && this.playerPos.z < -40) {
-      return 'level4';
+    if (this.playerPos.z >= 11.4 && this.currentLevelId === 'level1') {
+      return 'level1';
     }
     return this.currentLevelId;
   }
@@ -2232,7 +2242,12 @@ export class GameEngine {
         progress: this.progress,
         discovered: this.discoveredMapIds,
         objective: obj.targetPos
-          ? { name: obj.title, x: obj.targetPos.x, z: obj.targetPos.z }
+          ? {
+              name: obj.title,
+              x: obj.targetPos.x,
+              z: obj.targetPos.z,
+              timeline: obj.targetTimeline ?? 'both',
+            }
           : null,
         discoveryNotice: this.mapDiscoveryNotice,
         positionOverrides: this.storySystem.getMapLocationOverrides(),

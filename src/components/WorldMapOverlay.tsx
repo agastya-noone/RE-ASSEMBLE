@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Check, Crosshair, LocateFixed, Map as MapIcon, Minus, Plus, X } from 'lucide-react';
 import type { MapMarker, MapSnapshot } from '../game/MapSystem';
+import { formatDistance } from '../game/MapSystem';
 
 interface WorldMapOverlayProps {
   map: MapSnapshot;
@@ -75,6 +76,7 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
 
   const getMarkerClass = (marker: MapMarker) => {
     if (marker.status === 'active') return 'fill-cyan-300 stroke-white text-slate-950';
+    if (marker.status === 'other-timeline') return 'fill-amber-300 stroke-amber-100 text-slate-950';
     if (marker.status === 'completed') return 'fill-emerald-400/80 stroke-emerald-100 text-slate-950';
     if (marker.kind === 'collectible') return 'fill-amber-300 stroke-amber-100 text-slate-950';
     return 'fill-slate-800 stroke-cyan-300 text-cyan-100';
@@ -161,6 +163,7 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
                         aria-label={`Inspect ${marker.name}`}
                       >
                         {marker.status === 'active' && <circle r="19" fill="none" stroke="#67e8f9" strokeWidth="1.5" opacity="0.7"><animate attributeName="r" values="11;21;11" dur="2.4s" repeatCount="indefinite" /></circle>}
+                        {marker.status === 'other-timeline' && <circle r="15" fill="none" stroke="#fbbf24" strokeWidth="1.5" strokeDasharray="3 3" />}
                         <circle r="12" className={getMarkerClass(marker)} strokeWidth="2" />
                         <text textAnchor="middle" dominantBaseline="central" className={getMarkerClass(marker)} fontSize="11" fontWeight="bold" pointerEvents="none">{kindSymbols[marker.kind]}</text>
                         {marker.edge && <path d="M0 -7 L4 1 L0 -1 L-4 1 Z" transform={`rotate(${(map.navigation.bearing * 180) / Math.PI})`} fill="#07111a" stroke="#fff" strokeWidth="0.8" pointerEvents="none" />}
@@ -198,12 +201,20 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
               <h2 className="mt-2 text-sm font-semibold text-slate-100">{map.objective?.name ?? 'No active destination'}</h2>
               <div className="mt-3 flex items-end justify-between gap-3">
                 <div>
-                  <p className="font-mono-tabular text-2xl font-semibold text-cyan-100">{map.navigation.distance === null ? '--' : `${map.navigation.distance.toFixed(0)} m`}</p>
+                  <p className="font-mono-tabular text-2xl font-semibold text-cyan-100">{formatDistance(map.navigation.distance)} m</p>
                   <p className="mt-1 text-[10px] uppercase tracking-widest text-slate-500">Straight-line distance</p>
                 </div>
-                <span className="rounded border border-cyan-300/20 bg-cyan-300/5 px-2.5 py-1.5 text-xs font-medium text-cyan-100">{map.navigation.direction}</span>
+                <span className="rounded border border-cyan-300/20 bg-cyan-300/5 px-2.5 py-1.5 text-right text-xs font-medium text-cyan-100">
+                  <span className="block">WORLD · {map.navigation.direction}</span>
+                  <span className="block text-[10px] text-slate-400">FACING · {map.navigation.relativeDirection}</span>
+                </span>
               </div>
               <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+                {map.objective?.timeline !== undefined &&
+                map.objective.timeline !== 'both' &&
+                map.objective.timeline !== map.timeline
+                  ? `This destination is in the ${map.objective.timeline.toUpperCase()} and is unavailable in the current timeline. `
+                  : ''}
                 {map.markers.find((marker) => marker.id === 'active-objective')?.edge
                   ? 'Destination is beyond this region; the edge marker points toward it. '
                   : ''}

@@ -1248,6 +1248,7 @@ export class StoryGameplaySystem {
     detail: string;
     puzzlesSolved: number;
     targetPos: THREE.Vector3 | null;
+    targetTimeline?: TimeState;
   } {
     const p = this.progress;
     let puzzlesSolved = 0;
@@ -1287,6 +1288,7 @@ export class StoryGameplaySystem {
               : 'The exit gate is shorted out. Press [R] to restore its breaker in the Past.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(0, groundHeightAt(0, 18) + 0.3, 13.3),
+        targetTimeline: 'past',
       };
     }
 
@@ -1319,6 +1321,7 @@ export class StoryGameplaySystem {
               : 'Use your Chrono-Anchor [R] to visit the Past before the railway collapsed.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-9.5, groundHeightAt(-9.5, 6.2), 6.2),
+        targetTimeline: 'past',
       };
     }
 
@@ -1340,6 +1343,7 @@ export class StoryGameplaySystem {
               : 'Press [R] to re-enter the Past and hand the spanner to Engineer Vance.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-2.2, groundHeightAt(-2.2, 1.2), 1.2),
+        targetTimeline: 'past',
       };
     }
 
@@ -1351,6 +1355,7 @@ export class StoryGameplaySystem {
           : 'Your repair changed the future! Press [R] to return to the operational railway and enter Substation 02.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-15.5, groundHeightAt(-15.5, -15.5), -15.5),
+        targetTimeline: 'present',
       };
     }
 
@@ -1394,6 +1399,7 @@ export class StoryGameplaySystem {
               : 'Use Chrono-Anchor [R] to unlock the jammed turbine coolant loop in the Past.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-23.8, groundHeightAt(-24, -18) + 1.2, -14.7),
+        targetTimeline: 'past',
       };
     }
 
@@ -1405,6 +1411,7 @@ export class StoryGameplaySystem {
           : 'Press [R] to return to the Present and retrieve unlocked Reserve Power Core II.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-22.6, groundHeightAt(-24, -18) + 0.4, -19.8),
+        targetTimeline: 'present',
       };
     }
 

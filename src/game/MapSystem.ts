@@ -1,7 +1,7 @@
 import type { LevelId, QuestProgress, TimeState } from './types';
 
 export type MapMarkerKind = 'story' | 'landmark' | 'collectible' | 'puzzle' | 'checkpoint' | 'exit';
-export type MapMarkerStatus = 'active' | 'available' | 'completed' | 'undiscovered';
+export type MapMarkerStatus = 'active' | 'other-timeline' | 'available' | 'completed' | 'undiscovered';
 
 export interface MapMarker {
   id: string;
@@ -25,8 +25,8 @@ export interface MapSnapshot {
   discoveredIds: string[];
   player: { x: number; z: number; yaw: number };
   timeline: TimeState;
-  objective: { name: string; x: number; z: number } | null;
-  navigation: { distance: number | null; direction: string; bearing: number };
+  objective: { name: string; x: number; z: number; timeline: TimeState | 'both' } | null;
+  navigation: { distance: number | null; direction: string; relativeDirection: string; bearing: number };
   discoveryNotice: string | null;
 }
 
@@ -37,12 +37,23 @@ interface MapLocation extends Omit<MapMarker, 'status'> {
 }
 
 const always = () => true;
+const relativeDirections = [
+  'Ahead',
+  'Ahead-right',
+  'Right',
+  'Behind-right',
+  'Behind',
+  'Behind-left',
+  'Left',
+  'Ahead-left',
+];
 const locations: MapLocation[] = [
   { id: 'awakening-pad', level: 'level1', name: 'Awakening Pad', description: 'R-07 boot and calibration platform.', x: 0, z: 18, kind: 'landmark', timeline: 'both', available: always },
   { id: 'maintenance-terminal', level: 'level1', name: 'Maintenance Terminal', description: 'Unit 07 facility boot log terminal.', x: 3.8, z: 16, kind: 'story', timeline: 'both', available: always },
   { id: 'chrono-anchor', level: 'level1', name: 'Chrono-Anchor', description: 'Awakening relay pod where the temporal anchor is synchronized.', x: -3.8, z: 16, kind: 'story', timeline: 'both', available: always, completed: (p) => p.chronoUnlocked },
   { id: 'level1-exit', level: 'level1', name: 'Exit Gate', description: 'Facility exit; the Past breaker opens this gate.', x: 0, z: 11.4, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.awakeningBridgeActivated },
 
+  { id: 'railway-entrance', level: 'level2', name: 'Railway Entrance', description: 'North archway from the Awakening facility into Sector 4.', x: 0, z: 11.4, kind: 'exit', timeline: 'both', available: (p) => p.awakeningBridgeActivated },
   { id: 'track-junction', level: 'level2', name: 'Track Junction Terminal', description: 'Freight line switch and temporal manifest.', x: 3.6, z: 0.8, kind: 'story', timeline: 'both', available: always, completed: (p) => p.inspectedRailTerminal },
   { id: 'magnetic-spanner', level: 'level2', name: 'Magnetic Torque Spanner', description: 'Vance’s dropped tool in the Past cargo yard.', x: -9.5, z: 6.2, kind: 'collectible', timeline: 'past', available: (p) => !p.pickedUpMagneticTool, completed: (p) => p.pickedUpMagneticTool },
   { id: 'engineer-vance', level: 'level2', name: 'Engineer Vance', description: 'Railway engineer waiting beside the tracks in the Past.', x: -2.2, z: 1.2, kind: 'story', timeline: 'past', available: (p) => !p.returnedToolToEngineer, completed: (p) => p.returnedToolToEngineer },
@@ -66,7 +77,7 @@ const locations: MapLocation[] = [
 
 const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ: number; maxZ: number }> = {
   level1: { name: 'THE AWAKENING', minX: -12, maxX: 12, minZ: 8, maxZ: 26 },
-  level2: { name: 'THE FORGOTTEN RAILWAY', minX: -43, maxX: 16, minZ: -18, maxZ: 10 },
+  level2: { name: 'THE FORGOTTEN RAILWAY', minX: -43, maxX: 16, minZ: -18, maxZ: 12 },
   level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -58, maxZ: -7 },
   level4: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
@@ -113,7 +124,7 @@ export class MapSystem {
     timeline: TimeState;
     progress: QuestProgress;
     discovered: Set<string>;
-    objective: { name: string; x: number; z: number } | null;
+    objective: { name: string; x: number; z: number; timeline: TimeState | 'both' } | null;
     discoveryNotice: string | null;
     positionOverrides?: Record<string, { x: number; z: number }>;
   }): MapSnapshot {
@@ -143,6 +154,7 @@ export class MapSystem {
 
     let distance: number | null = null;
     let direction = 'No active destination';
+    let relativeDirection = 'Ahead';
     let bearing = 0;
     if (input.objective) {
       const dx = input.objective.x - input.player.x;
@@ -150,15 +162,25 @@ export class MapSystem {
       distance = Math.hypot(dx, dz);
       bearing = Math.atan2(dx, -dz);
       direction = distance < 1.5 ? 'Arrived' : compassDirection(bearing);
+      const facingBearing = Math.PI - input.player.yaw;
+      const relativeBearing = (bearing - facingBearing + Math.PI * 2) % (Math.PI * 2);
+      const relativeIndex = Math.round(relativeBearing / (Math.PI / 4)) % relativeDirections.length;
+      relativeDirection = relativeDirections[relativeIndex] ?? 'Ahead';
       markers.push({
         id: 'active-objective',
         name: input.objective.name,
-        description: 'Current campaign objective. Direction and distance use your live world position.',
+        description:
+          input.objective.timeline !== 'both' && input.objective.timeline !== input.timeline
+            ? `Next objective in the ${input.objective.timeline}; it is unavailable in the current timeline.`
+            : 'Current campaign objective. Direction and distance use your live world position.',
         x: input.objective.x,
         z: input.objective.z,
         kind: 'story',
-        status: 'active',
-        timeline: 'both',
+        status:
+          input.objective.timeline !== 'both' && input.objective.timeline !== input.timeline
+            ? 'other-timeline'
+            : 'active',
+        timeline: input.objective.timeline,
         edge:
           input.objective.x < region.minX ||
           input.objective.x > region.maxX ||
@@ -181,8 +203,13 @@ export class MapSystem {
       player: input.player,
       timeline: input.timeline,
       objective: input.objective,
-      navigation: { distance, direction, bearing },
+      navigation: { distance, direction, relativeDirection, bearing },
       discoveryNotice: input.discoveryNotice,
     };
   }
+}
+
+export function formatDistance(distance: number | null): string {
+  if (distance === null) return '--';
+  return distance < 10 ? distance.toFixed(1) : Math.round(distance).toString();
 }

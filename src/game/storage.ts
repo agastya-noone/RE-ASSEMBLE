@@ -94,15 +94,21 @@ export function loadSavedGame(): SaveData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     if (!parsed || parsed.version !== 1 || !parsed.progress) return null;
+    const initial = createInitialProgress();
+    const rawProgress = parsed.progress as Partial<QuestProgress>;
+    const progress = { ...initial };
+    for (const key of Object.keys(initial) as (keyof QuestProgress)[]) {
+      const value = rawProgress[key];
+      if (typeof value === 'boolean') {
+        progress[key] = value;
+      }
+    }
     return {
       version: 1,
       phase: parsed.phase === 'gameplay' ? 'gameplay' : 'tutorial',
       checkpoint: parsed.checkpoint ?? 'awakening',
       timeState: parsed.timeState === 'past' ? 'past' : 'present',
-      progress: {
-        ...createInitialProgress(),
-        ...parsed.progress,
-      },
+      progress,
       discoveredIds: Array.isArray(parsed.discoveredIds) ? parsed.discoveredIds : [],
       discoveredMapIds: Array.isArray(parsed.discoveredMapIds) ? parsed.discoveredMapIds : [],
       completedEndings: Array.isArray(parsed.completedEndings) ? parsed.completedEndings : [],
@@ -117,15 +123,15 @@ export function loadSavedGame(): SaveData | null {
 export function writeSavedGame(data: SaveData): void {
   try {
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage errors silently
+  } catch (error) {
+    console.warn('[RE:ASSEMBLE] Campaign save could not be written:', error);
   }
 }
 
 export function clearSavedGame(): void {
   try {
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors silently
+  } catch (error) {
+    console.warn('[RE:ASSEMBLE] Campaign save could not be cleared:', error);
   }
 }

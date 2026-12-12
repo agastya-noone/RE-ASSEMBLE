@@ -14,6 +14,7 @@ import {
   Navigation,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
+import { formatDistance } from '../game/MapSystem';
 
 interface GameHudProps {
   hud: GameHudState;
@@ -235,8 +236,18 @@ export const GameHud: React.FC<GameHudProps> = ({
             <span className="truncate">{hud.map.objective?.name}</span>
           </div>
           <div className="mt-1 flex items-center justify-between gap-3 font-mono-tabular text-[11px] text-slate-100">
-            <span>{hud.map.navigation.distance < 1.5 ? 'ARRIVED' : hud.map.navigation.direction}</span>
-            <span className="text-cyan-100">{hud.map.navigation.distance.toFixed(0)} m</span>
+            <span className="truncate">
+              {hud.map.navigation.distance < 1.5
+                ? 'ARRIVED'
+                : `${hud.map.navigation.direction} · ${hud.map.navigation.relativeDirection}${
+                    hud.map.objective?.timeline &&
+                    hud.map.objective.timeline !== 'both' &&
+                    hud.map.objective.timeline !== hud.map.timeline
+                      ? ` · ${hud.map.objective.timeline.toUpperCase()}`
+                      : ''
+                  }`}
+            </span>
+            <span className="shrink-0 text-cyan-100">{formatDistance(hud.map.navigation.distance)} m</span>
           </div>
         </div>
       )}
