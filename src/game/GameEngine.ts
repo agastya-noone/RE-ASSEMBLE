@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AssetManager } from './assets/AssetManager';
 import { createWorldMaterials } from './materials';
 import { CollisionWorld, groundHeightAt, PLAYABLE_BOUNDS } from './physics';
-import { RobotCharacter } from './RobotCharacter';
+import { RobotCharacter, type RobotAnimationEvent } from './RobotCharacter';
 import { RobotCharacterLegacy } from './RobotCharacterLegacy';
 import { SoundEffects } from './sound';
 import {
@@ -206,6 +206,7 @@ export class GameEngine {
   private completedEndings: EndingChoice[] = [];
   private endingChoice: EndingChoice | null = null;
   private endingCompleted = false;
+  private awakeningAnimationPending = false;
   private playTimeSeconds = 0;
 
   // Loading & Intro timers
@@ -359,6 +360,14 @@ export class GameEngine {
         },
         onMilestoneCue: (cue) => {
           this.sound.vibrate('story');
+          if (
+            cue === 'level1_exit' ||
+            cue === 'railway_restored' ||
+            cue === 'power_station_active' ||
+            cue === 'origin_gate_open'
+          ) {
+            this.triggerRobotAnimation('victory');
+          }
           if (cue === 'railway_restored' || cue === 'core1' || cue === 'power_station_active') {
             this.updateMusicMood();
           }
@@ -634,10 +643,12 @@ export class GameEngine {
     this.activeCinematic = null;
     this.endingChoice = null;
     this.endingCompleted = false;
+    this.awakeningAnimationPending = true;
     this.endingCinematicTimer = 0;
     this.playTimeSeconds = 0;
     this.activeLog = null;
     this.carriedMagnetObj = null;
+    this.setRobotCarrying(false);
     for (const item of this.allInteractables) {
       item.activated = false;
     }
@@ -681,9 +692,11 @@ export class GameEngine {
     this.playTimeSeconds = saved.playTimeSeconds;
     this.endingChoice = null;
     this.endingCompleted = false;
+    this.awakeningAnimationPending = false;
     this.endingCinematicTimer = 0;
     this.activeCinematic = null;
     this.carriedMagnetObj = null;
+    this.setRobotCarrying(false);
     for (const item of this.allInteractables) {
       item.activated = saved.discoveredIds.includes(item.id);
     }
@@ -742,6 +755,10 @@ export class GameEngine {
 
   private enterTutorial() {
     this.phase = 'tutorial';
+    if (this.awakeningAnimationPending) {
+      this.triggerRobotAnimation('awakening');
+      this.awakeningAnimationPending = false;
+    }
     this.previousActivePhase = 'tutorial';
     this.tutorialStepIndex = 0;
     this.tutLookAccum = 0;
@@ -861,6 +878,7 @@ export class GameEngine {
     this.activeCinematic = null;
     this.endingChoice = null;
     this.endingCompleted = false;
+    this.awakeningAnimationPending = false;
     this.endingCinematicTimer = 0;
     for (const item of this.allInteractables) {
       item.activated = false;
@@ -868,6 +886,7 @@ export class GameEngine {
     this.storySystem.resetObjects();
     this.storySystem.setState(this.timeState, this.progress);
     this.spawnAtCheckpoint('awakening');
+    this.triggerRobotAnimation('awakening');
     this.phase = 'gameplay';
     this.previousActivePhase = 'gameplay';
     this.showLevelBanner('level1');
@@ -890,6 +909,7 @@ export class GameEngine {
     if (this.phase !== 'ending') return;
     this.endingChoice = choice;
     this.endingCompleted = true;
+    this.triggerRobotAnimation('victory');
     this.sound.playEndingTheme(choice);
     if (!this.completedEndings.includes(choice)) {
       this.completedEndings.push(choice);
@@ -997,10 +1017,15 @@ export class GameEngine {
     }
     if (this.chronoCooldown > 0) return;
 
+    const showFirstChronoMoment =
+      !this.progress.seenChronoMoment &&
+      !this.progress.awakeningBridgeActivated &&
+      this.currentLevelId === 'level1' &&
+      !this.activeCinematic;
     this.timeState = this.timeState === 'present' ? 'past' : 'present';
     this.chronoCooldown = 0.85;
     this.sound.playChronoShift(this.timeState === 'past');
-    this.robot.triggerInteractPulse();
+    this.triggerRobotAnimation('chrono');
     this.storySystem.setState(this.timeState, this.progress);
     this.sound.vibrate('chrono');
     this.updateMusicMood();
@@ -1019,6 +1044,27 @@ export class GameEngine {
       this.isGrounded = true;
     }
     this.robot.root.position.copy(this.playerPos);
+
+    if (showFirstChronoMoment) {
+      this.progress.seenChronoMoment = true;
+      const focus = this.playerPos.clone().add(new THREE.Vector3(0, 0.95, 0));
+      const fromPosition = this.camera.position.clone();
+      const toPosition = fromPosition
+        .clone()
+        .sub(focus)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.24)
+        .multiplyScalar(0.9)
+        .add(focus);
+      this.triggerCinematicShot(
+        'Chrono-Anchor · First Shift',
+        'A remembered moment answers Unit 07.',
+        fromPosition,
+        toPosition,
+        focus,
+        focus.clone().add(new THREE.Vector3(0, 0.12, 0)),
+        1.65
+      );
+    }
 
     if (this.phase === 'tutorial' && this.currentTutorialStep() === 'chrono') {
       this.tutChronoUsed = true;
@@ -1040,7 +1086,8 @@ export class GameEngine {
       this.storySystem.syncObjectCollider(this.carriedMagnetObj, true);
       this.sound.playMagnetGrab(true);
       this.sound.vibrate('magnet');
-      this.robot.triggerInteractPulse();
+      this.setRobotCarrying(true);
+      this.triggerRobotAnimation('magnet');
     }
     this.pushHudState(true);
   }
@@ -1269,6 +1316,8 @@ export class GameEngine {
     const obj = this.carriedMagnetObj;
     if (!obj) return;
     this.carriedMagnetObj = null;
+    this.setRobotCarrying(false);
+    this.triggerRobotAnimation('magnet');
     this.storySystem.updateCarryBeam(null, null);
 
     if (resetHome) {
@@ -1557,8 +1606,9 @@ export class GameEngine {
       const snapped = this.storySystem.checkSocketSnap(this.carriedMagnetObj);
       if (snapped) {
         this.carriedMagnetObj = null;
+        this.setRobotCarrying(false);
         this.storySystem.updateCarryBeam(null, null);
-        this.robot.triggerInteractPulse();
+        this.triggerRobotAnimation('interaction');
         this.saveCurrentGame();
         this.pushHudState(true);
         return;
@@ -1571,7 +1621,7 @@ export class GameEngine {
     target.activated = true;
     target.onActivate?.();
     this.sound.vibrate(target.id === 'dropped-magnetic-tool' ? 'pickup' : 'interaction');
-    this.robot.triggerInteractPulse();
+    this.triggerRobotAnimation(target.id === 'dropped-magnetic-tool' ? 'pickup' : 'interaction');
     this.sound.playInteract();
     this.saveCurrentGame();
     this.pushHudState(true);
@@ -1677,6 +1727,20 @@ export class GameEngine {
       toLook,
     };
     this.pushHudState(true);
+  }
+
+  private triggerRobotAnimation(event: RobotAnimationEvent) {
+    if (this.robot instanceof RobotCharacter) {
+      this.robot.triggerAnimation(event);
+    } else {
+      this.robot.triggerInteractPulse();
+    }
+  }
+
+  private setRobotCarrying(carrying: boolean) {
+    if (this.robot instanceof RobotCharacter) {
+      this.robot.setCarryingState(carrying);
+    }
   }
 
   private updateAtmosphere(dt: number) {

@@ -16,7 +16,7 @@ If any `.glb` file is not present yet, the game automatically retains its detail
 
 | Asset Key | Expected Public Path | Forward Axis | Target Approximate Dimensions (W × H × D meters) |
 | --- | --- | --- | --- |
-| `robot` | `public/assets/models/robot.glb` | `+Z` | `~0.85 × 1.48 × 0.70` (supports `Idle`, `Walk`, `Jump` animation clips) |
+| `robot` | `public/assets/models/robot.glb` | `+Z` | `~0.85 × 1.48 × 0.70` (rigged; supports locomotion and action clips) |
 | `freight_train` | `public/assets/models/railway/freight_train.glb` | `+X` length | `~7.5 × 2.8 × 2.5` |
 | `rail_tracks` | `public/assets/models/railway/rail_tracks.glb` | `+X` length | `~86.0 × 0.45 × 4.6` |
 | `generator` | `public/assets/models/power_station/generator.glb` | `+X` | `~2.8 × 2.5 × 1.8` |
@@ -27,3 +27,5 @@ If any `.glb` file is not present yet, the game automatically retains its detail
 | `origin_archive` | `public/assets/models/environment/origin_archive.glb` | `+Z` entry on the south side | `~50 × 97 × 50` |
 
 The Origin Archive model replaces only the monumental chamber/spire shell. Keep its south entrance open; the archive terminal, central core, collision volumes, and ending interaction are supplied by gameplay code.
+
+The robot loader blends available clips by name: `Idle`, `Walk`, `Run`, `Takeoff`, `Airborne`/`Jump`, `Fall`, `Landing`, `Interact`/`Activate`, `Pickup`/`Collect`, `Carry`/`Hold`, `Magnet`/`Grapple`, `Chrono`/`Time_Shift`, `Wake`/`Awakening`, and `Victory`/`Celebrate`. Missing clips use the procedural character animation; no robot model is currently included.

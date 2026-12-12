@@ -21,6 +21,7 @@ export function createInitialProgress(): QuestProgress {
   return {
     tutorialCompleted: false,
     chronoUnlocked: false,
+    seenChronoMoment: false,
     magneticArmUnlocked: false,
     readUnit07Log: false,
     awakeningBridgeActivated: false,

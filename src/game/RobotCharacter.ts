@@ -2,6 +2,66 @@ import * as THREE from 'three';
 import type { AssetManager, LoadedModelInstance } from './assets/AssetManager';
 import type { WorldMaterials } from './materials';
 
+export type RobotAnimationEvent =
+  | 'awakening'
+  | 'interaction'
+  | 'pickup'
+  | 'magnet'
+  | 'chrono'
+  | 'victory'
+  | 'landing';
+
+type RobotClipState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'takeoff'
+  | 'airborne'
+  | 'fall'
+  | 'landing'
+  | 'interaction'
+  | 'pickup'
+  | 'carry'
+  | 'magnet'
+  | 'chrono'
+  | 'awakening'
+  | 'victory';
+
+const EVENT_DURATIONS: Record<RobotAnimationEvent, number> = {
+  awakening: 2.4,
+  interaction: 0.9,
+  pickup: 1.15,
+  magnet: 0.85,
+  chrono: 1.35,
+  victory: 1.4,
+  landing: 0.42,
+};
+
+const EVENT_PRIORITIES: Record<RobotAnimationEvent, number> = {
+  awakening: 2,
+  interaction: 1,
+  pickup: 2,
+  magnet: 2,
+  chrono: 3,
+  victory: 4,
+  landing: 1,
+};
+
+const EVENT_CLIPS: Record<RobotAnimationEvent, RobotClipState> = {
+  awakening: 'awakening',
+  interaction: 'interaction',
+  pickup: 'pickup',
+  magnet: 'magnet',
+  chrono: 'chrono',
+  victory: 'victory',
+  landing: 'landing',
+};
+
+function smoothstep01(value: number): number {
+  const t = THREE.MathUtils.clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 function createRoundedBoxShape(w: number, h: number, r: number): THREE.Shape {
   const hw = w / 2;
   const hh = h / 2;
@@ -66,9 +126,7 @@ export class RobotCharacter {
 
   private externalInstance: LoadedModelInstance | null = null;
   private mixer: THREE.AnimationMixer | null = null;
-  private idleAction: THREE.AnimationAction | null = null;
-  private walkAction: THREE.AnimationAction | null = null;
-  private jumpAction: THREE.AnimationAction | null = null;
+  private readonly clipActions: Partial<Record<RobotClipState, THREE.AnimationAction>> = {};
   private activeClipAction: THREE.AnimationAction | null = null;
   private disposed = false;
 
@@ -77,6 +135,12 @@ export class RobotCharacter {
   private blinkProgress = 0;
   private interactPulse = 0;
   private lastStepHalfCycle = -1;
+  private animationEvent: RobotAnimationEvent | null = null;
+  private animationEventTime = 0;
+  private carrying = false;
+  private carryBlend = 0;
+  private wasGrounded = true;
+  private airborneTime = 0;
 
   public constructor(
     mats: WorldMaterials,
@@ -690,6 +754,15 @@ export class RobotCharacter {
       return false;
     }
 
+    if (this.mixer && this.externalInstance) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.externalInstance.group);
+    }
+    this.mixer = null;
+    this.activeClipAction = null;
+    for (const state of Object.keys(this.clipActions) as RobotClipState[]) {
+      delete this.clipActions[state];
+    }
     this.externalInstance?.dispose();
     this.externalVisual.clear();
     this.externalVisual.add(instance.group);
@@ -700,21 +773,58 @@ export class RobotCharacter {
       this.mixer = mixer;
 
       const findClip = (keywords: string[]) =>
-        instance.animations.find((c) =>
-          keywords.some((kw) => c.name.toLowerCase().includes(kw))
-        );
+        instance.animations.find((clip) => {
+          const words = clip.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+          return keywords.some((keyword) => {
+            const phrase = keyword.replace(/_/g, ' ');
+            return new RegExp(`(^| )${phrase}($| )`).test(words);
+          });
+        });
 
-      const idleClip = findClip(['idle', 'stand', 'breath']) ?? instance.animations[0];
-      const walkClip = findClip(['walk', 'run', 'move', 'locomotion']);
-      const jumpClip = findClip(['jump', 'air', 'hop', 'fall']);
+      const clipKeywords: Record<RobotClipState, string[]> = {
+        idle: ['idle', 'stand', 'breath'],
+        walk: ['walk', 'walking', 'move', 'locomotion'],
+        run: ['run', 'running', 'sprint', 'jog'],
+        takeoff: ['takeoff', 'jumpstart'],
+        airborne: ['airborne', 'jump', 'hop'],
+        fall: ['fall', 'descending'],
+        landing: ['landing', 'land'],
+        interaction: ['interact', 'use', 'activate', 'repair'],
+        pickup: ['pickup', 'pick_up', 'collect'],
+        carry: ['carry', 'carrying', 'hold'],
+        magnet: ['magnet', 'magnetic', 'grapple'],
+        chrono: ['chrono', 'time_shift', 'anchor'],
+        awakening: ['wake', 'awakening', 'boot', 'rise'],
+        victory: ['victory', 'celebrate', 'cheer', 'win'],
+      };
 
-      this.idleAction = idleClip ? mixer.clipAction(idleClip) : null;
-      this.walkAction = walkClip ? mixer.clipAction(walkClip) : null;
-      this.jumpAction = jumpClip ? mixer.clipAction(jumpClip) : null;
+      for (const state of Object.keys(clipKeywords) as RobotClipState[]) {
+        const clip = findClip(clipKeywords[state]);
+        if (!clip) continue;
 
-      if (this.idleAction) {
-        this.idleAction.play();
-        this.activeClipAction = this.idleAction;
+        const action = mixer.clipAction(clip);
+        const isOneShot =
+          state === 'takeoff' ||
+          state === 'landing' ||
+          state === 'interaction' ||
+          state === 'pickup' ||
+          state === 'magnet' ||
+          state === 'chrono' ||
+          state === 'awakening' ||
+          state === 'victory';
+        action.setLoop(isOneShot ? THREE.LoopOnce : THREE.LoopRepeat, isOneShot ? 1 : Infinity);
+        action.clampWhenFinished = isOneShot;
+        this.clipActions[state] = action;
+      }
+
+      if (!this.clipActions.idle && instance.animations[0]) {
+        this.clipActions.idle = mixer.clipAction(instance.animations[0]);
+        this.clipActions.idle.setLoop(THREE.LoopRepeat, Infinity);
+      }
+
+      if (this.clipActions.idle) {
+        this.clipActions.idle.play();
+        this.activeClipAction = this.clipActions.idle;
       }
     }
 
@@ -731,6 +841,24 @@ export class RobotCharacter {
     this.interactPulse = 1.0;
   }
 
+  public triggerAnimation(event: RobotAnimationEvent) {
+    if (
+      this.animationEvent &&
+      EVENT_PRIORITIES[this.animationEvent] > EVENT_PRIORITIES[event] &&
+      this.animationEventTime < EVENT_DURATIONS[this.animationEvent] * 0.72
+    ) {
+      this.triggerInteractPulse();
+      return;
+    }
+    this.animationEvent = event;
+    this.animationEventTime = 0;
+    this.triggerInteractPulse();
+  }
+
+  public setCarryingState(carrying: boolean) {
+    this.carrying = carrying;
+  }
+
   public update(
     dt: number,
     elapsed: number,
@@ -741,9 +869,31 @@ export class RobotCharacter {
     onFootstep?: () => void
   ) {
     const moveFactor = THREE.MathUtils.clamp(horizontalSpeed / 7.5, 0, 1);
+    const gaitFactor = smoothstep01((horizontalSpeed - 0.22) / 1.65);
+    const runFactor = smoothstep01((horizontalSpeed - 4.2) / 1.8);
 
-    if (isGrounded && moveFactor > 0.05) {
-      this.walkPhase += dt * (6.5 + moveFactor * 5.5);
+    if (!isGrounded) {
+      this.airborneTime += dt;
+      this.wasGrounded = false;
+    } else {
+      if (!this.wasGrounded) {
+        this.triggerAnimation('landing');
+      }
+      this.airborneTime = 0;
+      this.wasGrounded = true;
+    }
+
+    if (this.animationEvent) {
+      this.animationEventTime += dt;
+      if (this.animationEventTime >= EVENT_DURATIONS[this.animationEvent]) {
+        this.animationEvent = null;
+        this.animationEventTime = 0;
+      }
+    }
+    this.carryBlend = THREE.MathUtils.damp(this.carryBlend, this.carrying ? 1 : 0, 7, dt);
+
+    if (isGrounded && horizontalSpeed > 0.38) {
+      this.walkPhase += dt * (4.6 + moveFactor * 3.2 + runFactor * 2.2);
       const halfCycle = Math.floor(this.walkPhase / Math.PI);
       if (halfCycle !== this.lastStepHalfCycle) {
         this.lastStepHalfCycle = halfCycle;
@@ -760,73 +910,202 @@ export class RobotCharacter {
 
     if (this.externalInstance) {
       if (this.mixer) {
-        let desiredAction = this.idleAction;
-        if (!isGrounded && this.jumpAction) {
-          desiredAction = this.jumpAction;
-        } else if (moveFactor > 0.14 && this.walkAction) {
-          desiredAction = this.walkAction;
+        let desiredState: RobotClipState = 'idle';
+        const eventState = this.animationEvent ? EVENT_CLIPS[this.animationEvent] : null;
+        if (eventState && this.clipActions[eventState]) {
+          desiredState = eventState;
+        } else if (!isGrounded) {
+          desiredState =
+            this.airborneTime < 0.2 && this.clipActions.takeoff
+              ? 'takeoff'
+              : verticalVelocity > 0
+                ? this.clipActions.airborne
+                  ? 'airborne'
+                  : this.clipActions.takeoff
+                    ? 'takeoff'
+                    : 'idle'
+                : this.clipActions.fall
+                  ? 'fall'
+                  : this.clipActions.airborne
+                    ? 'airborne'
+                    : 'idle';
+        } else if (this.carryBlend > 0.5 && horizontalSpeed < 0.25 && this.clipActions.carry) {
+          desiredState = 'carry';
+        } else if (runFactor > 0.15) {
+          desiredState = this.clipActions.run
+            ? 'run'
+            : this.clipActions.walk
+              ? 'walk'
+              : 'idle';
+        } else if (gaitFactor > 0.08) {
+          desiredState = this.clipActions.walk
+            ? 'walk'
+            : this.clipActions.run
+              ? 'run'
+              : 'idle';
         }
+        const desiredAction = this.clipActions[desiredState] ?? this.clipActions.idle;
         if (desiredAction && desiredAction !== this.activeClipAction) {
           desiredAction.reset().play();
           if (this.activeClipAction) {
-            this.activeClipAction.crossFadeTo(desiredAction, 0.18, true);
+            this.activeClipAction.crossFadeTo(desiredAction, 0.24, true);
+          } else {
+            desiredAction.fadeIn(0.24);
           }
           this.activeClipAction = desiredAction;
         }
-        if (this.walkAction && desiredAction === this.walkAction) {
-          this.walkAction.timeScale = THREE.MathUtils.lerp(0.8, 1.35, moveFactor);
+        if (desiredAction && (desiredState === 'walk' || desiredState === 'run')) {
+          desiredAction.timeScale =
+            desiredState === 'run'
+              ? THREE.MathUtils.lerp(1.0, 1.45, runFactor)
+              : THREE.MathUtils.lerp(0.72, 1.2, moveFactor);
         }
         this.mixer.update(dt);
       }
 
-      const targetLeanX = isGrounded ? moveFactor * 0.08 : THREE.MathUtils.clamp(-verticalVelocity * 0.018, -0.16, 0.16);
+      const targetLeanX = isGrounded
+        ? moveFactor * (0.06 + runFactor * 0.08) + this.carryBlend * 0.035
+        : THREE.MathUtils.clamp(-verticalVelocity * 0.018, -0.16, 0.16);
       const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.06, -0.14, 0.14);
-      const bob = !this.mixer && isGrounded ? Math.abs(Math.cos(this.walkPhase)) * 0.032 * moveFactor : 0;
+      const bob = !this.mixer && isGrounded ? Math.abs(Math.cos(this.walkPhase)) * 0.032 * gaitFactor : 0;
       this.externalVisual.rotation.x = THREE.MathUtils.damp(this.externalVisual.rotation.x, targetLeanX, 10, dt);
       this.externalVisual.rotation.z = THREE.MathUtils.damp(this.externalVisual.rotation.z, targetLeanZ, 10, dt);
       this.externalVisual.position.y = THREE.MathUtils.damp(this.externalVisual.position.y, bob, 14, dt);
       return;
     }
 
-    const stride = isGrounded ? Math.sin(this.walkPhase) * 0.68 * moveFactor : 0;
+    const eventProgress = this.animationEvent
+      ? this.animationEventTime / EVENT_DURATIONS[this.animationEvent]
+      : 0;
+    const eventFadeIn = smoothstep01(eventProgress / 0.2);
+    const eventFadeOut = 1 - smoothstep01((eventProgress - 0.68) / 0.32);
+    const eventWeight = this.animationEvent ? eventFadeIn * eventFadeOut : 0;
+    const interactionWeight =
+      this.animationEvent === 'interaction' ||
+      this.animationEvent === 'pickup' ||
+      this.animationEvent === 'magnet' ||
+      this.animationEvent === 'chrono'
+        ? eventWeight
+        : 0;
+    const pickupWeight = this.animationEvent === 'pickup' ? eventWeight : 0;
+    const chronoWeight = this.animationEvent === 'chrono' ? eventWeight : 0;
+    const awakeningWeight = this.animationEvent === 'awakening' ? eventWeight : 0;
+    const victoryWeight = this.animationEvent === 'victory' ? eventWeight : 0;
+    const landingWeight = this.animationEvent === 'landing' ? eventWeight : 0;
+    const magnetWeight = this.animationEvent === 'magnet' ? eventWeight : 0;
+    const takeoffWeight = !isGrounded ? 1 - smoothstep01(this.airborneTime / 0.22) : 0;
+
+    const stride = isGrounded ? Math.sin(this.walkPhase) * 0.58 * gaitFactor : 0;
     const bounce = isGrounded
-      ? Math.abs(Math.cos(this.walkPhase)) * 0.045 * moveFactor + Math.sin(elapsed * 2.4) * 0.011 * (1 - moveFactor)
+      ? Math.abs(Math.cos(this.walkPhase)) * 0.04 * gaitFactor +
+        Math.sin(elapsed * 2.4) * 0.011 * (1 - gaitFactor)
       : 0;
 
-    // Hip & shoulder swing + natural secondary elbow/knee bend
     const dampLambda = 14;
-    this.leftLegPivot.rotation.x = THREE.MathUtils.damp(this.leftLegPivot.rotation.x, isGrounded ? stride : -0.38, dampLambda, dt);
-    this.rightLegPivot.rotation.x = THREE.MathUtils.damp(this.rightLegPivot.rotation.x, isGrounded ? -stride : 0.24, dampLambda, dt);
+    const landingCrouch = pickupWeight * 0.34 + landingWeight * 0.32;
+    this.leftLegPivot.rotation.x = THREE.MathUtils.damp(
+      this.leftLegPivot.rotation.x,
+      (isGrounded ? stride : -0.38) + landingCrouch,
+      dampLambda,
+      dt
+    );
+    this.rightLegPivot.rotation.x = THREE.MathUtils.damp(
+      this.rightLegPivot.rotation.x,
+      (isGrounded ? -stride : 0.24) + landingCrouch,
+      dampLambda,
+      dt
+    );
 
-    const leftKneeBend = isGrounded ? Math.max(0, -Math.cos(this.walkPhase) * 0.45 * moveFactor) : 0.48;
-    const rightKneeBend = isGrounded ? Math.max(0, Math.cos(this.walkPhase) * 0.45 * moveFactor) : 0.32;
+    const leftKneeBend = isGrounded
+      ? Math.max(0, -Math.cos(this.walkPhase) * 0.42 * gaitFactor) + landingCrouch
+      : 0.2 + takeoffWeight * 0.28;
+    const rightKneeBend = isGrounded
+      ? Math.max(0, Math.cos(this.walkPhase) * 0.42 * gaitFactor) + landingCrouch
+      : 0.18 + takeoffWeight * 0.3;
     this.leftShinPivot.rotation.x = THREE.MathUtils.damp(this.leftShinPivot.rotation.x, leftKneeBend, 14, dt);
     this.rightShinPivot.rotation.x = THREE.MathUtils.damp(this.rightShinPivot.rotation.x, rightKneeBend, 14, dt);
 
-    this.leftArmPivot.rotation.x = THREE.MathUtils.damp(this.leftArmPivot.rotation.x, isGrounded ? -stride * 0.78 : -0.82, dampLambda, dt);
-    this.rightArmPivot.rotation.x = THREE.MathUtils.damp(this.rightArmPivot.rotation.x, isGrounded ? stride * 0.78 : -0.82, dampLambda, dt);
+    const baseLeftArmX = isGrounded ? -stride * 0.78 : -0.82;
+    const baseRightArmX = isGrounded ? stride * 0.78 : -0.82;
+    const gestureReach = interactionWeight * 0.92 + magnetWeight * 0.48;
+    const rightArmTarget =
+      baseRightArmX -
+      gestureReach -
+      pickupWeight * 0.38 -
+      chronoWeight * 0.52 -
+      this.carryBlend * 0.34 -
+      victoryWeight * 0.58 -
+      landingWeight * 0.22 +
+      awakeningWeight * 0.24 -
+      takeoffWeight * 0.24;
+    const leftArmTarget =
+      baseLeftArmX -
+      chronoWeight * 0.48 -
+      this.carryBlend * 0.28 -
+      victoryWeight * 0.52 +
+      awakeningWeight * 0.2 -
+      takeoffWeight * 0.24;
+    this.leftArmPivot.rotation.x = THREE.MathUtils.damp(this.leftArmPivot.rotation.x, leftArmTarget, dampLambda, dt);
+    this.rightArmPivot.rotation.x = THREE.MathUtils.damp(this.rightArmPivot.rotation.x, rightArmTarget, dampLambda, dt);
 
-    const leftElbowBend = isGrounded ? -0.22 - Math.max(0, -stride) * 0.35 : -0.55;
-    const rightElbowBend = isGrounded ? -0.22 - Math.max(0, stride) * 0.35 : -0.55;
+    const leftElbowBend =
+      (isGrounded ? -0.22 - Math.max(0, -stride) * 0.35 : -0.55) -
+      chronoWeight * 0.4 -
+      this.carryBlend * 0.42 -
+      victoryWeight * 0.3;
+    const rightElbowBend =
+      (isGrounded ? -0.22 - Math.max(0, stride) * 0.35 : -0.55) -
+      interactionWeight * 0.6 -
+      pickupWeight * 0.72 -
+      magnetWeight * 0.55 -
+      chronoWeight * 0.35 -
+      this.carryBlend * 0.42 -
+      victoryWeight * 0.3;
     this.leftForearmPivot.rotation.x = THREE.MathUtils.damp(this.leftForearmPivot.rotation.x, leftElbowBend, 12, dt);
     this.rightForearmPivot.rotation.x = THREE.MathUtils.damp(this.rightForearmPivot.rotation.x, rightElbowBend, 12, dt);
 
     const targetArmZ = isGrounded ? 0.14 : 0.44;
-    this.leftArmPivot.rotation.z = THREE.MathUtils.damp(this.leftArmPivot.rotation.z, -targetArmZ, 10, dt);
-    this.rightArmPivot.rotation.z = THREE.MathUtils.damp(this.rightArmPivot.rotation.z, targetArmZ, 10, dt);
+    this.leftArmPivot.rotation.z = THREE.MathUtils.damp(
+      this.leftArmPivot.rotation.z,
+      -targetArmZ - chronoWeight * 0.32 - victoryWeight * 0.2,
+      10,
+      dt
+    );
+    this.rightArmPivot.rotation.z = THREE.MathUtils.damp(
+      this.rightArmPivot.rotation.z,
+      targetArmZ + chronoWeight * 0.32 + victoryWeight * 0.2,
+      10,
+      dt
+    );
 
-    const targetLeanX = isGrounded ? moveFactor * 0.13 : THREE.MathUtils.clamp(-verticalVelocity * 0.024, -0.22, 0.22);
+    const targetLeanX = isGrounded
+      ? moveFactor * (0.1 + runFactor * 0.12) +
+        this.carryBlend * 0.035 +
+        pickupWeight * 0.12 +
+        landingWeight * 0.1 -
+        chronoWeight * 0.08 -
+        victoryWeight * 0.06
+      : THREE.MathUtils.clamp(-verticalVelocity * 0.024, -0.22, 0.22) - takeoffWeight * 0.1;
     const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.075, -0.18, 0.18);
     this.bodyPivot.rotation.x = THREE.MathUtils.damp(this.bodyPivot.rotation.x, targetLeanX, 10, dt);
     this.bodyPivot.rotation.z = THREE.MathUtils.damp(this.bodyPivot.rotation.z, targetLeanZ, 10, dt);
-    this.bodyPivot.position.y = THREE.MathUtils.damp(this.bodyPivot.position.y, bounce, 14, dt);
+    const targetBodyY =
+      bounce -
+      landingCrouch * 0.16 +
+      awakeningWeight * 0.045 +
+      victoryWeight * Math.max(0, Math.sin(eventProgress * Math.PI * 3)) * 0.06;
+    this.bodyPivot.position.y = THREE.MathUtils.damp(this.bodyPivot.position.y, targetBodyY, 14, dt);
 
-    const idleLookY = moveFactor < 0.08 ? Math.sin(elapsed * 0.85) * 0.16 : 0;
-    const headBob = Math.sin(elapsed * 2.4) * 0.025 * (1 - moveFactor);
+    const idleLookY = gaitFactor < 0.08 ? Math.sin(elapsed * 0.85) * 0.16 : 0;
+    const headBob = Math.sin(elapsed * 2.4) * 0.025 * (1 - gaitFactor);
     this.headPivot.rotation.y = THREE.MathUtils.damp(this.headPivot.rotation.y, idleLookY + turnRate * 0.06, 8, dt);
     this.headPivot.rotation.x = THREE.MathUtils.damp(
       this.headPivot.rotation.x,
-      headBob + (isGrounded ? -moveFactor * 0.05 : THREE.MathUtils.clamp(verticalVelocity * 0.02, -0.2, 0.15)),
+      headBob +
+        (isGrounded ? -moveFactor * 0.05 : THREE.MathUtils.clamp(verticalVelocity * 0.02, -0.2, 0.15)) +
+        pickupWeight * 0.28 -
+        chronoWeight * 0.14 -
+        victoryWeight * 0.1,
       10,
       dt
     );

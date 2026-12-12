@@ -86,6 +86,7 @@ export interface GameSettings {
 export interface QuestProgress {
   tutorialCompleted: boolean;
   chronoUnlocked: boolean;
+  seenChronoMoment: boolean;
   magneticArmUnlocked: boolean;
   readUnit07Log: boolean;
   awakeningBridgeActivated: boolean;
