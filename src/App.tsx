@@ -18,6 +18,8 @@ import { WorldMapOverlay } from './components/WorldMapOverlay';
 import { GameEngine } from './game/GameEngine';
 import { DEFAULT_SETTINGS } from './game/storage';
 import type { EndingChoice, GameHudState, GameSettings } from './game/types';
+import { isInstalledApp, registerServiceWorker } from './pwa';
+import type { InstallPromptEvent } from './pwa';
 
 const INITIAL_HUD_STATE: GameHudState = {
   phase: 'menu',
@@ -109,6 +111,11 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(false);
   const [fullscreenMessage, setFullscreenMessage] = useState<string | null>(null);
+  const [isInstalled, setIsInstalled] = useState(isInstalledApp);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const [waitingServiceWorker, setWaitingServiceWorker] = useState<ServiceWorker | null>(null);
+  const updateRequestedRef = useRef(false);
 
   const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
@@ -141,6 +148,47 @@ export default function App() {
       engineRef.current = null;
     };
   }, [initEngine]);
+
+  useEffect(() => registerServiceWorker(setWaitingServiceWorker), []);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handleControllerChange = () => {
+      if (updateRequestedRef.current) window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    return () => navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      if (isInstalledApp()) return;
+      event.preventDefault();
+      setInstallMessage(null);
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      setInstallMessage(null);
+    };
+    const displayModeQueries = [
+      window.matchMedia('(display-mode: standalone)'),
+      window.matchMedia('(display-mode: fullscreen)'),
+    ];
+    const handleDisplayModeChange = () => {
+      if (isInstalledApp()) handleAppInstalled();
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    displayModeQueries.forEach((query) => query.addEventListener('change', handleDisplayModeChange));
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      displayModeQueries.forEach((query) => query.removeEventListener('change', handleDisplayModeChange));
+    };
+  }, []);
 
   useEffect(() => {
     const updateFullscreenState = () => {
@@ -231,6 +279,27 @@ export default function App() {
       setFullscreenMessage('Fullscreen could not be opened. Try Chrome’s Add to Home screen option.');
     }
   }, []);
+
+  const handleInstall = useCallback(async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      setInstallPrompt(null);
+      setInstallMessage(null);
+      if (choice.outcome === 'accepted') setIsInstalled(true);
+    } catch (error) {
+      console.error('[RE:ASSEMBLE] Installation prompt failed:', error);
+      setInstallMessage('The installation prompt could not be opened. Use your browser menu to install the game.');
+      setInstallPrompt(null);
+    }
+  }, [installPrompt]);
+
+  const handleApplyUpdate = useCallback(() => {
+    if (!waitingServiceWorker) return;
+    updateRequestedRef.current = true;
+    waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+  }, [waitingServiceWorker]);
 
   const handleAttachIntroVideo = useCallback((video: HTMLVideoElement) => {
     engineRef.current?.attachIntroVideo(video);
@@ -387,6 +456,10 @@ export default function App() {
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
           onOpenCredits={() => setModal('credits')}
+          isInstalled={isInstalled}
+          canInstall={Boolean(installPrompt)}
+          installMessage={installMessage}
+          onInstall={handleInstall}
         />
       )}
 
@@ -498,6 +571,34 @@ export default function App() {
       )}
 
       {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
+
+      {waitingServiceWorker && (
+        <aside
+          role="status"
+          aria-live="polite"
+          className="fixed z-[80] flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-3 rounded-xl border border-cyan-300/30 bg-slate-950/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur"
+          style={{
+            right: 'max(1rem, env(safe-area-inset-right))',
+            bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <span className="mr-auto">A RE:ASSEMBLE update is ready.</span>
+          <button
+            type="button"
+            onClick={handleApplyUpdate}
+            className="rounded-md bg-cyan-300 px-3 py-2 font-semibold text-slate-950 hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+          >
+            Reload to update
+          </button>
+          <button
+            type="button"
+            onClick={() => setWaitingServiceWorker(null)}
+            className="rounded-md px-2 py-2 text-slate-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+          >
+            Later
+          </button>
+        </aside>
+      )}
 
       {mobilePortrait && <LandscapePrompt />}
     </main>

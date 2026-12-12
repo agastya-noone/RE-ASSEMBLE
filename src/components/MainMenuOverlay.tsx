@@ -8,6 +8,7 @@ import {
   FileText,
   Maximize2,
   Minimize2,
+  Download,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
@@ -23,6 +24,10 @@ interface MainMenuOverlayProps {
   onOpenHowToPlay: () => void;
   onOpenSettings: () => void;
   onOpenCredits: () => void;
+  isInstalled: boolean;
+  canInstall: boolean;
+  installMessage: string | null;
+  onInstall: () => void;
 }
 
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
@@ -37,6 +42,10 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   onOpenHowToPlay,
   onOpenSettings,
   onOpenCredits,
+  isInstalled,
+  canInstall,
+  installMessage,
+  onInstall,
 }) => {
   return (
     <div
@@ -115,6 +124,17 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
             </button>
           )}
 
+          {canInstall && !isInstalled && (
+            <button
+              type="button"
+              onClick={onInstall}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-cyan-300/50 bg-cyan-950/50 px-5 py-2 text-sm font-semibold text-cyan-100 transition-colors hover:border-cyan-200 hover:bg-cyan-900/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Install RE:ASSEMBLE</span>
+            </button>
+          )}
+
           <div className="mt-1 grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -175,12 +195,30 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
           </p>
         )}
 
-        {hud.touchDeviceDetected && (
+        {isInstalled && (
+          <p className="mt-3 max-w-md text-xs font-medium text-cyan-200">
+            RE:ASSEMBLE is installed on this device.
+          </p>
+        )}
+
+        {installMessage && (
+          <p role="status" className="mt-3 max-w-md text-xs leading-relaxed text-amber-200">
+            {installMessage}
+          </p>
+        )}
+
+        {!isInstalled && !canInstall && (
           <p className="mt-3 max-w-md text-xs leading-relaxed text-slate-400">
-            On Chrome for Android, open the menu and choose{' '}
-            <span className="text-slate-200">Add to Home screen</span> or{' '}
-            <span className="text-slate-200">Install app</span> for an app-like launch. Browser
-            controls can only be hidden in fullscreen or supported installed-app mode.
+            {hud.touchDeviceDetected ? (
+              <>
+                Install from your browser menu for an app-like launch: Chrome on Android: menu →{' '}
+                <span className="text-slate-200">Install app</span> or{' '}
+                <span className="text-slate-200">Add to Home screen</span>; Safari on iPhone: Share →{' '}
+                <span className="text-slate-200">Add to Home Screen</span>.
+              </>
+            ) : (
+              <>If your browser supports installation, choose Install or Add to Home screen from its menu.</>
+            )}
           </p>
         )}
 
