@@ -101,6 +101,22 @@ export class StoryGameplaySystem {
   private readonly shuttleGroup = new THREE.Group();
   private readonly pastBridgeGroup = new THREE.Group();
   private readonly presentBridgeGroup = new THREE.Group();
+  private readonly repairedRailGroup = new THREE.Group();
+  private readonly railwayLightsGroup = new THREE.Group();
+  private readonly railwayLights: THREE.PointLight[] = [];
+  private readonly railwayLampMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly presentSteamGroup = new THREE.Group();
+  private readonly presentSteamColumns: THREE.Mesh[] = [];
+  private readonly presentSteamBaseY: number[] = [];
+  private readonly stationLights: THREE.PointLight[] = [];
+  private readonly routeLights: THREE.PointLight[] = [];
+  private readonly gateResponseLights: THREE.PointLight[] = [];
+  private readonly chronoRippleGroup = new THREE.Group();
+  private readonly chronoRippleMeshes: THREE.Mesh[] = [];
+  private readonly chronoRippleMaterials: THREE.MeshBasicMaterial[] = [];
+  private readonly restoredRailMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly presentSteamMaterial: THREE.MeshBasicMaterial;
+  private readonly powerNetworkMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly pastSteamColumns: THREE.Mesh[] = [];
   private readonly substationLaserBarrier = new THREE.Group();
   private readonly substationActiveBeacon = new THREE.Group();
@@ -124,11 +140,24 @@ export class StoryGameplaySystem {
   private doorLeft: THREE.Object3D | null = null;
   private doorRight: THREE.Object3D | null = null;
   private originSpireCore: THREE.Object3D | null = null;
-  private doorOpenProgress = 0;
+  private turbineRotor: THREE.Object3D | null = null;
+  private railwayTransitionElapsed = -1;
+  private substationTransitionElapsed = -1;
+  private coreTransitionElapsed = -1;
+  private gateTransitionElapsed = -1;
+  private chronoRippleElapsed = -1;
+  private railwayDamagedGap: THREE.Object3D | null = null;
 
   // Cached objective & ending visual state
   private timeState: TimeState = 'present';
   private progress: QuestProgress;
+  private lastPresentProgress = {
+    railwayOperational: false,
+    pulledPastValve: false,
+    core1Placed: false,
+    core2Placed: false,
+    originGateOpened: false,
+  };
   private visualEndingState: EndingChoice | null = null;
   private touchUi = false;
 
@@ -145,6 +174,10 @@ export class StoryGameplaySystem {
     this.root.name = 'StoryGameplaySystem';
     this.pastGroup.name = 'PastTimelineLayer';
     this.presentDynamicGroup.name = 'PresentTimelineDynamicLayer';
+    this.repairedRailGroup.name = 'RailwayRepairedTrack';
+    this.railwayLightsGroup.name = 'RailwayRestorationLights';
+    this.presentSteamGroup.name = 'PresentTurbineSteam';
+    this.chronoRippleGroup.name = 'ChronoTransitionRipple';
     this.root.add(this.pastGroup, this.presentDynamicGroup);
 
     const track = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -202,6 +235,35 @@ export class StoryGameplaySystem {
         depthWrite: false,
       })
     );
+    this.presentSteamMaterial = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xc8d4d8,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+
+    const chronoRippleGeo = track(new THREE.TorusGeometry(0.7, 0.025, 6, 40));
+    for (let i = 0; i < 3; i++) {
+      const rippleMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x7ef7ff,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const ripple = new THREE.Mesh(chronoRippleGeo, rippleMat);
+      ripple.rotation.x = Math.PI / 2;
+      ripple.position.y = 0.06 + i * 0.035;
+      this.chronoRippleGroup.add(ripple);
+      this.chronoRippleMeshes.push(ripple);
+      this.chronoRippleMaterials.push(rippleMat);
+    }
+    this.chronoRippleGroup.visible = false;
+    this.root.add(this.chronoRippleGroup);
 
     // =========================================================================
     // 1. GUIDANCE BEACON & MAGNETIC TETHER BEAM
@@ -500,7 +562,7 @@ export class StoryGameplaySystem {
             ? 'Vance: "You found my spanner! Freight couplers are locked—take this Magnetic Arm Emitter (Magnet button). Tap Chrono to return to the Present and follow the restored tracks west into Substation 02."'
             : 'Vance: "You found my spanner! Freight couplers are locked—take this Magnetic Arm Emitter [F]. Return to the Present [R] and follow the restored tracks west into Substation 02."'
         );
-        this.syncWorldToProgress();
+        this.syncWorldToProgress(true);
       },
     });
 
@@ -569,6 +631,66 @@ export class StoryGameplaySystem {
     }
     this.presentBridgeGroup.add(presentSpan);
     this.presentDynamicGroup.add(this.presentBridgeGroup);
+
+    const restoredRailSteel = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x7d969c,
+        emissive: 0x1b5b67,
+        emissiveIntensity: 0.6,
+        metalness: 0.82,
+        roughness: 0.34,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    const restoredSleeperMat = trackMat(mats.railWood.clone());
+    restoredSleeperMat.transparent = true;
+    restoredSleeperMat.opacity = 0;
+    restoredSleeperMat.depthWrite = false;
+    this.restoredRailMaterials.push(restoredRailSteel, restoredSleeperMat);
+    const restoredSleeperGeo = track(new THREE.BoxGeometry(0.34, 0.14, 2.45));
+    for (let x = 5.85; x <= 13.2; x += 1.05) {
+      const sleeper = new THREE.Mesh(restoredSleeperGeo, restoredSleeperMat);
+      sleeper.position.set(x, bridgeY + 0.25, -2);
+      sleeper.castShadow = true;
+      sleeper.receiveShadow = true;
+      this.repairedRailGroup.add(sleeper);
+    }
+    const restoredRailGeo = track(new THREE.BoxGeometry(7.5, 0.16, 0.16));
+    for (const zOffset of [-0.95, 0.95]) {
+      const rail = new THREE.Mesh(restoredRailGeo, restoredRailSteel);
+      rail.position.set(9.5, bridgeY + 0.34, -2 + zOffset);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
+      this.repairedRailGroup.add(rail);
+    }
+    this.repairedRailGroup.visible = false;
+    this.presentDynamicGroup.add(this.repairedRailGroup);
+
+    const railwayLampGeo = track(new THREE.CylinderGeometry(0.13, 0.16, 0.12, 8));
+    const railwayLampMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x8bf6ff,
+        emissive: 0x27d8e6,
+        emissiveIntensity: 2,
+        transparent: true,
+        opacity: 0,
+      })
+    );
+    this.railwayLampMaterials.push(railwayLampMat);
+    for (const x of [6.3, 8.4, 10.6, 12.7]) {
+      const lightBase = new THREE.Mesh(railwayLampGeo, mats.steelDark);
+      lightBase.position.set(x, bridgeY + 0.25, -2);
+      const lens = new THREE.Mesh(railwayLampGeo, railwayLampMat);
+      lens.position.set(x, bridgeY + 0.38, -2);
+      this.railwayLightsGroup.add(lightBase, lens);
+      const light = new THREE.PointLight(0x64eaff, 0, 7, 2);
+      light.position.set(x, bridgeY + 0.65, -2);
+      this.railwayLightsGroup.add(light);
+      this.railwayLights.push(light);
+    }
+    this.presentDynamicGroup.add(this.railwayLightsGroup);
 
     this.railBridgeCollider = {
       id: 'operational-rail-bridge',
@@ -892,7 +1014,7 @@ export class StoryGameplaySystem {
             ? 'The bypass valve spins freely! Tap Chrono to return to the Present — Substation 02\'s turbine is running and Reserve Core II has unlocked.'
             : 'The bypass valve spins freely! Return to the Present [R] — Substation 02\'s turbine is running and Reserve Core II has unlocked.'
         );
-        this.syncWorldToProgress();
+        this.syncWorldToProgress(true);
       },
     });
 
@@ -903,12 +1025,44 @@ export class StoryGameplaySystem {
     this.presentTurbineSpinner.add(spinRing);
     this.presentDynamicGroup.add(this.presentTurbineSpinner);
 
+    const presentSteamGeo = track(new THREE.CylinderGeometry(0.14, 0.34, 1.9, 8, 1, true));
+    for (const [xOffset, zOffset] of [
+      [-0.35, -0.25],
+      [0.25, 0.15],
+      [0.72, -0.2],
+    ]) {
+      const steam = new THREE.Mesh(presentSteamGeo, this.presentSteamMaterial);
+      steam.position.set(-22.6 + xOffset, pBaseY + 2.4, -17.3 + zOffset);
+      steam.scale.setScalar(0.7 + Math.abs(xOffset) * 0.2);
+      this.presentSteamColumns.push(steam);
+      this.presentSteamBaseY.push(steam.position.y);
+      this.presentSteamGroup.add(steam);
+    }
+    this.presentDynamicGroup.add(this.presentSteamGroup);
+
+    for (const [x, z] of [
+      [-22.5, -21.8],
+      [-19.0, -21.8],
+      [-23.8, -14.7],
+      [-22.6, -17.3],
+    ]) {
+      const light = new THREE.PointLight(0x7edfff, 0, 12, 2);
+      light.position.set(x, pBaseY + 3.2, z);
+      this.presentDynamicGroup.add(light);
+      this.stationLights.push(light);
+    }
+
     // High-energy conduit beam from Substation Socket #2 (-20.4, -17.5) -> Origin Gate (0, -54.2)
     const beamStart = new THREE.Vector3(-20.4, pBaseY + 1.1, -17.5);
     const beamEnd = new THREE.Vector3(0, groundHeightAt(0, -52) + 4.8, -54.2);
     const beamDist = beamStart.distanceTo(beamEnd);
     const beamSegGeo = track(new THREE.CylinderGeometry(0.14, 0.14, beamDist, 10));
-    this.conduitBeamLine = new THREE.Mesh(beamSegGeo, activeCyanMat);
+    const powerNetworkMat = trackMat(activeCyanMat.clone());
+    powerNetworkMat.transparent = true;
+    powerNetworkMat.opacity = 0;
+    powerNetworkMat.depthWrite = false;
+    this.powerNetworkMaterials.push(powerNetworkMat);
+    this.conduitBeamLine = new THREE.Mesh(beamSegGeo, powerNetworkMat);
     this.conduitBeamLine.position.copy(beamStart).add(beamEnd).multiplyScalar(0.5);
     _tmpDir.copy(beamEnd).sub(beamStart).normalize();
     this.conduitBeamLine.quaternion.setFromUnitVectors(_up, _tmpDir);
@@ -924,11 +1078,23 @@ export class StoryGameplaySystem {
     const pylonBeaconGeo = track(new THREE.OctahedronGeometry(0.28, 1));
     trunkCoords.forEach(([px, pz]) => {
       const py = groundHeightAt(px, pz) + 5.75;
-      const orb = new THREE.Mesh(pylonBeaconGeo, activeCyanMat);
+      const orb = new THREE.Mesh(pylonBeaconGeo, powerNetworkMat);
       orb.position.set(px, py, pz);
       this.trunkPylonLampsGroup.add(orb);
+      const light = new THREE.PointLight(0x69e9ff, 0, 8, 2);
+      light.position.set(px, py, pz);
+      this.trunkPylonLampsGroup.add(light);
+      this.routeLights.push(light);
     });
     this.presentDynamicGroup.add(this.trunkPylonLampsGroup);
+
+    const gateGroundY = groundHeightAt(0, -52);
+    for (const x of [-5.6, 0, 5.6]) {
+      const light = new THREE.PointLight(0x76efff, 0, 14, 2);
+      light.position.set(x, gateGroundY + 6.5, -54.8);
+      this.presentDynamicGroup.add(light);
+      this.gateResponseLights.push(light);
+    }
 
     // =========================================================================
     // 7. LEVEL 4: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
@@ -1030,6 +1196,9 @@ export class StoryGameplaySystem {
     this.doorLeft = worldGroup.getObjectByName('OriginDoorLeft') ?? null;
     this.doorRight = worldGroup.getObjectByName('OriginDoorRight') ?? null;
     this.originSpireCore = worldGroup.getObjectByName('OriginMainSpireCore') ?? null;
+    this.railwayDamagedGap = worldGroup.getObjectByName('RailwayDamagedGap') ?? null;
+    this.turbineRotor = worldGroup.getObjectByName('SubstationTurbineRotor') ?? null;
+    this.syncWorldToProgress();
   }
 
   public setTouchMode(touchUi: boolean) {
@@ -1053,9 +1222,16 @@ export class StoryGameplaySystem {
   }
 
   public setState(timeState: TimeState, progress: QuestProgress) {
+    const returningToPresent = this.timeState === 'past' && timeState === 'present';
     this.timeState = timeState;
     this.progress = progress;
-    this.syncWorldToProgress();
+    this.syncWorldToProgress(returningToPresent);
+  }
+
+  public triggerChronoTransition(position: THREE.Vector3) {
+    this.chronoRippleGroup.position.set(position.x, groundHeightAt(position.x, position.z) + 0.08, position.z);
+    this.chronoRippleElapsed = 0;
+    this.chronoRippleGroup.visible = true;
   }
 
   public setEndingVisualState(choice: EndingChoice | null) {
@@ -1088,7 +1264,6 @@ export class StoryGameplaySystem {
       sock.ringMat.color.setHex(0xffb347);
       sock.ringMat.emissive.setHex(0xf59e0b);
     }
-    this.doorOpenProgress = 0;
     if (this.doorLeft) this.doorLeft.position.x = 0;
     if (this.doorRight) this.doorRight.position.x = 0;
     this.setEndingVisualState(null);
@@ -1149,7 +1324,7 @@ export class StoryGameplaySystem {
             'Power surges along the northern pylons! Follow the energized conduit path north to The Origin Access Gate.'
           );
         }
-        this.syncWorldToProgress();
+        this.syncWorldToProgress(true);
         return sock;
       }
     }
@@ -1175,10 +1350,13 @@ export class StoryGameplaySystem {
     }
   }
 
-  public syncWorldToProgress() {
+  public syncWorldToProgress(animateRestoration = false) {
     const inPast = this.timeState === 'past';
     this.pastGroup.visible = inPast;
     this.presentDynamicGroup.visible = !inPast;
+    if (this.railwayDamagedGap) {
+      this.railwayDamagedGap.visible = !inPast && !this.progress.railwayOperational;
+    }
 
     // Level 1 Exit opens once Awakening Breaker is restored in Past (or later progress)
     // Keep visual barrier visible whenever collider is active so players never hit an invisible wall
@@ -1193,6 +1371,8 @@ export class StoryGameplaySystem {
     this.pastBridgeGroup.visible = inPast;
     this.presentBridgeGroup.visible = !inPast && this.progress.railwayOperational;
     this.shuttleGroup.visible = !inPast && this.progress.railwayOperational;
+    this.repairedRailGroup.visible = !inPast && this.progress.railwayOperational;
+    this.railwayLightsGroup.visible = !inPast && this.progress.railwayOperational;
     this.railBridgeCollider.enabled = inPast || this.progress.railwayOperational;
 
     // Substation security gate clears once railway power bus is restored
@@ -1203,6 +1383,7 @@ export class StoryGameplaySystem {
 
     // Turbine spinner & Core #2 cage open once coolant valve pulled in past
     this.presentTurbineSpinner.visible = !inPast && this.progress.pulledPastValve;
+    this.presentSteamGroup.visible = !inPast && this.progress.pulledPastValve;
     this.core2CageGroup.visible = !this.progress.pulledPastValve;
     this.cageCollider.enabled = !this.progress.pulledPastValve;
 
@@ -1240,6 +1421,169 @@ export class StoryGameplaySystem {
         blocker.mesh.position.set(-19.5, groundHeightAt(-19.5, -10.5), -10.5);
         this.syncObjectCollider(blocker, false);
       }
+    }
+
+    if (!inPast) {
+      this.syncRestorationEffects(animateRestoration);
+    }
+  }
+
+  private syncRestorationEffects(animate: boolean) {
+    const previous = this.lastPresentProgress;
+    const progress = this.progress;
+
+    if (!progress.railwayOperational) {
+      this.railwayTransitionElapsed = -1;
+      this.restoredRailMaterials.forEach((material) => {
+        material.opacity = 0;
+        material.depthWrite = false;
+      });
+      this.railwayLampMaterials.forEach((material) => (material.opacity = 0));
+      this.railwayLights.forEach((light) => (light.intensity = 0));
+    } else if (!previous.railwayOperational) {
+      this.railwayTransitionElapsed = animate ? 0 : -1;
+      if (!animate) {
+        this.restoredRailMaterials.forEach((material) => {
+          material.opacity = 1;
+          material.depthWrite = true;
+        });
+        this.railwayLampMaterials.forEach((material) => (material.opacity = 1));
+        this.railwayLights.forEach((light) => (light.intensity = 1.6));
+      }
+    }
+
+    if (!progress.pulledPastValve) {
+      this.substationTransitionElapsed = -1;
+      this.presentSteamMaterial.opacity = 0;
+    } else if (!previous.pulledPastValve) {
+      this.substationTransitionElapsed = animate ? 0 : -1;
+      if (!animate) this.presentSteamMaterial.opacity = 0.16;
+    }
+
+    if (!progress.core1Placed) {
+      this.coreTransitionElapsed = -1;
+    } else if (!previous.core1Placed) {
+      this.coreTransitionElapsed = animate ? 0 : -1;
+    }
+
+    if (!progress.originGateOpened) {
+      this.gateTransitionElapsed = -1;
+      this.powerNetworkMaterials.forEach((material) => {
+        material.opacity = 0;
+        material.depthWrite = false;
+      });
+      this.routeLights.forEach((light) => (light.intensity = 0));
+      this.gateResponseLights.forEach((light) => (light.intensity = 0));
+      if (this.doorLeft) this.doorLeft.position.x = 0;
+      if (this.doorRight) this.doorRight.position.x = 0;
+    } else if (!previous.originGateOpened) {
+      this.gateTransitionElapsed = animate ? 0 : -1;
+      if (!animate) {
+        this.powerNetworkMaterials.forEach((material) => {
+          material.opacity = 0.82;
+          material.depthWrite = true;
+        });
+        this.routeLights.forEach((light) => (light.intensity = 1.5));
+        this.gateResponseLights.forEach((light) => (light.intensity = 2.1));
+        if (this.doorLeft) this.doorLeft.position.x = -4.2;
+        if (this.doorRight) this.doorRight.position.x = 4.2;
+      }
+    }
+
+    this.lastPresentProgress = {
+      railwayOperational: progress.railwayOperational,
+      pulledPastValve: progress.pulledPastValve,
+      core1Placed: progress.core1Placed,
+      core2Placed: progress.core2Placed,
+      originGateOpened: progress.originGateOpened,
+    };
+  }
+
+  private updateRestorationEffects(dt: number, elapsed: number) {
+    const advance = (timer: number, duration: number) =>
+      timer < 0 || timer + dt >= duration ? -1 : timer + dt;
+    const smooth = (value: number) => {
+      const t = THREE.MathUtils.clamp(value, 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    this.railwayTransitionElapsed = advance(this.railwayTransitionElapsed, 2.8);
+    this.substationTransitionElapsed = advance(this.substationTransitionElapsed, 2.2);
+    this.coreTransitionElapsed = advance(this.coreTransitionElapsed, 2.0);
+    this.gateTransitionElapsed = advance(this.gateTransitionElapsed, 2.8);
+    this.chronoRippleElapsed = advance(this.chronoRippleElapsed, 0.95);
+
+    const railwayProgress = this.progress.railwayOperational
+      ? this.railwayTransitionElapsed < 0
+        ? 1
+        : smooth(this.railwayTransitionElapsed / 2.8)
+      : 0;
+    this.restoredRailMaterials.forEach((material) => {
+      material.opacity = railwayProgress;
+      material.depthWrite = railwayProgress > 0.96;
+    });
+    this.railwayLampMaterials.forEach((material) => (material.opacity = railwayProgress));
+    this.railwayLights.forEach((light, index) => {
+      const activation = this.railwayTransitionElapsed < 0
+        ? 1
+        : THREE.MathUtils.clamp((this.railwayTransitionElapsed - index * 0.16) / 0.55, 0, 1);
+      light.intensity = 1.6 * activation;
+    });
+
+    const valveProgress = this.progress.pulledPastValve
+      ? this.substationTransitionElapsed < 0
+        ? 1
+        : smooth(this.substationTransitionElapsed / 2.2)
+      : 0;
+    const coreProgress = this.progress.core1Placed
+      ? this.coreTransitionElapsed < 0
+        ? 1
+        : smooth(this.coreTransitionElapsed / 2.0)
+      : 0;
+    const gateProgress = this.progress.originGateOpened
+      ? this.gateTransitionElapsed < 0
+        ? 1
+        : smooth(this.gateTransitionElapsed / 2.8)
+      : 0;
+
+    this.presentSteamMaterial.opacity = valveProgress * 0.16;
+    this.presentSteamColumns.forEach((steam, index) => {
+      steam.position.y =
+        this.presentSteamBaseY[index]! +
+        Math.sin(elapsed * 1.7 + index * 1.4) * 0.18 * valveProgress;
+      const scale = 0.82 + Math.sin(elapsed * 2.1 + index) * 0.12;
+      steam.scale.set(scale, scale * (1.15 + valveProgress * 0.35), scale);
+    });
+    this.stationLights.forEach((light) => {
+      light.intensity = valveProgress * 0.8 + coreProgress * 0.75 + gateProgress * 0.35;
+    });
+
+    const networkOpacity = gateProgress * 0.82;
+    this.powerNetworkMaterials.forEach((material) => {
+      material.opacity = networkOpacity;
+      material.depthWrite = gateProgress > 0.96;
+      material.emissiveIntensity = 2 * gateProgress;
+    });
+    this.routeLights.forEach((light, index) => {
+      const activation = this.gateTransitionElapsed < 0
+        ? 1
+        : THREE.MathUtils.clamp((this.gateTransitionElapsed - index * 0.2) / 0.6, 0, 1);
+      light.intensity = gateProgress * 1.5 * activation;
+    });
+    this.gateResponseLights.forEach((light) => (light.intensity = gateProgress * 2.1));
+    if (this.doorLeft) this.doorLeft.position.x = -4.2 * gateProgress;
+    if (this.doorRight) this.doorRight.position.x = 4.2 * gateProgress;
+
+    if (this.chronoRippleElapsed < 0) {
+      this.chronoRippleGroup.visible = false;
+      return;
+    }
+    for (let i = 0; i < this.chronoRippleMeshes.length; i++) {
+      const age = Math.max(0, this.chronoRippleElapsed - i * 0.13);
+      const t = THREE.MathUtils.clamp(age / 0.82, 0, 1);
+      const mesh = this.chronoRippleMeshes[i]!;
+      mesh.scale.setScalar(0.35 + t * 3.8);
+      this.chronoRippleMaterials[i]!.opacity = age <= 0 ? 0 : Math.sin(t * Math.PI) * 0.32;
     }
   }
 
@@ -1523,6 +1867,9 @@ export class StoryGameplaySystem {
     if (this.presentTurbineSpinner.visible) {
       this.presentTurbineSpinner.rotation.x += dt * 4.2;
     }
+    if (this.turbineRotor && this.timeState === 'present' && this.progress.pulledPastValve) {
+      this.turbineRotor.rotation.x += dt * 2.4;
+    }
 
     // Animate Origin Archive Core
     const crystal = this.originArchiveCore.children[2];
@@ -1540,11 +1887,7 @@ export class StoryGameplaySystem {
       }
     }
 
-    // Smoothly slide Origin Blast Doors open once unlocked
-    const targetDoor = this.progress.originGateOpened ? 1 : 0;
-    this.doorOpenProgress = THREE.MathUtils.damp(this.doorOpenProgress, targetDoor, 3.2, dt);
-    if (this.doorLeft) this.doorLeft.position.x = -4.2 * this.doorOpenProgress;
-    if (this.doorRight) this.doorRight.position.x = 4.2 * this.doorOpenProgress;
+    this.updateRestorationEffects(dt, elapsed);
   }
 
   public updateCarryBeam(

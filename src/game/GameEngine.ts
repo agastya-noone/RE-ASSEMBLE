@@ -1027,6 +1027,7 @@ export class GameEngine {
     this.sound.playChronoShift(this.timeState === 'past');
     this.triggerRobotAnimation('chrono');
     this.storySystem.setState(this.timeState, this.progress);
+    this.storySystem.triggerChronoTransition(this.playerPos);
     this.sound.vibrate('chrono');
     this.updateMusicMood();
 
