@@ -108,7 +108,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 md:px-6 md:pb-6 select-none"
+      className="mobile-controls-root pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 md:px-6 md:pb-6 select-none"
       style={{
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
         paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
@@ -125,7 +125,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           onPointerCancel={handleStickPointerUp}
           role="application"
           aria-label="Movement thumbstick"
-          className={`relative flex h-28 w-28 md:h-32 md:w-32 touch-none items-center justify-center rounded-full border transition-colors ${
+          className={`mobile-controls-stick relative flex h-28 w-28 md:h-32 md:w-32 touch-none items-center justify-center rounded-full border transition-colors ${
             stickActive
               ? 'border-cyan-300/75 bg-[#09131d]/72'
               : 'border-white/20 bg-[#09131d]/52'
@@ -157,11 +157,11 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       </div>
 
       {/* Right Thumb Action Cluster */}
-      <div className="pointer-events-auto flex flex-col items-end gap-2.5">
+      <div className="mobile-controls-actions pointer-events-auto flex flex-col items-end gap-2.5">
         {/* Contextual quick action label */}
         {(hud.nearbyInteractable || hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
           <div
-            className="max-w-[200px] truncate rounded-lg border border-cyan-400/45 px-2.5 py-1 text-[11px] font-medium text-cyan-100 shadow-lg"
+            className="mobile-controls-context max-w-[200px] truncate rounded-lg border border-cyan-400/45 px-2.5 py-1 text-[11px] font-medium text-cyan-100 shadow-lg"
             style={{ backgroundColor: 'rgba(9, 16, 24, 0.86)' }}
           >
             {hud.nearbyInteractable?.label ??
@@ -174,7 +174,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         <div className="flex items-end gap-2.5">
           {/* Secondary abilities column (Chrono-Anchor + Magnetic Arm) */}
           {(hud.chronoUnlocked || hud.magneticArmUnlocked) && (
-            <div className="flex flex-col items-end gap-2.5">
+            <div className="mobile-controls-abilities flex flex-col items-end gap-2.5">
               {hud.magneticArmUnlocked && (
                 <button
                   type="button"
@@ -226,7 +226,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
           )}
 
           {/* Primary Right-Thumb Arc: Interact + Jump */}
-          <div className="flex items-end gap-2.5">
+          <div className="mobile-controls-primary flex items-end gap-2.5">
             <button
               type="button"
               onPointerDown={(e) => {

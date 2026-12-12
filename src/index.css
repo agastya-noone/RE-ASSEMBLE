@@ -203,3 +203,193 @@
     padding-top: 0.25rem;
   }
 }
+
+.objective-details {
+  overflow: hidden;
+  transition: max-height 180ms ease, opacity 140ms ease;
+}
+
+.objective-details-collapsed {
+  max-height: 0;
+  opacity: 0;
+}
+
+.objective-details-expanded {
+  max-height: 9rem;
+  opacity: 1;
+}
+
+@media (orientation: landscape) and (max-height: 450px) {
+  .game-hud-touch {
+    padding: max(0.35rem, env(safe-area-inset-top))
+      max(0.4rem, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(0.4rem, env(safe-area-inset-left)) !important;
+  }
+
+  .game-hud-header {
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .objective-card {
+    width: min(42vw, 280px);
+    max-width: 42vw;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.65rem;
+  }
+
+  .objective-toggle {
+    min-height: 42px;
+  }
+
+  .objective-details-expanded {
+    position: absolute;
+    z-index: 25;
+    top: calc(100% + 0.25rem);
+    left: 0;
+    width: min(320px, 48vw);
+    max-height: 5.5rem;
+    overflow-y: auto;
+    border: 1px solid rgba(103, 232, 249, 0.25);
+    border-radius: 0.65rem;
+    padding: 0.5rem 0.65rem;
+    background: rgba(8, 19, 29, 0.97);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .objective-details-expanded > div {
+    display: none;
+  }
+
+  .hud-navigation {
+    top: calc(env(safe-area-inset-top) + 3.35rem);
+    right: auto !important;
+    left: 50%;
+    width: max-content;
+    max-width: 36vw;
+    padding: 0.35rem 0.6rem;
+    transform: translateX(-50%);
+  }
+
+  .hud-navigation > p {
+    font-size: 0.65rem;
+    line-height: 1rem;
+  }
+
+  .hud-navigation > div {
+    margin-top: 0.1rem;
+  }
+
+  .hud-navigation svg {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .hud-navigation span {
+    font-size: 0.75rem;
+  }
+
+  .game-hud-tutorial {
+    position: fixed;
+    z-index: 15;
+    top: 50%;
+    left: 50%;
+    width: min(50vw, 340px);
+    max-height: 5.5rem;
+    overflow-y: auto;
+    transform: translate(-50%, -50%);
+  }
+
+  .game-hud-tutorial > div {
+    padding: 0.45rem 0.65rem;
+  }
+
+  .hud-center-stack {
+    gap: 0.25rem;
+    padding-bottom: 6rem !important;
+  }
+
+  .mobile-controls-root {
+    align-items: flex-end;
+    padding: 0 max(0.4rem, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(0.4rem, env(safe-area-inset-left)) !important;
+  }
+
+  .mobile-controls-stick {
+    width: 6.5rem !important;
+    height: 6.5rem !important;
+  }
+
+  .mobile-controls-actions {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+
+  .mobile-controls-context {
+    display: none;
+  }
+
+  .mobile-controls-abilities {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+
+  .mobile-controls-abilities button {
+    width: 3.125rem;
+    height: 3.125rem;
+    min-width: 3.125rem;
+    min-height: 3.125rem;
+    border-radius: 9999px;
+    font-size: 0.6rem;
+  }
+
+  .mobile-controls-primary {
+    gap: 0.35rem;
+  }
+
+  .mobile-controls-primary button {
+    width: 3.375rem;
+    height: 3.375rem;
+    min-width: 3.375rem;
+    min-height: 3.375rem;
+    margin-bottom: 0;
+  }
+
+  .aerial-map-main {
+    flex-direction: row;
+  }
+
+  .aerial-map-viewport {
+    min-height: 0;
+  }
+
+  .aerial-map-sidebar {
+    width: min(38%, 240px);
+    border-top: 0;
+    border-left: 1px solid rgba(103, 232, 249, 0.15);
+    gap: 0.35rem;
+    padding: 0.5rem;
+  }
+
+  .aerial-map-controls {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding-top: 0.35rem;
+  }
+
+  .settings-modal-backdrop {
+    padding: max(0.35rem, env(safe-area-inset-top))
+      max(0.35rem, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(0.35rem, env(safe-area-inset-left));
+  }
+
+  .settings-modal-panel {
+    max-height: calc(100dvh - 0.7rem);
+    padding: 0.8rem;
+  }
+}

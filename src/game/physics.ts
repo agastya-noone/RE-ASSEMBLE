@@ -189,11 +189,15 @@ export class CollisionWorld {
         const dz = pos.z - c.z;
         const minDist = radius + c.radius;
         const distSq = dx * dx + dz * dz;
-        if (distSq < minDist * minDist && distSq > 1e-6) {
-          const dist = Math.sqrt(distSq);
-          const overlap = minDist - dist;
-          pos.x += (dx / dist) * overlap;
-          pos.z += (dz / dist) * overlap;
+        if (distSq < minDist * minDist) {
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const overlap = minDist - dist;
+            pos.x += (dx / dist) * overlap;
+            pos.z += (dz / dist) * overlap;
+          } else {
+            pos.x += minDist;
+          }
         }
       }
     }

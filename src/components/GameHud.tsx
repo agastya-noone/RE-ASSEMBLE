@@ -80,7 +80,9 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-6 select-none"
+      className={`game-hud-root pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-6 select-none ${
+        touchActive ? 'game-hud-touch' : ''
+      }`}
       style={{
         paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
         paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
@@ -116,52 +118,45 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Top Bar: Objective Tracker on left, Timeline + Pause/Audio on right */}
-      <header className="relative z-10 flex items-start justify-between gap-2 sm:gap-4">
+      <header className="game-hud-header relative z-10 flex items-start justify-between gap-2 sm:gap-4">
         <div
-          onClick={() => setObjectiveExpanded((prev) => !prev)}
-          className="pointer-events-auto max-w-[calc(100vw-8.5rem)] sm:max-w-sm rounded-xl border border-white/12 px-3 py-2 sm:px-4 sm:py-3 cursor-pointer sm:cursor-default"
+          className="objective-card pointer-events-auto relative max-w-[calc(100vw-8.5rem)] sm:max-w-sm rounded-xl border border-white/12 px-3 py-2 sm:px-4 sm:py-3"
           style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
+          role="button"
+          tabIndex={0}
+          aria-expanded={objectiveExpanded}
+          aria-controls="objective-details"
+          aria-label={`${objectiveExpanded ? 'Collapse' : 'Expand'} objective: ${hud.objectiveTitle}`}
+          onClick={() => setObjectiveExpanded((prev) => !prev)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setObjectiveExpanded((prev) => !prev);
+            }
+          }}
         >
-          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="hidden sm:inline font-display font-bold tracking-wider text-slate-100">
-                RE:ASSEMBLE
-              </span>
-              <span className="hidden sm:inline" aria-hidden="true">
-                ·
-              </span>
-              <span className="truncate text-cyan-300 font-medium">{hud.levelLabel}</span>
-            </div>
-            <span className="sm:hidden shrink-0 text-slate-400" aria-hidden="true">
-              {objectiveExpanded ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
+          <div className="objective-toggle flex min-h-11 w-full min-w-0 items-center justify-between gap-2 text-left cursor-pointer">
+            <span className="truncate text-xs sm:text-sm font-semibold text-cyan-200 leading-snug">
+              {hud.objectiveTitle}
+            </span>
+            <span className="shrink-0 text-slate-400" aria-hidden="true">
+              {objectiveExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </span>
           </div>
-
-          <h2 className="mt-0.5 sm:mt-1.5 text-xs sm:text-sm font-semibold text-cyan-200 leading-snug">
-            {hud.objectiveTitle}
-          </h2>
-          <p
-            className={
-              objectiveExpanded
-                ? 'mt-1 text-xs text-slate-300 leading-relaxed'
-                : 'hidden sm:block mt-1 text-xs text-slate-300 leading-relaxed'
-            }
+          <div
+            id="objective-details"
+            aria-hidden={!objectiveExpanded}
+            className={`objective-details ${
+              objectiveExpanded ? 'objective-details-expanded' : 'objective-details-collapsed'
+            }`}
           >
-            {hud.objectiveDetail}
-          </p>
-
-          <div className="mt-1 sm:mt-2 flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400 font-mono-tabular">
-            <span>
-              Puzzles {hud.puzzlesSolved}/{hud.totalPuzzles}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Logs {hud.discoveredCount}/{hud.totalInteractables}
-            </span>
+            <p className="text-[11px] text-cyan-300">{hud.levelLabel}</p>
+            <p className="mt-1 text-xs text-slate-300 leading-relaxed">{hud.objectiveDetail}</p>
+            <div className="mt-2 flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400 font-mono-tabular">
+              <span>Puzzles {hud.puzzlesSolved}/{hud.totalPuzzles}</span>
+              <span aria-hidden="true">·</span>
+              <span>Logs {hud.discoveredCount}/{hud.totalInteractables}</span>
+            </div>
           </div>
         </div>
 
@@ -226,7 +221,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       </header>
 
       {hud.map?.objective && hud.map.navigation.distance !== null && (
-        <div className="pointer-events-none fixed right-3 top-[4.25rem] z-10 w-[190px] rounded-lg border border-cyan-300/20 px-2.5 py-2 sm:right-6 sm:top-20 sm:w-[230px] sm:px-3.5"
+        <div className="hud-navigation pointer-events-none fixed right-3 top-[4.25rem] z-10 w-[190px] rounded-lg border border-cyan-300/20 px-2.5 py-2 sm:right-6 sm:top-20 sm:w-[230px] sm:px-3.5"
           style={{ backgroundColor: 'rgba(8, 19, 29, 0.82)' }}>
           <p className="truncate text-[10px] font-semibold tracking-wide text-cyan-200 sm:text-xs">
             {hud.map.objective.name}
@@ -243,7 +238,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   role="img"
                   viewBox="0 0 32 32"
                   className="h-8 w-8 shrink-0 text-cyan-200 transition-transform duration-150 ease-out"
-                  style={{ transform: `rotate(${hud.map.navigation.arrowRotationDegrees}deg)` }}
+                  style={{ transform: `rotate(${hud.objectiveDirectionDegrees ?? 0}deg)` }}
                 >
                   <path
                     d="M16 2 L29 29 L16 22 L3 29 Z"
@@ -264,7 +259,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Interactive Tutorial Step Banner */}
       {hud.phase === 'tutorial' && hud.tutorial && !hud.outOfBounds && (
-        <div className="relative z-10 flex justify-center">
+        <div className="game-hud-tutorial relative z-10 flex justify-center">
           <div
             className="pointer-events-auto w-full max-w-sm sm:max-w-md rounded-xl border border-cyan-400/40 px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-xl"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
@@ -313,7 +308,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Center-bottom non-blocking prompts, abilities, logs, and controls */}
       <div
-        className={`relative z-10 flex flex-col items-center justify-end gap-2.5 ${
+        className={`hud-center-stack relative z-10 flex flex-col items-center justify-end gap-2.5 ${
           touchActive && !hud.outOfBounds ? 'pb-32 md:pb-36' : ''
         }`}
       >

@@ -100,14 +100,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4"
+      className="settings-modal-backdrop fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4"
       style={{ backgroundColor: 'rgba(6, 11, 16, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-heading"
     >
       <div
-        className="touch-scroll-panel relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-cyan-400/30 p-5 sm:p-6 text-slate-100 shadow-2xl"
+        className="settings-modal-panel touch-scroll-panel relative max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-cyan-400/30 p-5 sm:p-6 text-slate-100 shadow-2xl"
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-4">

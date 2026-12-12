@@ -50,6 +50,9 @@ const _magnetHoldPos = new THREE.Vector3();
 const _magnetBeamTarget = new THREE.Vector3();
 const _cinPos = new THREE.Vector3();
 const _cinLook = new THREE.Vector3();
+const _projectedObjective = new THREE.Vector3();
+const _cameraForward = new THREE.Vector3();
+const _cameraToObjective = new THREE.Vector3();
 
 const _presentSkyColor = new THREE.Color(0x637d8c);
 const _pastSkyColor = new THREE.Color(0x7c664e);
@@ -266,6 +269,8 @@ export class GameEngine {
   private checkpointNotice: string | null = null;
   private checkpointNoticeTimer = 0;
   private lastHudPush = 0;
+  private lastObjectiveDirectionDegrees = 0;
+  private lastObjectiveTargetKey: string | null = null;
   private lastNearbyId: string | null = null;
   private webglError: string | null = null;
   private mapDiscoveryNotice: string | null = null;
@@ -2015,16 +2020,28 @@ export class GameEngine {
 
     // 4. Integrate position & resolve collisions
     const prevX = this.playerPos.x;
+    const prevY = this.playerPos.y;
     const prevZ = this.playerPos.z;
-    this.playerPos.x += this.playerVel.x * dt;
-    this.playerPos.z += this.playerVel.z * dt;
-    this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
+    const nextX = prevX + this.playerVel.x * dt;
+    const nextY = prevY + this.playerVel.y * dt;
+    const nextZ = prevZ + this.playerVel.z * dt;
+    const sweepSteps = Math.max(
+      1,
+      Math.ceil(Math.max(Math.abs(nextX - prevX), Math.abs(nextY - prevY), Math.abs(nextZ - prevZ)) / 0.2)
+    );
+    const sweepDeltaX = (nextX - prevX) / sweepSteps;
+    const sweepDeltaY = (nextY - prevY) / sweepSteps;
+    const sweepDeltaZ = (nextZ - prevZ) / sweepSteps;
+    for (let step = 1; step <= sweepSteps; step++) {
+      this.playerPos.x += sweepDeltaX;
+      this.playerPos.y += sweepDeltaY;
+      this.playerPos.z += sweepDeltaZ;
+      this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
+    }
 
     if (this.phase === 'tutorial') {
       this.tutMoveAccum += Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
     }
-
-    this.playerPos.y += this.playerVel.y * dt;
 
     const supportY = this.collisions.getSupportHeight(
       this.playerPos.x,
@@ -2280,7 +2297,7 @@ export class GameEngine {
 
     const nearby = this.getNearestInteractable();
     const nearbyId = nearby?.id ?? null;
-    if (nearbyId !== this.lastNearbyId || elapsed - this.lastHudPush > 0.2) {
+    if (nearbyId !== this.lastNearbyId || performance.now() * 0.001 - this.lastHudPush > 0.05) {
       this.lastNearbyId = nearbyId;
       this.pushHudState(false, nearby);
     }
@@ -2288,7 +2305,7 @@ export class GameEngine {
 
   private pushHudState(force: boolean, precomputedNearby?: InteractableTarget | null) {
     const now = performance.now() * 0.001;
-    if (!force && now - this.lastHudPush < 0.08) return;
+    if (!force && now - this.lastHudPush < 0.05) return;
     this.lastHudPush = now;
 
     const nearby = precomputedNearby !== undefined ? precomputedNearby : this.getNearestInteractable();
@@ -2325,6 +2342,47 @@ export class GameEngine {
               progress: THREE.MathUtils.clamp(this.endingCinematicTimer / 6.8, 0, 1),
             }
         : null;
+
+    const map = this.mapSystem.createSnapshot({
+      level: this.getMapLevelId(),
+      player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.playerYaw },
+      timeline: this.timeState,
+      progress: this.progress,
+      objective: obj.targetPos
+        ? {
+            name: obj.title,
+            x: obj.targetPos.x,
+            z: obj.targetPos.z,
+            timeline: obj.targetTimeline ?? 'both',
+          }
+        : null,
+    });
+
+    let objectiveDirectionDegrees: number | null = null;
+    if (map.objective && !map.navigation.arrived && obj.targetPos) {
+      const targetKey = `${map.objective.name}:${map.objective.x}:${map.objective.z}`;
+      if (targetKey !== this.lastObjectiveTargetKey) {
+        this.lastObjectiveTargetKey = targetKey;
+        this.lastObjectiveDirectionDegrees = 0;
+      }
+      this.camera.updateMatrixWorld();
+      _projectedObjective.copy(obj.targetPos).project(this.camera);
+      this.camera.getWorldDirection(_cameraForward);
+      _cameraToObjective.copy(obj.targetPos).sub(this.camera.position);
+      const behindCamera = _cameraToObjective.dot(_cameraForward) < 0;
+      const directionX = behindCamera ? -_projectedObjective.x : _projectedObjective.x;
+      const directionY = behindCamera ? _projectedObjective.y : -_projectedObjective.y;
+      const magnitude = Math.hypot(directionX, directionY);
+      if (Number.isFinite(magnitude) && magnitude > 0.025) {
+        this.lastObjectiveDirectionDegrees =
+          (Math.atan2(directionX, -directionY) * 180) / Math.PI;
+      } else if (!behindCamera) {
+        this.lastObjectiveDirectionDegrees = 0;
+      }
+      objectiveDirectionDegrees = this.lastObjectiveDirectionDegrees;
+    } else {
+      this.lastObjectiveTargetKey = null;
+    }
 
     this.onHudUpdate({
       phase: this.phase,
@@ -2376,6 +2434,7 @@ export class GameEngine {
         this.phase === 'tutorial'
           ? this.getTutorialHud()?.instruction ?? 'Complete Awakening Pad calibration.'
           : obj.detail,
+      objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
       totalPuzzles: 4,
 
@@ -2405,20 +2464,7 @@ export class GameEngine {
       touchDeviceDetected: this.touchDeviceDetected,
       webglError: this.webglError,
       mapOpen: this.mapOpen,
-      map: this.mapSystem.createSnapshot({
-        level: this.getMapLevelId(),
-        player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.playerYaw },
-        timeline: this.timeState,
-        progress: this.progress,
-        objective: obj.targetPos
-          ? {
-              name: obj.title,
-              x: obj.targetPos.x,
-              z: obj.targetPos.z,
-              timeline: obj.targetTimeline ?? 'both',
-            }
-          : null,
-      }),
+      map,
     });
   }
 

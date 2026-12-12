@@ -52,6 +52,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   checkpointNotice: null,
   objectiveTitle: 'Awakening Pad',
   objectiveDetail: 'Explore the forgotten world.',
+  objectiveDirectionDegrees: null,
   puzzlesSolved: 0,
   totalPuzzles: 4,
   pointerLocked: false,

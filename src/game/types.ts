@@ -191,6 +191,7 @@ export interface GameHudState {
   checkpointNotice: string | null;
   objectiveTitle: string;
   objectiveDetail: string;
+  objectiveDirectionDegrees: number | null;
   puzzlesSolved: number;
   totalPuzzles: number;
 

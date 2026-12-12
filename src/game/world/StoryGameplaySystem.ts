@@ -119,6 +119,7 @@ export class StoryGameplaySystem {
   private readonly railBridgeCollider: BoxCollider;
   private readonly substationGateCollider: BoxCollider;
   private readonly cageCollider: BoxCollider;
+  private readonly shuttleCollider: BoxCollider;
 
   // Origin door references found from scene world group
   private doorLeft: THREE.Object3D | null = null;
@@ -597,6 +598,17 @@ export class StoryGameplaySystem {
     this.shuttleGroup.add(shuttleDeck, shuttleBody, shuttleGlow);
     this.shuttleGroup.position.set(2.0, groundHeightAt(2, -2) + 0.24, -2);
     this.presentDynamicGroup.add(this.shuttleGroup);
+    this.shuttleCollider = {
+      id: 'operational-freight-shuttle',
+      minX: this.shuttleGroup.position.x - 2.3,
+      maxX: this.shuttleGroup.position.x + 2.3,
+      minY: this.shuttleGroup.position.y + 0.12,
+      maxY: this.shuttleGroup.position.y + 1.4,
+      minZ: -3.1,
+      maxZ: -0.9,
+      enabled: false,
+    };
+    this.collisions.addBox(this.shuttleCollider);
 
     // =========================================================================
     // 4. LEVEL 3: SUBSTATION 02 — PERIMETER CONTAINMENT, GATE, ARCHIVE & PUZZLES
@@ -1196,6 +1208,7 @@ export class StoryGameplaySystem {
     this.pastBridgeGroup.visible = inPast;
     this.presentBridgeGroup.visible = !inPast && this.progress.railwayOperational;
     this.shuttleGroup.visible = !inPast && this.progress.railwayOperational;
+    this.shuttleCollider.enabled = this.shuttleGroup.visible;
     this.railBridgeCollider.enabled = inPast || this.progress.railwayOperational;
 
     // Substation security gate clears once railway power bus is restored
@@ -1531,6 +1544,10 @@ export class StoryGameplaySystem {
       const patrolX = 5.5 + Math.sin(elapsed * 0.42) * 10.5;
       this.shuttleGroup.position.x = patrolX;
       this.shuttleGroup.position.y = groundHeightAt(patrolX, -2) + 0.22;
+      this.shuttleCollider.minX = patrolX - 2.3;
+      this.shuttleCollider.maxX = patrolX + 2.3;
+      this.shuttleCollider.minY = this.shuttleGroup.position.y + 0.12;
+      this.shuttleCollider.maxY = this.shuttleGroup.position.y + 1.4;
     }
 
     // Animate Past coolant valve wheel spin

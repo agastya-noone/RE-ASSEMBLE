@@ -423,6 +423,15 @@ export function buildRailwayLandmark(
   bufBeam.position.set(0.28, 0.85, 0);
   bufferGroup.add(bufFrame, bufBeam);
   railGroup.add(bufferGroup);
+  collisions.addBox({
+    id: 'railway-buffer-stop',
+    minX: -40.75,
+    maxX: -39.95,
+    minY: bufY,
+    maxY: bufY + 1.15,
+    minZ: -3.3,
+    maxZ: -0.7,
+  });
 
   return railGroup;
 }
