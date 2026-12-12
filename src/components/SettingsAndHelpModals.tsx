@@ -140,7 +140,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <AudioToggle
               label="Vibration"
               description={vibrationSupported ? 'Brief feedback for important actions' : 'Unavailable in this browser or device'}
-              enabled={settings.vibrationEnabled}
+              enabled={vibrationSupported && settings.vibrationEnabled}
               disabled={!vibrationSupported}
               onChange={() => onUpdateSettings({ ...settings, vibrationEnabled: !settings.vibrationEnabled })}
             />

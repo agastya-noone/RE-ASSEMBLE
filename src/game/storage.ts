@@ -59,6 +59,28 @@ export const LEVEL_LABELS: Record<LevelId, string> = {
   level4: 'Level 4 · The Origin',
 };
 
+const CHECKPOINT_IDS: readonly string[] = [
+  'awakening',
+  'railway',
+  'substation',
+  'origin_gate',
+  'origin_chamber',
+];
+
+function isCheckpointId(value: unknown): value is CheckpointId {
+  return typeof value === 'string' && CHECKPOINT_IDS.includes(value);
+}
+
+function inferCheckpoint(progress: QuestProgress): CheckpointId {
+  if (progress.enteredOriginChamber) return 'origin_chamber';
+  if (progress.originGateOpened || progress.core2Placed) return 'origin_gate';
+  if (progress.core1Placed) return 'substation';
+  if (progress.returnedToolToEngineer || progress.railwayOperational || progress.inspectedRailTerminal) {
+    return 'railway';
+  }
+  return 'awakening';
+}
+
 export function loadSettings(): GameSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -113,17 +135,35 @@ export function loadSavedGame(): SaveData | null {
         progress[key] = value;
       }
     }
+    const checkpoint = isCheckpointId(parsed.checkpoint)
+      ? parsed.checkpoint
+      : inferCheckpoint(progress);
+    const completedEndings = Array.isArray(parsed.completedEndings)
+      ? parsed.completedEndings.filter(
+          (ending): ending is 'restore' | 'destroy' => ending === 'restore' || ending === 'destroy'
+        )
+      : [];
     return {
       version: 1,
-      phase: parsed.phase === 'gameplay' ? 'gameplay' : 'tutorial',
-      checkpoint: parsed.checkpoint ?? 'awakening',
+      phase: parsed.phase === 'gameplay' || progress.tutorialCompleted ? 'gameplay' : 'tutorial',
+      checkpoint,
       timeState: parsed.timeState === 'past' ? 'past' : 'present',
       progress,
-      discoveredIds: Array.isArray(parsed.discoveredIds) ? parsed.discoveredIds : [],
-      discoveredMapIds: Array.isArray(parsed.discoveredMapIds) ? parsed.discoveredMapIds : [],
-      completedEndings: Array.isArray(parsed.completedEndings) ? parsed.completedEndings : [],
-      playTimeSeconds: typeof parsed.playTimeSeconds === 'number' ? parsed.playTimeSeconds : 0,
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      discoveredIds: Array.isArray(parsed.discoveredIds)
+        ? parsed.discoveredIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      discoveredMapIds: Array.isArray(parsed.discoveredMapIds)
+        ? parsed.discoveredMapIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      completedEndings,
+      playTimeSeconds:
+        typeof parsed.playTimeSeconds === 'number' && Number.isFinite(parsed.playTimeSeconds)
+          ? Math.max(0, parsed.playTimeSeconds)
+          : 0,
+      updatedAt:
+        typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+          ? parsed.updatedAt
+          : Date.now(),
     };
   } catch {
     return null;

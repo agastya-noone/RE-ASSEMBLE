@@ -1471,6 +1471,11 @@ export class GameEngine {
 
   private handleKeyDown = (e: KeyboardEvent) => {
     const target = e.target;
+    const isInteractiveControl =
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) ||
+        target.closest('[role="slider"], [contenteditable="true"]') !== null);
     if (
       e.code === 'KeyM' &&
       target instanceof HTMLElement &&
@@ -1482,7 +1487,10 @@ export class GameEngine {
       return;
     }
 
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    if (
+      !isInteractiveControl &&
+      ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
+    ) {
       e.preventDefault();
     }
 
@@ -1502,8 +1510,10 @@ export class GameEngine {
         e.stopImmediatePropagation();
         this.toggleMap();
       } else if (this.mapOpen) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        if (!isInteractiveControl) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
       } else if (this.phase === 'tutorial' || this.phase === 'gameplay') {
         if (this.activeCinematic && (e.code === 'Space' || e.code === 'KeyE')) {
           this.skipCinematicShot();
@@ -1740,7 +1750,7 @@ export class GameEngine {
           } else {
             this.updateMusicMood();
             this.showLevelBanner(this.currentLevelId);
-            const obj = this.storySystem.getCurrentObjective();
+            const obj = this.storySystem.getCurrentObjective(this.carriedMagnetObj?.id ?? null);
             this.showLog(`Resumed · ${CHECKPOINT_LABELS[this.checkpoint]}`, obj.detail, 6.5);
           }
         }
@@ -2015,7 +2025,7 @@ export class GameEngine {
       dt,
       this.phase === 'gameplay',
       this.playerPos,
-      this.carriedMagnetObj?.kind === 'core'
+      this.carriedMagnetObj?.id ?? null
     );
 
     const detectedLevel = this.computeLevelId();
@@ -2165,7 +2175,7 @@ export class GameEngine {
     const nearby = precomputedNearby !== undefined ? precomputedNearby : this.getNearestInteractable();
     const discoveredCount = this.allInteractables.filter((i) => i.activated).length;
     const saved = loadSavedGame();
-    const obj = this.storySystem?.getCurrentObjective() ?? {
+    const obj = this.storySystem?.getCurrentObjective(this.carriedMagnetObj?.id ?? null) ?? {
       title: 'Awakening Pad',
       detail: 'Explore the forgotten world.',
       puzzlesSolved: 0,

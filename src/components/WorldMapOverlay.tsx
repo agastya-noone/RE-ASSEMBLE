@@ -341,7 +341,9 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
                 </p>
               )}
               {map.objective?.edge && (
-                <p className="mt-1 text-[10px] text-slate-400">Destination is beyond this region; follow the edge indicator.</p>
+                <p className="aerial-map-edge-warning mt-1 text-[10px] text-slate-400">
+                  Destination is beyond this region; follow the edge indicator.
+                </p>
               )}
             </div>
 

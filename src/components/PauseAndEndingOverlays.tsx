@@ -79,7 +79,7 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
             className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Restart Level</span>
+            <span>Restart Campaign</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2.5">

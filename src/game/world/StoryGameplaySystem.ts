@@ -987,7 +987,7 @@ export class StoryGameplaySystem {
       position: new THREE.Vector3(0, chamberY + 1.5, -106.5),
       radius: 3.4,
       activated: false,
-      isAvailable: () => this.progress.originGateOpened,
+      isAvailable: () => this.progress.originGateOpened && this.progress.readOriginPurposeLog,
       onActivate: () => {
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onElectricalSurgeSound?.();
@@ -1243,7 +1243,19 @@ export class StoryGameplaySystem {
     }
   }
 
-  public getCurrentObjective(): {
+  private getMagneticObjectivePosition(
+    objectId: string,
+    socketId: string,
+    carriedObjectId: string | null
+  ): THREE.Vector3 {
+    const socket = this.magneticSockets.find((entry) => entry.id === socketId);
+    if (carriedObjectId === objectId && socket) return socket.position.clone();
+
+    const object = this.magneticObjects.find((entry) => entry.id === objectId);
+    return object?.mesh.position.clone() ?? socket?.position.clone() ?? new THREE.Vector3();
+  }
+
+  public getCurrentObjective(carriedObjectId: string | null = null): {
     title: string;
     detail: string;
     puzzlesSolved: number;
@@ -1377,7 +1389,7 @@ export class StoryGameplaySystem {
           ? 'Tap Magnet to carry Conductive Power Core I onto Socket I.'
           : 'Use Magnetic Arm [F] to carry Conductive Power Core I onto Socket I.',
         puzzlesSolved,
-        targetPos: new THREE.Vector3(-13.8, groundHeightAt(-13.8, -8.5), -8.5),
+        targetPos: this.getMagneticObjectivePosition('core-1', 'socket-1', carriedObjectId),
       };
     }
 
@@ -1422,7 +1434,18 @@ export class StoryGameplaySystem {
           ? 'Carry unlocked Core II with Magnet onto Harmonic Relay Socket II to unlock The Origin Gate.'
           : 'Carry unlocked Core II [F] onto Harmonic Relay Socket II to unlock The Origin Gate.',
         puzzlesSolved,
-        targetPos: new THREE.Vector3(-20.4, groundHeightAt(-24, -18) + 0.4, -17.5),
+        targetPos: this.getMagneticObjectivePosition('core-2', 'socket-2', carriedObjectId),
+      };
+    }
+
+    if (!p.readOriginPurposeLog) {
+      return {
+        title: 'Read Unit 07 Origin Record',
+        detail: touch
+          ? 'Read the archive terminal to learn why Unit 07 was assigned to the forgotten corners.'
+          : 'Read the archive terminal [E] to learn why Unit 07 was assigned to the forgotten corners.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(-4.8, groundHeightAt(-4.8, -96.5), -96.5),
       };
     }
 
@@ -1441,10 +1464,10 @@ export class StoryGameplaySystem {
     dt: number,
     showBeacon: boolean,
     playerPos?: THREE.Vector3,
-    carryingCore = false
+    carriedObjectId: string | null = null
   ) {
     // Animate guidance beacon (fades out cleanly once player arrives within 3.2m of target)
-    const obj = this.getCurrentObjective();
+    const obj = this.getCurrentObjective(carriedObjectId);
     const closeToTarget =
       playerPos && obj.targetPos ? playerPos.distanceToSquared(obj.targetPos) < 3.2 * 3.2 : false;
     if (showBeacon && obj.targetPos && !closeToTarget) {
@@ -1461,7 +1484,7 @@ export class StoryGameplaySystem {
       if (!sock.occupiedBy) {
         const unlocked = sock.id !== 'socket-1' || this.progress.blockadeCleared;
         sock.ringMat.emissiveIntensity =
-          carryingCore && unlocked ? 2.1 + Math.sin(elapsed * 6.5) * 0.9 : 1.45;
+          carriedObjectId?.startsWith('core-') && unlocked ? 2.1 + Math.sin(elapsed * 6.5) * 0.9 : 1.45;
       }
     }
 
