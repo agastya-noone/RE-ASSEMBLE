@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Volume2, VolumeX, Trash2 } from 'lucide-react';
-import type { GameSettings, TouchControlsMode } from '../game/types';
+import type { GameSettings, GraphicsQuality, TouchControlsMode } from '../game/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -15,6 +15,12 @@ const TOUCH_MODES: Array<{ value: TouchControlsMode; label: string }> = [
   { value: 'auto', label: 'Auto' },
   { value: 'on', label: 'Always On' },
   { value: 'off', label: 'Off' },
+];
+
+const GRAPHICS_QUALITIES: Array<{ value: GraphicsQuality; label: string }> = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
 ];
 
 const AudioToggle: React.FC<{
@@ -246,26 +252,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
 
+          <div>
+            <div className="mb-2">
+              <p className="text-sm font-medium text-slate-100">Graphics Quality</p>
+              <p className="text-xs text-slate-400">Adjusts render resolution and shadows immediately</p>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-white/12 bg-white/4 p-1">
+              {GRAPHICS_QUALITIES.map((quality) => {
+                const selected = settings.graphicsQuality === quality.value;
+                return (
+                  <button
+                    key={quality.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onUpdateSettings({ ...settings, graphicsQuality: quality.value })}
+                    className={`h-10 rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                      selected ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {quality.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Dynamic Shadows */}
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-slate-100">Dynamic Shadows</p>
-              <p className="text-xs text-slate-400">Disable to boost framerate on mobile or integrated GPUs</p>
+              <p className="text-xs text-slate-400">
+                {settings.graphicsQuality === 'low'
+                  ? 'Disabled by Low quality'
+                  : 'Disable to boost framerate on mobile or integrated GPUs'}
+              </p>
             </div>
             <button
               type="button"
-              aria-label={`Dynamic Shadows: ${settings.shadowsEnabled ? 'On' : 'Off'}`}
-              aria-pressed={settings.shadowsEnabled}
+              aria-label={`Dynamic Shadows: ${
+                settings.graphicsQuality === 'low' ? 'Off (Low quality)' : settings.shadowsEnabled ? 'On' : 'Off'
+              }`}
+              aria-pressed={settings.graphicsQuality !== 'low' && settings.shadowsEnabled}
+              disabled={settings.graphicsQuality === 'low'}
               onClick={() =>
                 onUpdateSettings({ ...settings, shadowsEnabled: !settings.shadowsEnabled })
               }
-              className={`h-11 min-w-24 rounded-lg border px-4 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                settings.shadowsEnabled
+              className={`h-11 min-w-24 rounded-lg border px-4 text-xs font-semibold transition-colors shrink-0 ${
+                settings.graphicsQuality === 'low'
+                  ? 'cursor-not-allowed border-white/10 bg-white/[0.03] text-slate-500'
+                  : settings.shadowsEnabled
                   ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
-                  : 'border-white/15 bg-white/5 text-slate-300'
+                  : 'cursor-pointer border-white/15 bg-white/5 text-slate-300'
               }`}
             >
-              {settings.shadowsEnabled ? 'On' : 'Off'}
+              {settings.graphicsQuality === 'low' ? 'Off · Low' : settings.shadowsEnabled ? 'On' : 'Off'}
             </button>
           </div>
 

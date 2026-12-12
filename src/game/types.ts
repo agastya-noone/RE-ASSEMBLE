@@ -67,6 +67,7 @@ export type TutorialStepId =
 export type EndingChoice = 'restore' | 'destroy';
 
 export type TouchControlsMode = 'auto' | 'on' | 'off';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export interface GameSettings {
   /** Master audio mute toggle. Retains the legacy setting key. */
@@ -78,6 +79,7 @@ export interface GameSettings {
   musicVolume: number;
   effectsVolume: number;
   mouseSensitivity: number; // 0.5..2.0
+  graphicsQuality: GraphicsQuality;
   invertY: boolean;
   shadowsEnabled: boolean;
   touchControls: TouchControlsMode;

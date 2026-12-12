@@ -282,16 +282,14 @@ export class AssetManager {
     });
 
     let fetchTimer: ReturnType<typeof setTimeout> | undefined;
+    let onParentAbort: (() => void) | null = null;
     try {
       const requestController = new AbortController();
-      const onParentAbort = () => requestController.abort();
+      onParentAbort = () => requestController.abort();
       this.abortController.signal.addEventListener('abort', onParentAbort, { once: true });
       fetchTimer = setTimeout(() => requestController.abort(), 3500);
 
-      const response = await fetch(url, { signal: requestController.signal }).finally(() => {
-        clearTimeout(fetchTimer);
-        this.abortController.signal.removeEventListener('abort', onParentAbort);
-      });
+      const response = await fetch(url, { signal: requestController.signal });
       if (!response.ok) {
         this.updateStatus({
           assetId: key,
@@ -421,10 +419,13 @@ export class AssetManager {
 
       return cached;
     } catch (err) {
-      if (this.disposed || (err instanceof DOMException && err.name === 'AbortError')) {
-        return null;
-      }
-      const message = err instanceof Error ? err.message : String(err);
+      if (this.disposed || this.abortController.signal.aborted) return null;
+      const timedOut = err instanceof DOMException && err.name === 'AbortError';
+      const message = timedOut
+        ? `Timed out while fetching ${url}`
+        : err instanceof Error
+          ? err.message
+          : String(err);
       this.updateStatus({
         assetId: key,
         url,
@@ -435,6 +436,11 @@ export class AssetManager {
         errorMessage: message,
       });
       return null;
+    } finally {
+      if (fetchTimer !== undefined) clearTimeout(fetchTimer);
+      if (onParentAbort) {
+        this.abortController.signal.removeEventListener('abort', onParentAbort);
+      }
     }
   }
 

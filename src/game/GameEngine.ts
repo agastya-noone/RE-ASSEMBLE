@@ -27,6 +27,7 @@ import type {
   IntroSubtitle,
   LevelId,
   QuestProgress,
+  SaveData,
   TimeState,
   TutorialHudState,
   TutorialStepId,
@@ -46,6 +47,7 @@ const _currentLookTarget = new THREE.Vector3();
 const _probePos = new THREE.Vector3();
 const _chestOrigin = new THREE.Vector3();
 const _magnetHoldPos = new THREE.Vector3();
+const _magnetBeamTarget = new THREE.Vector3();
 const _cinPos = new THREE.Vector3();
 const _cinLook = new THREE.Vector3();
 
@@ -58,6 +60,7 @@ const _presentSunColor = new THREE.Color(0xffdfb0);
 const _pastSunColor = new THREE.Color(0xffc978);
 const _presentRimColor = new THREE.Color(0x63d8ff);
 const _pastRimColor = new THREE.Color(0xffaa4c);
+const MODEL_ASSET_TOTAL = Object.keys(MODEL_ASSET_MANIFEST).length;
 
 const INTRO_SLIDES: Omit<IntroSubtitle, 'index' | 'total'>[] = [
   {
@@ -158,7 +161,7 @@ export class GameEngine {
   private readonly discoveredMapIds = new Set<string>();
   private readonly allInteractables: InteractableTarget[] = [];
   private readonly sound = new SoundEffects();
-  private readonly clock = new THREE.Clock();
+  private readonly timer = new THREE.Timer();
   private readonly envRT?: THREE.WebGLRenderTarget;
 
   private sunLight!: THREE.DirectionalLight;
@@ -193,6 +196,7 @@ export class GameEngine {
   private phase: GamePhase = 'menu';
   private previousActivePhase: 'tutorial' | 'gameplay' = 'tutorial';
   private settings: GameSettings = loadSettings();
+  private savedGame: SaveData | null = null;
   private progress: QuestProgress = createInitialProgress();
   private timeState: TimeState = 'present';
   private chronoBlend = 0; // 0 = present, 1 = past
@@ -206,6 +210,7 @@ export class GameEngine {
 
   // Loading & Intro timers
   private loadingProgress = 0;
+  private loadingAssetsCompleted = 0;
   private loadingAssetsDone = false;
   private loadingElapsed = 0;
   private loadingTargetPhase: 'intro' | 'resume' = 'intro';
@@ -276,6 +281,7 @@ export class GameEngine {
     this.onHudUpdate = onHudUpdate;
 
     const saved = loadSavedGame();
+    this.savedGame = saved;
     if (saved) {
       this.completedEndings = saved.completedEndings;
       saved.discoveredMapIds.forEach((id) => this.discoveredMapIds.add(id));
@@ -299,13 +305,14 @@ export class GameEngine {
     }
 
     this.isSoftwareGl = isRendererSoftwareWebGL(this.renderer);
+    this.renderer.setPixelRatio(this.getPixelRatio());
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled =
+      !this.isSoftwareGl && this.settings.graphicsQuality !== 'low' && this.settings.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -532,7 +539,8 @@ export class GameEngine {
 
     this.bindEvents();
     this.pushHudState(true);
-    this.clock.start();
+    this.timer.connect(document);
+    this.timer.reset();
     this.startLoop();
   }
 
@@ -662,6 +670,7 @@ export class GameEngine {
 
   public continueSavedGame() {
     const saved = loadSavedGame();
+    this.savedGame = saved;
     if (!saved) {
       this.startNewGame();
       return;
@@ -716,6 +725,7 @@ export class GameEngine {
     this.phase = 'loading';
     this.loadingTargetPhase = target;
     this.loadingProgress = 0;
+    this.loadingAssetsCompleted = 0;
     this.loadingAssetsDone = false;
     this.loadingElapsed = 0;
     this.pushHudState(true);
@@ -726,12 +736,15 @@ export class GameEngine {
       timeoutId = window.setTimeout(resolve, 1200);
     });
     const updateProgress = () => {
+      if (this.disposed) return;
       const statuses = this.assetManager.getAllStatuses();
-      const completed = statuses.filter(
-        ({ status }) => status === 'loaded' || status === 'missing' || status === 'error'
-      ).length;
-      const total = Object.keys(MODEL_ASSET_MANIFEST).length;
-      this.loadingProgress = total > 0 ? Math.min(1, completed / total) : 1;
+      let completed = 0;
+      for (const { status } of statuses) {
+        if (status === 'loaded' || status === 'missing' || status === 'error') completed += 1;
+      }
+      this.loadingProgress =
+        MODEL_ASSET_TOTAL > 0 ? Math.min(1, completed / MODEL_ASSET_TOTAL) : 1;
+      this.loadingAssetsCompleted = completed;
       this.pushHudState(true);
     };
     const unsubscribeProgress = this.assetManager.onProgress(updateProgress);
@@ -743,6 +756,7 @@ export class GameEngine {
     void Promise.race([preloadPromise, timeoutPromise]).finally(() => {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       unsubscribeProgress();
+      if (this.disposed) return;
       updateProgress();
       if (!this.isSoftwareGl) {
         try {
@@ -957,11 +971,20 @@ export class GameEngine {
   }
 
   public applySettings(next: GameSettings, persist = true, notify = true) {
+    const qualityChanged = this.settings.graphicsQuality !== next.graphicsQuality;
     this.settings = { ...next };
     this.storySystem?.setTouchMode(this.isTouchUiActive());
     this.sound.syncSettings(this.settings);
-    const enableShadows = !this.isSoftwareGl && this.settings.shadowsEnabled;
+    const enableShadows =
+      !this.isSoftwareGl && this.settings.graphicsQuality !== 'low' && this.settings.shadowsEnabled;
     if (this.renderer) {
+      if (qualityChanged) {
+        this.renderer.setPixelRatio(this.getPixelRatio());
+        this.renderer.setSize(
+          Math.max(1, this.container.clientWidth),
+          Math.max(1, this.container.clientHeight)
+        );
+      }
       this.renderer.shadowMap.enabled = enableShadows;
     }
     if (this.sunLight) {
@@ -985,8 +1008,14 @@ export class GameEngine {
 
   public clearSavedProgress() {
     this.sound.playMenuClick();
-    clearSavedGame();
+    if (clearSavedGame()) this.savedGame = null;
     this.pushHudState(true);
+  }
+
+  private getPixelRatio(): number {
+    if (this.isSoftwareGl || this.settings.graphicsQuality === 'low') return 1;
+    const maxRatio = this.settings.graphicsQuality === 'high' ? 2 : 1.5;
+    return Math.min(window.devicePixelRatio || 1, maxRatio);
   }
 
   public toggleMap() {
@@ -1218,7 +1247,7 @@ export class GameEngine {
         ? 'tutorial'
         : 'gameplay';
 
-    writeSavedGame({
+    const saved: SaveData = {
       version: 1,
       phase: activePhase,
       checkpoint: this.checkpoint,
@@ -1229,7 +1258,8 @@ export class GameEngine {
       completedEndings: this.completedEndings,
       playTimeSeconds: Math.round(this.playTimeSeconds),
       updatedAt: Date.now(),
-    });
+    };
+    if (writeSavedGame(saved)) this.savedGame = saved;
   }
 
   private showLog(title: string, text: string, duration = 7.5) {
@@ -1386,8 +1416,8 @@ export class GameEngine {
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.getPixelRatio());
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
 
     const detected =
       'ontouchstart' in window ||
@@ -2057,7 +2087,9 @@ export class GameEngine {
       _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.9, this.playerPos.z);
       this.storySystem.updateCarryBeam(
         _chestOrigin,
-        this.carriedMagnetObj.mesh.position.clone().setY(this.carriedMagnetObj.mesh.position.y + 0.5)
+        _magnetBeamTarget.copy(this.carriedMagnetObj.mesh.position).setY(
+          this.carriedMagnetObj.mesh.position.y + 0.5
+        )
       );
     } else {
       this.storySystem.updateCarryBeam(null, null);
@@ -2261,7 +2293,9 @@ export class GameEngine {
 
     const nearby = precomputedNearby !== undefined ? precomputedNearby : this.getNearestInteractable();
     const discoveredCount = this.allInteractables.filter((i) => i.activated).length;
-    const saved = loadSavedGame();
+    const saved =
+      this.phase === 'menu' || this.phase === 'paused' ? loadSavedGame() : this.savedGame;
+    if (this.phase === 'menu' || this.phase === 'paused') this.savedGame = saved;
     const obj = this.storySystem?.getCurrentObjective(this.carriedMagnetObj?.id ?? null) ?? {
       title: 'Awakening Pad',
       detail: 'Explore the forgotten world.',
@@ -2269,11 +2303,6 @@ export class GameEngine {
       targetPos: null,
     };
 
-    const assetStatuses = this.assetManager.getAllStatuses();
-    const loadingAssetsTotal = Object.keys(MODEL_ASSET_MANIFEST).length;
-    const loadingAssetsCompleted = assetStatuses.filter(
-      ({ status }) => status === 'loaded' || status === 'missing' || status === 'error'
-    ).length;
     const introSlide = INTRO_SLIDES[Math.min(this.introIndex, INTRO_SLIDES.length - 1)];
 
     const endingMeta =
@@ -2305,8 +2334,8 @@ export class GameEngine {
 
       loading: {
         progress: this.loadingProgress,
-        assetsCompleted: loadingAssetsCompleted,
-        assetsTotal: loadingAssetsTotal,
+        assetsCompleted: this.loadingAssetsCompleted,
+        assetsTotal: MODEL_ASSET_TOTAL,
         message: this.loadingAssetsDone
           ? 'Sector systems ready.'
           : this.loadingTargetPhase === 'resume'
@@ -2425,9 +2454,10 @@ export class GameEngine {
     const tick = () => {
       if (this.disposed) return;
       try {
-        const rawDt = this.clock.getDelta();
+        this.timer.update();
+        const rawDt = this.timer.getDelta();
         const dt = Math.min(rawDt, 0.05);
-        const elapsed = this.clock.elapsedTime;
+        const elapsed = this.timer.getElapsed();
 
         this.stepSimulation(dt, elapsed);
         this.renderer.render(this.scene, this.camera);
@@ -2459,6 +2489,7 @@ export class GameEngine {
 
     this.exitPointerLock();
     this.unbindEvents();
+    this.timer.dispose();
     this.sound.dispose();
     this.robot.dispose();
     this.storySystem.dispose();

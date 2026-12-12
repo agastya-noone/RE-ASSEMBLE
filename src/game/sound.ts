@@ -34,11 +34,14 @@ export class SoundEffects {
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
   private noiseSource: AudioBufferSourceNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private ambienceFilter: BiquadFilterNode | null = null;
+  private ambienceNodes: AudioNode[] = [];
   private ambienceRunning = false;
   private musicMood: MusicMood = 'menu';
   private musicStep = 0;
   private musicTimer: number | null = null;
+  private readonly musicPhraseSources = new Set<OscillatorNode>();
   private lastVibrationAt = 0;
 
   public settings: Pick<GameSettings, 'soundEnabled' | 'soundVolume' | 'musicEnabled' | 'effectsEnabled' | 'musicVolume' | 'effectsVolume' | 'vibrationEnabled'> = {
@@ -114,7 +117,31 @@ export class SoundEffects {
     }
   }
 
+  private shouldRunMusic(): boolean {
+    return this.settings.soundEnabled && this.settings.musicEnabled && this.settings.musicVolume > 0.005;
+  }
+
+  private disconnectWhenEnded(sources: AudioScheduledSourceNode[], nodes: AudioNode[]) {
+    let remaining = sources.length;
+    if (remaining === 0) return;
+    const cleanup = () => {
+      remaining -= 1;
+      if (remaining > 0) return;
+      for (const node of [...sources, ...nodes]) {
+        try {
+          node.disconnect();
+        } catch {
+          // A node may already be disconnected by browser shutdown.
+        }
+      }
+    };
+    for (const source of sources) {
+      source.addEventListener('ended', cleanup, { once: true });
+    }
+  }
+
   public syncSettings(settings: GameSettings) {
+    const wasMusicEnabled = this.shouldRunMusic();
     this.settings = {
       soundEnabled: settings.soundEnabled,
       soundVolume: settings.soundVolume,
@@ -128,11 +155,24 @@ export class SoundEffects {
       this.ensureContext();
     }
     this.applyLevels();
+    if (!this.shouldRunMusic()) {
+      this.stopAmbience();
+    } else if (!wasMusicEnabled || !this.ambienceRunning) {
+      this.startMusic(this.musicMood);
+    }
   }
 
   public startMusic(mood: MusicMood) {
+    if (!this.shouldRunMusic()) {
+      this.musicMood = mood;
+      this.stopAmbience();
+      return;
+    }
     const ctx = this.ensureContext();
-    if (!ctx || !this.musicBus) return;
+    if (!ctx || !this.musicBus) {
+      this.musicMood = mood;
+      return;
+    }
     if (!this.ambienceRunning) {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
@@ -151,17 +191,19 @@ export class SoundEffects {
       const osc2Gain = ctx.createGain();
       osc2Gain.gain.value = 0.18;
 
-      const bufferSize = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const noiseData = noiseBuffer.getChannelData(0);
-      let previous = 0;
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        noiseData[i] = (previous + 0.02 * white) / 1.02;
-        previous = noiseData[i];
+      if (!this.noiseBuffer || this.noiseBuffer.sampleRate !== ctx.sampleRate) {
+        const bufferSize = ctx.sampleRate * 2;
+        this.noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const noiseData = this.noiseBuffer.getChannelData(0);
+        let previous = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          noiseData[i] = (previous + 0.02 * white) / 1.02;
+          previous = noiseData[i];
+        }
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuffer;
+      noise.buffer = this.noiseBuffer;
       noise.loop = true;
       const noiseGain = ctx.createGain();
       noiseGain.gain.value = 0.18;
@@ -182,6 +224,7 @@ export class SoundEffects {
       this.droneOsc1 = osc1;
       this.droneOsc2 = osc2;
       this.noiseSource = noise;
+      this.ambienceNodes = [filter, droneGain, osc1, osc2, osc2Gain, noise, noiseGain];
       this.ambienceRunning = true;
       this.applyLevels();
     }
@@ -203,6 +246,11 @@ export class SoundEffects {
   }
 
   public setMusicMood(mood: MusicMood) {
+    if (!this.shouldRunMusic()) {
+      this.musicMood = mood;
+      this.stopAmbience();
+      return;
+    }
     if (mood === this.musicMood && this.ambienceRunning && this.musicTimer !== null) return;
     this.musicMood = mood;
     if (!this.ctx || !this.ambienceRunning || !this.droneOsc1 || !this.droneOsc2 || !this.ambienceFilter) {
@@ -224,7 +272,7 @@ export class SoundEffects {
 
   private playMusicPhrase() {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.musicBus) return;
+    if (!this.shouldRunMusic() || !ctx || ctx.state !== 'running' || !this.musicBus) return;
     const profile = MUSIC_PROFILES[this.musicMood];
     const now = ctx.currentTime;
     const root = profile.notes[this.musicStep % profile.notes.length] ?? profile.notes[0] ?? 110;
@@ -240,9 +288,11 @@ export class SoundEffects {
       gain.gain.setTargetAtTime(0.0001, start + 1.2, 0.65);
       osc.connect(gain);
       gain.connect(this.musicBus!);
+      this.musicPhraseSources.add(osc);
       osc.start(start);
       osc.stop(start + 3.8);
       osc.onended = () => {
+        this.musicPhraseSources.delete(osc);
         osc.disconnect();
         gain.disconnect();
       };
@@ -251,20 +301,35 @@ export class SoundEffects {
   }
 
   public stopAmbience() {
-    if (!this.ambienceRunning) return;
+    if (!this.ambienceRunning && this.musicTimer === null && this.ambienceNodes.length === 0) return;
     this.ambienceRunning = false;
     if (this.musicTimer !== null) {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
     }
-    try {
-      this.droneOsc1?.stop();
-      this.droneOsc2?.stop();
-      this.noiseSource?.stop();
-      this.ambienceGain?.disconnect();
-    } catch {
-      // Ignore already stopped audio nodes
+    for (const source of [this.droneOsc1, this.droneOsc2, this.noiseSource]) {
+      try {
+        source?.stop();
+      } catch {
+        // A source may already be stopped by browser shutdown.
+      }
     }
+    for (const source of this.musicPhraseSources) {
+      try {
+        source.stop();
+      } catch {
+        // A scheduled phrase may already have ended.
+      }
+    }
+    this.musicPhraseSources.clear();
+    for (const node of this.ambienceNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // A node may already be disconnected by browser shutdown.
+      }
+    }
+    this.ambienceNodes = [];
     this.droneOsc1 = null;
     this.droneOsc2 = null;
     this.noiseSource = null;
@@ -308,6 +373,7 @@ export class SoundEffects {
 
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 0.065);
     });
@@ -327,6 +393,7 @@ export class SoundEffects {
 
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 0.17);
     });
@@ -346,6 +413,7 @@ export class SoundEffects {
 
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 0.13);
     });
@@ -367,6 +435,7 @@ export class SoundEffects {
 
         osc.connect(gain);
         gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
         osc.start(start);
         osc.stop(start + 0.24);
       });
@@ -401,6 +470,7 @@ export class SoundEffects {
       osc.connect(gain);
       osc2.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc, osc2], [gain]);
       osc.start(now);
       osc2.start(now);
       osc.stop(now + 0.55);
@@ -422,6 +492,7 @@ export class SoundEffects {
 
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 0.17);
     });
@@ -452,6 +523,7 @@ export class SoundEffects {
       osc2.connect(filter);
       filter.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc, osc2], [filter, gain]);
       osc.start(now);
       osc2.start(now);
       osc.stop(now + 0.9);
@@ -474,6 +546,7 @@ export class SoundEffects {
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
         osc.connect(gain);
         gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
         osc.start(t);
         osc.stop(t + 0.18);
       });
@@ -495,6 +568,7 @@ export class SoundEffects {
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
         osc.connect(gain);
         gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
         osc.start(t);
         osc.stop(t + 0.44);
       });
@@ -519,6 +593,7 @@ export class SoundEffects {
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
         osc.connect(gain);
         gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
         osc.start(t);
         osc.stop(t + 0.2);
       });
@@ -538,6 +613,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 1.15);
     });
@@ -555,6 +631,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
       osc.connect(gain);
       gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
       osc.start(now);
       osc.stop(now + 0.06);
     });
@@ -562,6 +639,7 @@ export class SoundEffects {
 
   public dispose() {
     this.stopAmbience();
+    this.noiseBuffer = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

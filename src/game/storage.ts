@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.55,
   effectsVolume: 0.8,
   mouseSensitivity: 1.0,
+  graphicsQuality: 'medium',
   invertY: false,
   shadowsEnabled: true,
   touchControls: 'auto',
@@ -91,6 +92,10 @@ export function loadSettings(): GameSettings {
       parsed.touchControls === 'on' || parsed.touchControls === 'off' || parsed.touchControls === 'auto'
         ? parsed.touchControls
         : DEFAULT_SETTINGS.touchControls;
+    const graphicsQuality =
+      parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'medium' || parsed.graphicsQuality === 'high'
+        ? parsed.graphicsQuality
+        : DEFAULT_SETTINGS.graphicsQuality;
     return {
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
       soundVolume: typeof parsed.soundVolume === 'number' ? Math.max(0, Math.min(1, parsed.soundVolume)) : DEFAULT_SETTINGS.soundVolume,
@@ -103,6 +108,7 @@ export function loadSettings(): GameSettings {
         typeof parsed.mouseSensitivity === 'number'
           ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity))
           : DEFAULT_SETTINGS.mouseSensitivity,
+      graphicsQuality,
       invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : DEFAULT_SETTINGS.invertY,
       shadowsEnabled:
         typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : DEFAULT_SETTINGS.shadowsEnabled,
@@ -171,18 +177,22 @@ export function loadSavedGame(): SaveData | null {
   }
 }
 
-export function writeSavedGame(data: SaveData): void {
+export function writeSavedGame(data: SaveData): boolean {
   try {
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
+    return true;
   } catch (error) {
     console.warn('[RE:ASSEMBLE] Campaign save could not be written:', error);
+    return false;
   }
 }
 
-export function clearSavedGame(): void {
+export function clearSavedGame(): boolean {
   try {
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    return true;
   } catch (error) {
     console.warn('[RE:ASSEMBLE] Campaign save could not be cleared:', error);
+    return false;
   }
 }

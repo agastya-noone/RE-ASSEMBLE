@@ -131,6 +131,9 @@ export class StoryGameplaySystem {
   private progress: QuestProgress;
   private visualEndingState: EndingChoice | null = null;
   private touchUi = false;
+  private readonly beaconTargetPos = new THREE.Vector3();
+  private beaconRefreshTimer = 0;
+  private hasBeaconTarget = false;
 
   public constructor(
     mats: WorldMaterials,
@@ -1466,13 +1469,27 @@ export class StoryGameplaySystem {
     playerPos?: THREE.Vector3,
     carriedObjectId: string | null = null
   ) {
+    if (showBeacon) {
+      this.beaconRefreshTimer -= dt;
+      if (this.beaconRefreshTimer <= 0) {
+        this.beaconRefreshTimer = 0.08;
+        const objective = this.getCurrentObjective(carriedObjectId);
+        this.hasBeaconTarget = objective.targetPos !== null;
+        if (objective.targetPos) this.beaconTargetPos.copy(objective.targetPos);
+      }
+    } else {
+      this.beaconRefreshTimer = 0;
+      this.hasBeaconTarget = false;
+    }
+
     // Animate guidance beacon (fades out cleanly once player arrives within 3.2m of target)
-    const obj = this.getCurrentObjective(carriedObjectId);
     const closeToTarget =
-      playerPos && obj.targetPos ? playerPos.distanceToSquared(obj.targetPos) < 3.2 * 3.2 : false;
-    if (showBeacon && obj.targetPos && !closeToTarget) {
+      playerPos && this.hasBeaconTarget
+        ? playerPos.distanceToSquared(this.beaconTargetPos) < 3.2 * 3.2
+        : false;
+    if (showBeacon && this.hasBeaconTarget && !closeToTarget) {
       this.guidanceBeacon.visible = true;
-      this.guidanceBeacon.position.copy(obj.targetPos);
+      this.guidanceBeacon.position.copy(this.beaconTargetPos);
       this.guidanceBeacon.rotation.y = elapsed * 0.9;
     } else {
       this.guidanceBeacon.visible = false;
