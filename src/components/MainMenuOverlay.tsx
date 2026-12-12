@@ -1,10 +1,23 @@
 import React from 'react';
-import { AlertTriangle, Play, RotateCcw, HelpCircle, Settings, FileText } from 'lucide-react';
+import {
+  AlertTriangle,
+  Play,
+  RotateCcw,
+  HelpCircle,
+  Settings,
+  FileText,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MainMenuOverlayProps {
   hud: GameHudState;
   onUserInteraction: () => void;
+  isFullscreen: boolean;
+  fullscreenSupported: boolean;
+  fullscreenMessage: string | null;
+  onToggleFullscreen: () => void;
   onNewGame: () => void;
   onContinue: () => void;
   onOpenHowToPlay: () => void;
@@ -15,6 +28,10 @@ interface MainMenuOverlayProps {
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   hud,
   onUserInteraction,
+  isFullscreen,
+  fullscreenSupported,
+  fullscreenMessage,
+  onToggleFullscreen,
   onNewGame,
   onContinue,
   onOpenHowToPlay,
@@ -28,6 +45,8 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
       style={{
         paddingTop: 'max(2rem, env(safe-area-inset-top))',
         paddingBottom: 'max(2rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(1.25rem, env(safe-area-inset-left))',
+        paddingRight: 'max(1.25rem, env(safe-area-inset-right))',
       }}
     >
       <div className="main-menu-content relative my-auto w-full max-w-xl">
@@ -126,8 +145,44 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
               <FileText className="h-4 w-4 text-cyan-300" />
               <span>Credits</span>
             </button>
+
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-pressed={isFullscreen}
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(13, 21, 30, 0.78)' }}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4 text-cyan-300" />
+              ) : (
+                <Maximize2 className="h-4 w-4 text-cyan-300" />
+              )}
+              <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+            </button>
           </div>
         </div>
+
+        {fullscreenMessage && (
+          <p role="status" className="mt-4 max-w-md text-xs leading-relaxed text-amber-200">
+            {fullscreenMessage}
+          </p>
+        )}
+        {!fullscreenSupported && (
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-slate-400">
+            In-page fullscreen is not available in this browser.
+          </p>
+        )}
+
+        {hud.touchDeviceDetected && (
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-slate-400">
+            On Chrome for Android, open the menu and choose{' '}
+            <span className="text-slate-200">Add to Home screen</span> or{' '}
+            <span className="text-slate-200">Install app</span> for an app-like launch. Browser
+            controls can only be hidden in fullscreen or supported installed-app mode.
+          </p>
+        )}
 
         <p className="mt-8 text-xs text-slate-400">
           Touch controls &amp; keyboard/mouse supported · Progress saves at checkpoints

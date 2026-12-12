@@ -105,6 +105,10 @@ export function IntroVideoOverlay({
           type="button"
           onClick={handleSkip}
           className="absolute bottom-6 right-6 rounded-md border border-white/50 bg-black/60 px-5 py-3 text-xs font-semibold tracking-[0.18em] text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:bottom-8 sm:right-8"
+          style={{
+            bottom: 'max(1.5rem, env(safe-area-inset-bottom))',
+            right: 'max(1.5rem, env(safe-area-inset-right))',
+          }}
         >
           SKIP INTRO
         </button>

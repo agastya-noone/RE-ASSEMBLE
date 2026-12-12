@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
+import { LandscapePrompt } from './components/LandscapePrompt';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { MainMenuOverlay } from './components/MainMenuOverlay';
 import {
@@ -83,12 +84,31 @@ const INITIAL_HUD_STATE: GameHudState = {
   map: null,
 };
 
+function isTouchDevice(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches === true)
+  );
+}
+
+function isMobilePortrait(): boolean {
+  if (!isTouchDevice()) return false;
+  return window.matchMedia?.('(orientation: portrait)').matches ?? window.innerHeight > window.innerWidth;
+}
+
 export default function App() {
+  const appShellRef = useRef<HTMLElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
   const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
   const [showStartupIntro, setShowStartupIntro] = useState(true);
+  const [mobilePortrait, setMobilePortrait] = useState(isMobilePortrait);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [fullscreenMessage, setFullscreenMessage] = useState<string | null>(null);
 
   const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
@@ -123,6 +143,43 @@ export default function App() {
   }, [initEngine]);
 
   useEffect(() => {
+    const updateFullscreenState = () => {
+      setIsFullscreen(document.fullscreenElement === appShellRef.current);
+      setFullscreenSupported(
+        Boolean(document.fullscreenEnabled && appShellRef.current?.requestFullscreen)
+      );
+      setFullscreenMessage(null);
+    };
+    const handleFullscreenError = () => {
+      setFullscreenMessage('Fullscreen could not be opened. Try Chrome’s Add to Home screen option.');
+    };
+
+    updateFullscreenState();
+    document.addEventListener('fullscreenchange', updateFullscreenState);
+    document.addEventListener('fullscreenerror', handleFullscreenError);
+    return () => {
+      document.removeEventListener('fullscreenchange', updateFullscreenState);
+      document.removeEventListener('fullscreenerror', handleFullscreenError);
+    };
+  }, []);
+
+  useEffect(() => {
+    const updateOrientation = () => setMobilePortrait(isMobilePortrait());
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    window.visualViewport?.addEventListener('resize', updateOrientation);
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+      window.visualViewport?.removeEventListener('resize', updateOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setMobilePortraitBlocked(mobilePortrait);
+  }, [mobilePortrait]);
+
+  useEffect(() => {
     if (modal === 'none') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
@@ -154,6 +211,25 @@ export default function App() {
 
   const handleMenuInteraction = useCallback(() => {
     engineRef.current?.unlockAudio();
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+
+      const shell = appShellRef.current;
+      if (!document.fullscreenEnabled || !shell?.requestFullscreen) {
+        setFullscreenMessage('In-page fullscreen is not supported by this browser.');
+        return;
+      }
+
+      await shell.requestFullscreen();
+    } catch {
+      setFullscreenMessage('Fullscreen could not be opened. Try Chrome’s Add to Home screen option.');
+    }
   }, []);
 
   const handleAttachIntroVideo = useCallback((video: HTMLVideoElement) => {
@@ -290,7 +366,7 @@ export default function App() {
     (hud.settings.touchControls === 'auto' && hud.touchDeviceDetected);
 
   return (
-    <main className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#101820]">
+    <main ref={appShellRef} className="app-shell bg-[#101820]">
       {/* Dedicated WebGL mount container isolated from React HUD overlays */}
       <div
         ref={canvasMountRef}
@@ -302,6 +378,10 @@ export default function App() {
         <MainMenuOverlay
           hud={hud}
           onUserInteraction={handleMenuInteraction}
+          isFullscreen={isFullscreen}
+          fullscreenSupported={fullscreenSupported}
+          fullscreenMessage={fullscreenMessage}
+          onToggleFullscreen={handleToggleFullscreen}
           onNewGame={handleNewGame}
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
@@ -347,7 +427,7 @@ export default function App() {
         />
       )}
 
-      {showGameplayHud && touchActive && !hud.outOfBounds && !hud.cinematic?.active && !hud.mapOpen && (
+      {showGameplayHud && touchActive && !mobilePortrait && !hud.outOfBounds && !hud.cinematic?.active && !hud.mapOpen && (
         <MobileTouchControls
           hud={hud}
           onMoveStick={handleTouchMove}
@@ -371,6 +451,9 @@ export default function App() {
           onOpenSettings={() => setModal('settings')}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onMainMenu={handleMainMenu}
+          isFullscreen={isFullscreen}
+          fullscreenMessage={fullscreenMessage}
+          onToggleFullscreen={handleToggleFullscreen}
         />
       )}
 
@@ -415,6 +498,8 @@ export default function App() {
       )}
 
       {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
+
+      {mobilePortrait && <LandscapePrompt />}
     </main>
   );
 }
