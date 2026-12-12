@@ -6,6 +6,11 @@ const SETTINGS_STORAGE_KEY = 'reassemble_settings_v1';
 export const DEFAULT_SETTINGS: GameSettings = {
   soundEnabled: true,
   soundVolume: 0.75,
+  musicEnabled: true,
+  effectsEnabled: true,
+  vibrationEnabled: true,
+  musicVolume: 0.55,
+  effectsVolume: 0.8,
   mouseSensitivity: 1.0,
   invertY: false,
   shadowsEnabled: true,
@@ -66,6 +71,11 @@ export function loadSettings(): GameSettings {
     return {
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
       soundVolume: typeof parsed.soundVolume === 'number' ? Math.max(0, Math.min(1, parsed.soundVolume)) : DEFAULT_SETTINGS.soundVolume,
+      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+      effectsEnabled: typeof parsed.effectsEnabled === 'boolean' ? parsed.effectsEnabled : DEFAULT_SETTINGS.effectsEnabled,
+      vibrationEnabled: typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : DEFAULT_SETTINGS.vibrationEnabled,
+      musicVolume: typeof parsed.musicVolume === 'number' ? Math.max(0, Math.min(1, parsed.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
+      effectsVolume: typeof parsed.effectsVolume === 'number' ? Math.max(0, Math.min(1, parsed.effectsVolume)) : DEFAULT_SETTINGS.effectsVolume,
       mouseSensitivity:
         typeof parsed.mouseSensitivity === 'number'
           ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity))
@@ -83,8 +93,8 @@ export function loadSettings(): GameSettings {
 export function saveSettings(settings: GameSettings): void {
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage quota / restricted iframe errors gracefully
+  } catch (error) {
+    console.warn('[RE:ASSEMBLE] Audio and gameplay settings could not be saved:', error);
   }
 }
 

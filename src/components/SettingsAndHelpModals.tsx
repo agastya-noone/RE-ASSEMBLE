@@ -4,6 +4,7 @@ import type { GameSettings, TouchControlsMode } from '../game/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
+  vibrationSupported: boolean;
   hasSaveData: boolean;
   onUpdateSettings: (next: GameSettings) => void;
   onClearSave: () => void;
@@ -16,8 +17,68 @@ const TOUCH_MODES: Array<{ value: TouchControlsMode; label: string }> = [
   { value: 'off', label: 'Off' },
 ];
 
+const AudioToggle: React.FC<{
+  label: string;
+  description: string;
+  enabled: boolean;
+  disabled?: boolean;
+  onChange: () => void;
+}> = ({ label, description, enabled, disabled = false, onChange }) => (
+  <div className="flex items-center justify-between gap-4">
+    <div>
+      <p className="text-sm font-medium text-slate-100">{label}</p>
+      <p className="text-xs text-slate-400">{description}</p>
+    </div>
+    <button
+      type="button"
+      aria-pressed={enabled && !disabled}
+      disabled={disabled}
+      onClick={onChange}
+      className={`flex h-11 min-w-24 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors shrink-0 ${
+        disabled
+          ? 'cursor-not-allowed border-white/10 bg-white/[0.03] text-slate-500'
+          : enabled
+            ? 'cursor-pointer border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
+            : 'cursor-pointer border-white/15 bg-white/5 text-slate-300'
+      }`}
+    >
+      {enabled && !disabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+      <span>{disabled ? 'Unavailable' : enabled ? 'On' : 'Off'}</span>
+    </button>
+  </div>
+);
+
+const VolumeSlider: React.FC<{
+  id: string;
+  label: string;
+  value: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}> = ({ id, label, value, disabled = false, onChange }) => (
+  <div className="mt-4 first:mt-0">
+    <div className="flex items-center justify-between text-sm">
+      <label htmlFor={id} className={`font-medium ${disabled ? 'text-slate-500' : 'text-slate-100'}`}>
+        {label}
+      </label>
+      <span className="font-mono-tabular text-xs text-cyan-300">{Math.round(value * 100)}%</span>
+    </div>
+    <input
+      id={id}
+      type="range"
+      min={0}
+      max={1}
+      step={0.05}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(Number(event.target.value))}
+      className="mt-2 h-6 w-full cursor-pointer accent-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+    />
+  </div>
+);
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
+  vibrationSupported,
   hasSaveData,
   onUpdateSettings,
   onClearSave,
@@ -57,47 +118,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="mt-5 space-y-5">
-          {/* Audio Toggle */}
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-slate-100">Sound Effects</p>
-              <p className="text-xs text-slate-400">Synthesized footsteps, Chrono-Anchor, and interface audio</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ ...settings, soundEnabled: !settings.soundEnabled })}
-              className={`flex h-11 min-w-28 items-center justify-center gap-2 rounded-lg border px-4 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                settings.soundEnabled
-                  ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
-                  : 'border-white/15 bg-white/5 text-slate-300'
-              }`}
-            >
-              {settings.soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              <span>{settings.soundEnabled ? 'Enabled' : 'Muted'}</span>
-            </button>
+          <div className="space-y-3 rounded-lg border border-white/8 bg-white/[0.025] p-3.5">
+            <AudioToggle
+              label="Master Sound"
+              description="Mute or enable all game audio"
+              enabled={settings.soundEnabled}
+              onChange={() => onUpdateSettings({ ...settings, soundEnabled: !settings.soundEnabled })}
+            />
+            <AudioToggle
+              label="Background Music"
+              description="Procedurally synthesized atmospheric score"
+              enabled={settings.musicEnabled}
+              onChange={() => onUpdateSettings({ ...settings, musicEnabled: !settings.musicEnabled })}
+            />
+            <AudioToggle
+              label="Sound Effects"
+              description="Footsteps, interaction, Chrono-Anchor, and machinery"
+              enabled={settings.effectsEnabled}
+              onChange={() => onUpdateSettings({ ...settings, effectsEnabled: !settings.effectsEnabled })}
+            />
+            <AudioToggle
+              label="Vibration"
+              description={vibrationSupported ? 'Brief feedback for important actions' : 'Unavailable in this browser or device'}
+              enabled={settings.vibrationEnabled}
+              disabled={!vibrationSupported}
+              onChange={() => onUpdateSettings({ ...settings, vibrationEnabled: !settings.vibrationEnabled })}
+            />
           </div>
 
-          {/* Master Volume */}
           <div>
-            <div className="flex items-center justify-between text-sm">
-              <label htmlFor="vol-slider" className="font-medium text-slate-100">
-                Master Volume
-              </label>
-              <span className="font-mono-tabular text-xs text-cyan-300">
-                {Math.round(settings.soundVolume * 100)}%
-              </span>
-            </div>
-            <input
-              id="vol-slider"
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
+            <VolumeSlider
+              id="master-volume"
+              label="Master Volume"
               value={settings.soundVolume}
-              onChange={(e) =>
-                onUpdateSettings({ ...settings, soundVolume: Number(e.target.value) })
-              }
-              className="mt-2 h-6 w-full cursor-pointer accent-cyan-400"
+              onChange={(value) => onUpdateSettings({ ...settings, soundVolume: value })}
+            />
+            <VolumeSlider
+              id="music-volume"
+              label="Music Volume"
+              value={settings.musicVolume}
+              disabled={!settings.musicEnabled}
+              onChange={(value) => onUpdateSettings({ ...settings, musicVolume: value })}
+            />
+            <VolumeSlider
+              id="effects-volume"
+              label="Sound Effects Volume"
+              value={settings.effectsVolume}
+              disabled={!settings.effectsEnabled}
+              onChange={(value) => onUpdateSettings({ ...settings, effectsVolume: value })}
             />
           </div>
 

@@ -64,6 +64,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   playTimeSeconds: 0,
   settings: { ...DEFAULT_SETTINGS },
   soundEnabled: true,
+  vibrationSupported: typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function',
   touchDeviceDetected:
     typeof window !== 'undefined' &&
     ('ontouchstart' in window ||
@@ -361,6 +362,7 @@ export default function App() {
       {modal === 'settings' && (
         <SettingsModal
           settings={hud.settings}
+          vibrationSupported={hud.vibrationSupported}
           hasSaveData={hud.hasSaveData}
           onUpdateSettings={handleUpdateSettings}
           onClearSave={handleClearSave}

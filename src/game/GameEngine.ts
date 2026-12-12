@@ -327,6 +327,7 @@ export class GameEngine {
 
     this.setupLighting();
     this.applySettings(this.settings, false, false);
+    this.sound.startMusic('menu');
 
     // Procedural materials, world, robot, and narrative gameplay system
     this.materials = createWorldMaterials(this.renderer);
@@ -352,10 +353,15 @@ export class GameEngine {
         },
         onCheckpointReached: (cp) => {
           this.checkpoint = cp;
+          this.sound.vibrate('checkpoint');
           this.saveCurrentGame();
           this.pushHudState(true);
         },
         onMilestoneCue: (cue) => {
+          this.sound.vibrate('story');
+          if (cue === 'railway_restored' || cue === 'core1' || cue === 'power_station_active') {
+            this.updateMusicMood();
+          }
           if (cue === 'level1_exit') {
             this.triggerCinematicShot(
               'Facility Exit Unsealed',
@@ -404,6 +410,7 @@ export class GameEngine {
         },
         onPuzzleSolvedSound: () => {
           this.sound.playPuzzleSolved();
+          this.sound.vibrate('puzzle');
         },
         onMachineStartupSound: () => {
           this.sound.playMachineStartup();
@@ -612,6 +619,7 @@ export class GameEngine {
 
   public startNewGame() {
     this.sound.playMenuClick();
+    this.sound.startMusic('awakening');
     this.progress = createInitialProgress();
     this.discoveredMapIds.clear();
     this.mapSystem.getInitialDiscoveryIds('level1').forEach((id) => this.discoveredMapIds.add(id));
@@ -745,7 +753,7 @@ export class GameEngine {
     this.currentLevelId = 'level1';
     this.spawnAtCheckpoint('awakening');
     this.showLevelBanner('level1');
-    this.sound.startAmbience('present');
+    this.updateMusicMood();
     this.showLog(
       'Diagnostics Online · Level 1',
       'Complete calibration on the Awakening Pad, then read Terminal 07 and restore the Facility Exit.'
@@ -760,7 +768,7 @@ export class GameEngine {
     this.progress.chronoUnlocked = true;
     this.phase = 'gameplay';
     this.previousActivePhase = 'gameplay';
-    this.sound.startAmbience(this.timeState === 'past' ? 'past' : 'present');
+    this.updateMusicMood();
     this.saveCurrentGame();
     this.showLog(
       'Level 1 · The Awakening',
@@ -794,7 +802,7 @@ export class GameEngine {
       this.phase = 'gameplay';
       this.previousActivePhase = 'gameplay';
       this.sound.playPuzzleSolved();
-      this.sound.startAmbience(this.timeState === 'past' ? 'past' : 'present');
+      this.updateMusicMood();
       this.saveCurrentGame();
       this.showLog(
         'Calibration Complete · Level 1 Objective',
@@ -804,14 +812,13 @@ export class GameEngine {
       );
     } else {
       this.phase = this.previousActivePhase;
-      this.sound.startAmbience(this.currentLevelId === 'level4' ? 'origin' : this.timeState);
+      this.updateMusicMood();
     }
     this.pushHudState(true);
   }
 
   public returnToMainMenu() {
     this.sound.playMenuClick();
-    this.sound.stopAmbience();
     this.exitPointerLock();
     this.mapOpen = false;
     this.clearKeys();
@@ -821,6 +828,7 @@ export class GameEngine {
     }
     this.storySystem.setEndingVisualState(null);
     this.phase = 'menu';
+    this.sound.startMusic('menu');
     this.pushHudState(true);
   }
 
@@ -863,7 +871,7 @@ export class GameEngine {
     this.phase = 'gameplay';
     this.previousActivePhase = 'gameplay';
     this.showLevelBanner('level1');
-    this.sound.startAmbience('present');
+    this.updateMusicMood();
     this.saveCurrentGame();
     this.showLog(
       'Campaign Reset · Level 1',
@@ -880,9 +888,9 @@ export class GameEngine {
 
   public chooseEnding(choice: EndingChoice) {
     if (this.phase !== 'ending') return;
-    this.sound.playEndingTheme(choice);
     this.endingChoice = choice;
     this.endingCompleted = true;
+    this.sound.playEndingTheme(choice);
     if (!this.completedEndings.includes(choice)) {
       this.completedEndings.push(choice);
     }
@@ -896,7 +904,6 @@ export class GameEngine {
   public finishEndingCinematic() {
     if (this.phase !== 'ending_cinematic') return;
     this.sound.playMenuClick();
-    this.sound.stopAmbience();
     this.phase = 'credits';
     this.pushHudState(true);
   }
@@ -910,7 +917,7 @@ export class GameEngine {
   public applySettings(next: GameSettings, persist = true, notify = true) {
     this.settings = { ...next };
     this.storySystem?.setTouchMode(this.isTouchUiActive());
-    this.sound.syncSettings(this.settings.soundEnabled, this.settings.soundVolume);
+    this.sound.syncSettings(this.settings);
     const enableShadows = !this.isSoftwareGl && this.settings.shadowsEnabled;
     if (this.renderer) {
       this.renderer.shadowMap.enabled = enableShadows;
@@ -995,6 +1002,8 @@ export class GameEngine {
     this.sound.playChronoShift(this.timeState === 'past');
     this.robot.triggerInteractPulse();
     this.storySystem.setState(this.timeState, this.progress);
+    this.sound.vibrate('chrono');
+    this.updateMusicMood();
 
     // Ensure timeline transition never traps player inside newly enabled colliders or drops beneath deck
     this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
@@ -1025,10 +1034,12 @@ export class GameEngine {
 
     if (this.carriedMagnetObj) {
       this.dropCarriedObject(false);
+      this.sound.vibrate('magnet');
     } else if (this.nearbyMagnetObj) {
       this.carriedMagnetObj = this.nearbyMagnetObj;
       this.storySystem.syncObjectCollider(this.carriedMagnetObj, true);
       this.sound.playMagnetGrab(true);
+      this.sound.vibrate('magnet');
       this.robot.triggerInteractPulse();
     }
     this.pushHudState(true);
@@ -1082,6 +1093,37 @@ export class GameEngine {
     this.endingCompleted = false;
     this.saveCurrentGame();
     this.pushHudState(true);
+  }
+
+  private updateMusicMood() {
+    if (this.phase === 'menu') {
+      this.sound.startMusic('menu');
+      return;
+    }
+    if (this.phase === 'ending_cinematic' || this.phase === 'credits') {
+      if (this.endingChoice) this.sound.startMusic(this.endingChoice);
+      return;
+    }
+
+    let mood: Parameters<SoundEffects['startMusic']>[0];
+    if (this.currentLevelId === 'level4') {
+      mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level3') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.core2Placed
+          ? 'substation-powered'
+          : 'substation';
+    } else if (this.currentLevelId === 'level2') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.railwayOperational
+          ? 'railway-restored'
+          : 'railway';
+    } else {
+      mood = this.timeState === 'past' ? 'past' : 'awakening';
+    }
+    this.sound.startMusic(mood);
   }
 
   private spawnAtCheckpoint(cp: CheckpointId) {
@@ -1518,6 +1560,7 @@ export class GameEngine {
 
     target.activated = true;
     target.onActivate?.();
+    this.sound.vibrate(target.id === 'dropped-magnetic-tool' ? 'pickup' : 'interaction');
     this.robot.triggerInteractPulse();
     this.sound.playInteract();
     this.saveCurrentGame();
@@ -1658,15 +1701,6 @@ export class GameEngine {
     this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 2.35, this.chronoBlend);
     this.rimLight.color.copy(_presentRimColor).lerp(_pastRimColor, this.chronoBlend);
 
-    if (this.phase === 'tutorial' || this.phase === 'gameplay') {
-      if (this.timeState === 'past') {
-        this.sound.setAmbienceMood('past');
-      } else if (this.currentLevelId === 'level4') {
-        this.sound.setAmbienceMood('origin');
-      } else {
-        this.sound.setAmbienceMood('present');
-      }
-    }
   }
 
   private stepMenuOrCinematic(dt: number, elapsed: number) {
@@ -1704,7 +1738,7 @@ export class GameEngine {
           if (this.phase === 'tutorial') {
             this.enterTutorial();
           } else {
-            this.sound.startAmbience(this.currentLevelId === 'level4' ? 'origin' : this.timeState);
+            this.updateMusicMood();
             this.showLevelBanner(this.currentLevelId);
             const obj = this.storySystem.getCurrentObjective();
             this.showLog(`Resumed · ${CHECKPOINT_LABELS[this.checkpoint]}`, obj.detail, 6.5);
@@ -1987,6 +2021,7 @@ export class GameEngine {
     const detectedLevel = this.computeLevelId();
     if (detectedLevel !== this.currentLevelId) {
       this.currentLevelId = detectedLevel;
+      this.updateMusicMood();
       this.showLevelBanner(detectedLevel);
       if (detectedLevel === 'level3') {
         this.checkpoint = 'substation';
@@ -2232,6 +2267,7 @@ export class GameEngine {
 
       settings: { ...this.settings },
       soundEnabled: this.settings.soundEnabled,
+      vibrationSupported: typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function',
       touchDeviceDetected: this.touchDeviceDetected,
       webglError: this.webglError,
       mapOpen: this.mapOpen,

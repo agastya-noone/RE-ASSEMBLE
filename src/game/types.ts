@@ -69,8 +69,14 @@ export type EndingChoice = 'restore' | 'destroy';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 
 export interface GameSettings {
+  /** Master audio mute toggle. Retains the legacy setting key. */
   soundEnabled: boolean;
-  soundVolume: number; // 0..1
+  soundVolume: number; // Master volume, 0..1
+  musicEnabled: boolean;
+  effectsEnabled: boolean;
+  vibrationEnabled: boolean;
+  musicVolume: number;
+  effectsVolume: number;
   mouseSensitivity: number; // 0.5..2.0
   invertY: boolean;
   shadowsEnabled: boolean;
@@ -206,6 +212,7 @@ export interface GameHudState {
 
   settings: GameSettings;
   soundEnabled: boolean;
+  vibrationSupported: boolean;
   touchDeviceDetected: boolean;
   webglError: string | null;
   mapOpen: boolean;

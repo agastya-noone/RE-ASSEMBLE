@@ -1,17 +1,57 @@
+import type { GameSettings } from './types';
+
+export type MusicMood =
+  | 'menu'
+  | 'awakening'
+  | 'past'
+  | 'railway'
+  | 'railway-restored'
+  | 'substation'
+  | 'substation-powered'
+  | 'origin'
+  | 'restore'
+  | 'destroy';
+
+const MUSIC_PROFILES: Record<MusicMood, { notes: number[]; drone: [number, number]; filter: number; tempo: number }> = {
+  menu: { notes: [146.83, 220, 293.66, 220], drone: [55, 82.41], filter: 300, tempo: 3600 },
+  awakening: { notes: [110, 164.81, 220, 164.81], drone: [55, 82.41], filter: 250, tempo: 4200 },
+  past: { notes: [130.81, 196, 261.63, 196], drone: [65.41, 98], filter: 380, tempo: 3500 },
+  railway: { notes: [130.81, 196, 261.63, 329.63], drone: [65.41, 98], filter: 420, tempo: 3200 },
+  'railway-restored': { notes: [146.83, 220, 293.66, 369.99], drone: [73.42, 110], filter: 520, tempo: 2900 },
+  substation: { notes: [92.5, 138.59, 185, 277.18], drone: [46.25, 69.3], filter: 310, tempo: 3400 },
+  'substation-powered': { notes: [123.47, 185, 246.94, 311.13], drone: [61.74, 92.5], filter: 540, tempo: 2750 },
+  origin: { notes: [98, 146.83, 196, 293.66], drone: [49, 73.42], filter: 440, tempo: 3300 },
+  restore: { notes: [110, 164.81, 220, 329.63, 261.63], drone: [55, 82.41], filter: 620, tempo: 2600 },
+  destroy: { notes: [130.81, 196, 261.63, 392, 329.63], drone: [65.41, 98], filter: 520, tempo: 3000 },
+};
+
 export class SoundEffects {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private effectsBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
   private noiseSource: AudioBufferSourceNode | null = null;
   private ambienceFilter: BiquadFilterNode | null = null;
   private ambienceRunning = false;
+  private musicMood: MusicMood = 'menu';
+  private musicStep = 0;
+  private musicTimer: number | null = null;
+  private lastVibrationAt = 0;
 
-  public enabled = true;
-  public volume = 0.75;
+  public settings: Pick<GameSettings, 'soundEnabled' | 'soundVolume' | 'musicEnabled' | 'effectsEnabled' | 'musicVolume' | 'effectsVolume' | 'vibrationEnabled'> = {
+    soundEnabled: true,
+    soundVolume: 0.75,
+    musicEnabled: true,
+    effectsEnabled: true,
+    musicVolume: 0.55,
+    effectsVolume: 0.8,
+    vibrationEnabled: true,
+  };
 
   private ensureContext(): AudioContext | null {
-    if (!this.enabled || this.volume <= 0.005) return null;
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -19,6 +59,13 @@ export class SoundEffects {
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.effectsBus = this.ctx.createGain();
+        this.musicBus = this.ctx.createGain();
+        this.effectsBus.connect(this.masterGain);
+        this.musicBus.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+        this.applyLevels();
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
@@ -30,6 +77,7 @@ export class SoundEffects {
   }
 
   private safePlay(fn: (ctx: AudioContext) => void) {
+    if (!this.settings.soundEnabled || !this.settings.effectsEnabled || this.settings.effectsVolume <= 0.005) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     try {
@@ -40,114 +88,175 @@ export class SoundEffects {
   }
 
   private gainLevel(base: number): number {
-    return Math.max(0.0001, base * this.volume);
+    return Math.max(0.0001, base * this.settings.effectsVolume);
   }
 
-  public syncSettings(enabled: boolean, volume: number) {
-    this.enabled = enabled;
-    this.volume = volume;
+  private applyLevels() {
     try {
-      if (this.ambienceGain && this.ctx) {
-        const target = enabled ? Math.max(0.0001, 0.032 * volume) : 0.0001;
-        this.ambienceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
-      }
-      if (!enabled) {
-        this.stopAmbience();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      this.masterGain?.gain.setTargetAtTime(
+        this.settings.soundEnabled ? this.settings.soundVolume : 0,
+        now,
+        0.08
+      );
+      this.effectsBus?.gain.setTargetAtTime(this.settings.effectsEnabled ? 1 : 0, now, 0.08);
+      this.musicBus?.gain.setTargetAtTime(
+        this.settings.musicEnabled ? this.settings.musicVolume : 0,
+        now,
+        0.35
+      );
+      if (this.ambienceGain) {
+        this.ambienceGain.gain.setTargetAtTime(0.035, now, 0.6);
       }
     } catch {
-      // Ignore audio state errors
+      console.warn('[RE:ASSEMBLE] Audio levels could not be updated.');
     }
   }
 
-  public startAmbience(mood: 'present' | 'past' | 'origin' = 'present') {
-    this.safePlay((ctx) => {
-      if (!this.ambienceRunning) {
-        const masterGain = ctx.createGain();
-        masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        masterGain.gain.linearRampToValueAtTime(this.gainLevel(0.03), ctx.currentTime + 1.2);
+  public syncSettings(settings: GameSettings) {
+    this.settings = {
+      soundEnabled: settings.soundEnabled,
+      soundVolume: settings.soundVolume,
+      musicEnabled: settings.musicEnabled,
+      effectsEnabled: settings.effectsEnabled,
+      musicVolume: settings.musicVolume,
+      effectsVolume: settings.effectsVolume,
+      vibrationEnabled: settings.vibrationEnabled,
+    };
+    if (this.settings.soundEnabled && (this.settings.musicEnabled || this.settings.effectsEnabled)) {
+      this.ensureContext();
+    }
+    this.applyLevels();
+  }
 
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(240, ctx.currentTime);
+  public startMusic(mood: MusicMood) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.musicBus) return;
+    if (!this.ambienceRunning) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = MUSIC_PROFILES[mood].filter;
 
-        // Subtle low sub-harmonic industrial resonance
-        const osc1 = ctx.createOscillator();
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(55, ctx.currentTime);
+      const droneGain = ctx.createGain();
+      droneGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      droneGain.gain.linearRampToValueAtTime(0.035, ctx.currentTime + 2.5);
 
-        const osc2 = ctx.createOscillator();
-        osc2.type = 'triangle';
-        osc2.frequency.setValueAtTime(82.41, ctx.currentTime);
-        const osc2Gain = ctx.createGain();
-        osc2Gain.gain.value = 0.25;
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.value = MUSIC_PROFILES[mood].drone[0];
+      osc2.frequency.value = MUSIC_PROFILES[mood].drone[1];
+      const osc2Gain = ctx.createGain();
+      osc2Gain.gain.value = 0.18;
 
-        // Soft filtered wind / hall air texture
-        const bufferSize = ctx.sampleRate * 2;
-        const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const output = noiseBuf.getChannelData(0);
-        let lastOut = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
-          output[i] = (lastOut + 0.02 * white) / 1.02;
-          lastOut = output[i];
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = noiseBuf;
-        noise.loop = true;
-        const noiseGain = ctx.createGain();
-        noiseGain.gain.value = 0.38;
-
-        osc1.connect(filter);
-        osc2.connect(osc2Gain);
-        osc2Gain.connect(filter);
-        noise.connect(noiseGain);
-        noiseGain.connect(filter);
-        filter.connect(masterGain);
-        masterGain.connect(ctx.destination);
-
-        osc1.start();
-        osc2.start();
-        noise.start();
-
-        this.ambienceGain = masterGain;
-        this.ambienceFilter = filter;
-        this.droneOsc1 = osc1;
-        this.droneOsc2 = osc2;
-        this.noiseSource = noise;
-        this.ambienceRunning = true;
+      const bufferSize = ctx.sampleRate * 2;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const noiseData = noiseBuffer.getChannelData(0);
+      let previous = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        noiseData[i] = (previous + 0.02 * white) / 1.02;
+        previous = noiseData[i];
       }
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      noise.loop = true;
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.value = 0.18;
 
-      this.setAmbienceMood(mood);
-    });
+      osc1.connect(filter);
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(filter);
+      noise.connect(noiseGain);
+      noiseGain.connect(filter);
+      filter.connect(droneGain);
+      droneGain.connect(this.musicBus);
+      osc1.start();
+      osc2.start();
+      noise.start();
+
+      this.ambienceGain = droneGain;
+      this.ambienceFilter = filter;
+      this.droneOsc1 = osc1;
+      this.droneOsc2 = osc2;
+      this.noiseSource = noise;
+      this.ambienceRunning = true;
+      this.applyLevels();
+    }
+    this.setMusicMood(mood);
+  }
+
+  public startAmbience(mood: 'present' | 'past' | 'origin' = 'present') {
+    this.startMusic(mood === 'present' ? 'awakening' : mood);
   }
 
   public setAmbienceMood(mood: 'present' | 'past' | 'origin') {
+    const nextMood: MusicMood = mood === 'present'
+      ? this.musicMood === 'railway' || this.musicMood === 'railway-restored' ||
+        this.musicMood === 'substation' || this.musicMood === 'substation-powered'
+        ? this.musicMood
+        : 'awakening'
+      : mood;
+    this.setMusicMood(nextMood);
+  }
+
+  public setMusicMood(mood: MusicMood) {
+    if (mood === this.musicMood && this.ambienceRunning && this.musicTimer !== null) return;
+    this.musicMood = mood;
     if (!this.ctx || !this.ambienceRunning || !this.droneOsc1 || !this.droneOsc2 || !this.ambienceFilter) {
       return;
     }
     try {
       const now = this.ctx.currentTime;
-      if (mood === 'past') {
-        this.droneOsc1.frequency.setTargetAtTime(65.41, now, 0.35);
-        this.droneOsc2.frequency.setTargetAtTime(98.0, now, 0.35);
-        this.ambienceFilter.frequency.setTargetAtTime(360, now, 0.35);
-      } else if (mood === 'origin') {
-        this.droneOsc1.frequency.setTargetAtTime(49.0, now, 0.5);
-        this.droneOsc2.frequency.setTargetAtTime(73.42, now, 0.5);
-        this.ambienceFilter.frequency.setTargetAtTime(420, now, 0.5);
-      } else {
-        this.droneOsc1.frequency.setTargetAtTime(55.0, now, 0.35);
-        this.droneOsc2.frequency.setTargetAtTime(82.41, now, 0.35);
-        this.ambienceFilter.frequency.setTargetAtTime(240, now, 0.35);
-      }
+      const profile = MUSIC_PROFILES[mood];
+      this.droneOsc1.frequency.setTargetAtTime(profile.drone[0], now, 1.4);
+      this.droneOsc2.frequency.setTargetAtTime(profile.drone[1], now, 1.4);
+      this.ambienceFilter.frequency.setTargetAtTime(profile.filter, now, 1.6);
+      if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
+      this.musicTimer = window.setInterval(() => this.playMusicPhrase(), profile.tempo);
+      this.playMusicPhrase();
     } catch {
-      // Ignore audio mood errors
+      console.warn('[RE:ASSEMBLE] Music transition could not be scheduled.');
     }
+  }
+
+  private playMusicPhrase() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.musicBus) return;
+    const profile = MUSIC_PROFILES[this.musicMood];
+    const now = ctx.currentTime;
+    const root = profile.notes[this.musicStep % profile.notes.length] ?? profile.notes[0] ?? 110;
+    const chord = [root, root * 1.5, root * 2];
+    chord.forEach((frequency, index) => {
+      const start = now + index * 0.16;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = index === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.028 / (index + 1), start + 0.45);
+      gain.gain.setTargetAtTime(0.0001, start + 1.2, 0.65);
+      osc.connect(gain);
+      gain.connect(this.musicBus!);
+      osc.start(start);
+      osc.stop(start + 3.8);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+    });
+    this.musicStep += 1;
   }
 
   public stopAmbience() {
     if (!this.ambienceRunning) return;
     this.ambienceRunning = false;
+    if (this.musicTimer !== null) {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
     try {
       this.droneOsc1?.stop();
       this.droneOsc2?.stop();
@@ -163,6 +272,28 @@ export class SoundEffects {
     this.ambienceGain = null;
   }
 
+  public vibrate(kind: 'interaction' | 'pickup' | 'magnet' | 'chrono' | 'puzzle' | 'checkpoint' | 'story') {
+    if (!this.settings.vibrationEnabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
+      return;
+    }
+    const now = performance.now();
+    if (now - this.lastVibrationAt < 140) return;
+    const patterns: Record<typeof kind, number | number[]> = {
+      interaction: 12,
+      pickup: 22,
+      magnet: 14,
+      chrono: [12, 24, 12],
+      puzzle: [18, 30, 22],
+      checkpoint: [24, 35, 24],
+      story: [12, 28, 16],
+    };
+    try {
+      if (navigator.vibrate(patterns[kind])) this.lastVibrationAt = now;
+    } catch {
+      // Vibration is optional and may be denied by the browser or device.
+    }
+  }
+
   public playStep(pitchShift = 1) {
     this.safePlay((ctx) => {
       const now = ctx.currentTime;
@@ -176,7 +307,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 0.065);
     });
@@ -195,7 +326,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 0.17);
     });
@@ -214,7 +345,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 0.13);
     });
@@ -235,7 +366,7 @@ export class SoundEffects {
         gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
 
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.effectsBus!);
         osc.start(start);
         osc.stop(start + 0.24);
       });
@@ -269,7 +400,7 @@ export class SoundEffects {
 
       osc.connect(gain);
       osc2.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc2.start(now);
       osc.stop(now + 0.55);
@@ -290,7 +421,7 @@ export class SoundEffects {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 0.17);
     });
@@ -320,7 +451,7 @@ export class SoundEffects {
       osc.connect(filter);
       osc2.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc2.start(now);
       osc.stop(now + 0.9);
@@ -342,7 +473,7 @@ export class SoundEffects {
         gain.gain.setValueAtTime(this.gainLevel(0.045), t);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.effectsBus!);
         osc.start(t);
         osc.stop(t + 0.18);
       });
@@ -363,7 +494,7 @@ export class SoundEffects {
         gain.gain.linearRampToValueAtTime(this.gainLevel(0.085), t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.effectsBus!);
         osc.start(t);
         osc.stop(t + 0.44);
       });
@@ -371,27 +502,7 @@ export class SoundEffects {
   }
 
   public playEndingTheme(choice: 'restore' | 'destroy') {
-    this.safePlay((ctx) => {
-      const now = ctx.currentTime;
-      const chord =
-        choice === 'restore'
-          ? [220, 329.63, 440, 554.37, 659.25]
-          : [261.63, 329.63, 392.0, 523.25];
-      chord.forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        const t = now + i * 0.18;
-        osc.frequency.setValueAtTime(freq, t);
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(this.gainLevel(0.075), t + 0.16);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 2.5);
-      });
-    });
+    this.startMusic(choice);
   }
 
   public playTutorialAdvance() {
@@ -407,7 +518,7 @@ export class SoundEffects {
         gain.gain.linearRampToValueAtTime(this.gainLevel(0.07), t + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(this.effectsBus!);
         osc.start(t);
         osc.stop(t + 0.2);
       });
@@ -426,7 +537,7 @@ export class SoundEffects {
       gain.gain.linearRampToValueAtTime(this.gainLevel(0.06), now + 0.18);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 1.15);
     });
@@ -443,7 +554,7 @@ export class SoundEffects {
       gain.gain.setValueAtTime(this.gainLevel(0.05), now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.effectsBus!);
       osc.start(now);
       osc.stop(now + 0.06);
     });
