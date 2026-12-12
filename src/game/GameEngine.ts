@@ -539,7 +539,7 @@ export class GameEngine {
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 195;
-    const d = 64;
+    const d = 80;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;

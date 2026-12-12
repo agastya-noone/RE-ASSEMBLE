@@ -190,6 +190,34 @@ export function buildStartPadAndGantry(
     startGroup.add(gantry);
   }
 
+  // A shielded work light gives the maintenance bay a practical light source.
+  const workLightMat = mats.amberBeacon.clone();
+  workLightMat.color.setHex(0xffe6c6);
+  workLightMat.emissive.setHex(0xffd5a5);
+  workLightMat.emissiveIntensity = 0.8;
+  localMaterials.push(workLightMat);
+
+  const workLight = new THREE.Group();
+  workLight.position.set(0, startY + 4.92, 22.25);
+  const workLightHousing = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.9, 0.2, 0.42)),
+    mats.steelDark
+  );
+  workLightHousing.castShadow = true;
+  workLight.add(workLightHousing);
+
+  const workLightLens = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.68, 0.045, 0.3)),
+    workLightMat
+  );
+  workLightLens.position.y = -0.12;
+  workLight.add(workLightLens);
+
+  const workLightSpill = new THREE.PointLight(0xffd5a5, 1.8, 12, 2);
+  workLightSpill.position.y = -0.2;
+  workLight.add(workLightSpill);
+  startGroup.add(workLight);
+
   // Awakening Relay Pod (-3.8, 16)
   const podGroup = createDetailedTerminalProp(
     -3.8,
@@ -1006,7 +1034,6 @@ export function buildOriginGateAndMegastructure(
   // =========================================================================
   const originGroup = new THREE.Group();
   originGroup.name = 'TheOriginSanctuary';
-  originGroup.position.set(0, -14, -104);
 
   // Stepped monumental base plinth whose top aligns cleanly with chamber deck (y = 0.22)
   const originPlinth = new THREE.Mesh(
@@ -1146,6 +1173,9 @@ export function buildOriginGateAndMegastructure(
   originCore.position.y = 24.5;
   originCore.scale.set(1, 1.65, 1);
   originGroup.add(originCore);
+  const archiveFill = new THREE.PointLight(0xa6d7dc, 0.8, 22, 2);
+  archiveFill.position.copy(originCore.position);
+  originGroup.add(archiveFill);
   pulsingMeshes.push({ mesh: originCore, mat: originCoreMat, baseIntensity: 2.3 });
 
   // High Beacon Core atop Spire
@@ -1192,7 +1222,18 @@ export function buildOriginGateAndMegastructure(
   originGroup.add(crownRing);
   animatedRings.push({ mesh: crownRing, speedX: 0, speedY: 0.12, speedZ: 0.05 });
 
-  gateAndOrigin.add(originGroup);
+  if (assetManager) {
+    const archiveAnchor = assetManager.mountWithFallback({
+      assetId: 'origin_archive',
+      fallbackGroup: originGroup,
+      transform: { targetFit: [50, 97, 50], groundBottom: true, centerXZ: true },
+    });
+    archiveAnchor.anchor.position.set(0, -14, -104);
+    gateAndOrigin.add(archiveAnchor.anchor);
+  } else {
+    originGroup.position.set(0, -14, -104);
+    gateAndOrigin.add(originGroup);
+  }
 
   // Bridge chasm support piers below the Northern Viaduct
   const chasmPylonGeo = trackGeo(new THREE.BoxGeometry(3.8, 25, 3.8));

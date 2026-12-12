@@ -303,6 +303,9 @@ export function buildRailwayLandmark(
   const sigLamp = new THREE.Mesh(sigLampGeo, sigLampMat);
   sigLamp.position.set(0, 3.5, 0.26);
   mastGroup.add(sigLamp);
+  const signalSpill = new THREE.PointLight(0xff4938, 0.45, 8, 2);
+  signalSpill.position.copy(sigLamp.position);
+  mastGroup.add(signalSpill);
   pulsingMeshes.push({ mesh: sigLamp, mat: sigLampMat, baseIntensity: 1.6, flicker: true });
 
   signalGroup.add(mastGroup);

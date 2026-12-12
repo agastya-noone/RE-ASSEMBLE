@@ -6,7 +6,8 @@ export type ModelAssetId =
   | 'transformer'
   | 'industrial_building'
   | 'industrial_crane'
-  | 'origin_gate';
+  | 'origin_gate'
+  | 'origin_archive';
 
 export interface ModelAssetSpec {
   id: ModelAssetId;
@@ -100,5 +101,14 @@ export const MODEL_ASSET_MANIFEST: Record<ModelAssetId, ModelAssetSpec> = {
     groundBottom: true,
     centerXZ: true,
     envMapIntensity: 1.05,
+  },
+  origin_archive: {
+    id: 'origin_archive',
+    url: '/assets/models/environment/origin_archive.glb',
+    description: 'Monumental central archive chamber and spire shell',
+    targetFit: [50, 97, 50],
+    groundBottom: true,
+    centerXZ: true,
+    envMapIntensity: 0.85,
   },
 };

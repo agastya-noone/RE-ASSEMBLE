@@ -1,6 +1,6 @@
 # RE:ASSEMBLE External 3D Model Assets
 
-Place professionally modelled `.glb` (or self-contained `.gltf`) PBR assets in the exact paths below.
+No external model files are currently included in this repository. Place professionally modelled `.glb` PBR assets in the exact paths below when acquired.
 When a file is present and valid, `AssetManager` automatically loads it, fits its scale/grounding to the landmark footprint, enables shadows, and replaces the procedural fallback geometry while preserving all physics colliders and terminal interactions.
 
 If any `.glb` file is not present yet, the game automatically retains its detailed procedural 3D fallback model with zero errors.
@@ -9,7 +9,10 @@ If any `.glb` file is not present yet, the game automatically retains its detail
 
 - **Coordinate System**: Y-up (`+Y`), right-handed glTF standard
 - **Pivot**: Bottom-center `(x = 0, y = 0, z = 0)` resting on the floor plane
-- **Materials**: PBR `MeshStandardMaterial` / `MeshPhysicalMaterial` with embedded textures
+- **Materials**: PBR metallic-roughness materials with embedded 1K/2K textures
+- **Format**: Core glTF 2.0 binary `.glb`; avoid Draco compression because the default loader is not configured with a Draco decoder
+- **Budget**: Aim for less than 5 MB per model and 25 MB total to keep loading and memory suitable for ordinary laptops
+- **Gameplay props**: Do not include duplicate terminals, power cores, sockets, or collision geometry; these remain game-owned
 
 | Asset Key | Expected Public Path | Forward Axis | Target Approximate Dimensions (W × H × D meters) |
 | --- | --- | --- | --- |
@@ -21,3 +24,6 @@ If any `.glb` file is not present yet, the game automatically retains its detail
 | `industrial_building` | `public/assets/models/environment/industrial_building.glb` | `+Z` | `~11.0 × 7.5 × 8.5` |
 | `industrial_crane` | `public/assets/models/environment/industrial_crane.glb` | `+Z` | `~10.4 × 6.0 × 2.2` |
 | `origin_gate` | `public/assets/models/environment/origin_gate.glb` | `+Z` | `~17.8 × 13.1 × 4.2` |
+| `origin_archive` | `public/assets/models/environment/origin_archive.glb` | `+Z` entry on the south side | `~50 × 97 × 50` |
+
+The Origin Archive model replaces only the monumental chamber/spire shell. Keep its south entrance open; the archive terminal, central core, collision volumes, and ending interaction are supplied by gameplay code.

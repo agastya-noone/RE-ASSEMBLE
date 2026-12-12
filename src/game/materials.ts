@@ -94,7 +94,7 @@ function createBrushedMetalSet(
   ctxC.fillStyle = `rgb(${baseRgb[0]}, ${baseRgb[1]}, ${baseRgb[2]})`;
   ctxC.fillRect(0, 0, size, size);
 
-  ctxR.fillStyle = 'rgb(95, 95, 95)';
+  ctxR.fillStyle = 'rgb(150, 150, 150)';
   ctxR.fillRect(0, 0, size, size);
 
   ctxB.fillStyle = 'rgb(128, 128, 128)';
@@ -110,7 +110,7 @@ function createBrushedMetalSet(
     ctxC.lineTo(size, y + (Math.random() - 0.5) * 1.5);
     ctxC.stroke();
 
-    const rVal = Math.floor(80 + Math.random() * 55);
+    const rVal = Math.floor(125 + Math.random() * 65);
     ctxR.strokeStyle = `rgb(${rVal},${rVal},${rVal})`;
     ctxR.beginPath();
     ctxR.moveTo(0, y);
@@ -202,7 +202,7 @@ function createRustSteelSet(baseRgb: [number, number, number], repeat: number, m
   ctxC.fillStyle = `rgb(${baseRgb[0]}, ${baseRgb[1]}, ${baseRgb[2]})`;
   ctxC.fillRect(0, 0, size, size);
 
-  ctxR.fillStyle = 'rgb(155, 155, 155)';
+  ctxR.fillStyle = 'rgb(195, 195, 195)';
   ctxR.fillRect(0, 0, size, size);
 
   ctxB.fillStyle = 'rgb(128, 128, 128)';
@@ -604,8 +604,8 @@ export function createWorldMaterials(renderer: THREE.WebGLRenderer): WorldMateri
     roughnessMap: rustSet.roughnessMap,
     bumpMap: rustSet.bumpMap,
     bumpScale: 0.035,
-    roughness: 0.82,
-    metalness: 0.62,
+    roughness: 0.9,
+    metalness: 0.38,
   });
 
   const steelDark = new THREE.MeshStandardMaterial({
@@ -713,8 +713,8 @@ export function createWorldMaterials(renderer: THREE.WebGLRenderer): WorldMateri
     color: 0x1e2732,
     map: titaniumSet.map,
     roughnessMap: titaniumSet.roughnessMap,
-    roughness: 0.36,
-    metalness: 0.82,
+    roughness: 0.62,
+    metalness: 0.72,
   });
 
   const originTrim = new THREE.MeshStandardMaterial({
