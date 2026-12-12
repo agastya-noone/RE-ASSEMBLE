@@ -191,7 +191,6 @@ export function buildPowerStationLandmark(
   const rotorGeo = trackGeo(new THREE.CylinderGeometry(0.72, 0.72, 1.95, 20));
   rotorGeo.rotateZ(Math.PI / 2);
   const rotor = new THREE.Mesh(rotorGeo, mats.industrialTeal);
-  rotor.name = 'SubstationTurbineRotor';
   rotor.position.set(-0.15, 1.02, 0);
   rotor.castShadow = true;
   rotor.receiveShadow = true;

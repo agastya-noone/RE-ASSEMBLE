@@ -43,6 +43,72 @@
   -webkit-overflow-scrolling: touch;
 }
 
+.main-menu-overlay::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 48%, rgba(34, 211, 238, 0.1), transparent 42%),
+    linear-gradient(90deg, transparent 0 34%, rgba(148, 163, 184, 0.035) 34.1%, transparent 34.3%);
+}
+
+.main-menu-content {
+  animation: menu-reveal 700ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.main-menu-title {
+  text-shadow: 0 0 28px rgba(34, 211, 238, 0.18);
+}
+
+.gameplay-toast {
+  animation: toast-reveal 220ms ease-out both;
+}
+
+.loading-indeterminate {
+  width: 36%;
+  animation: loading-sweep 1.35s ease-in-out infinite alternate;
+}
+
+@keyframes menu-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loading-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(178%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-menu-content,
+  .gameplay-toast,
+  .loading-indeterminate {
+    animation: none;
+  }
+}
+
 .map-control {
   display: inline-flex;
   min-height: 36px;

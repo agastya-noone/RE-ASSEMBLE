@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AssetManager } from './assets/AssetManager';
+import { MODEL_ASSET_MANIFEST } from './assets/AssetManifest';
 import { createWorldMaterials } from './materials';
 import { CollisionWorld, groundHeightAt, PLAYABLE_BOUNDS } from './physics';
 import { RobotCharacter, type RobotAnimationEvent } from './RobotCharacter';
@@ -74,12 +75,6 @@ const INTRO_SLIDES: Omit<IntroSubtitle, 'index' | 'total'>[] = [
     heading: 'Why Did Everything Stop?',
     body: 'Central AI purged small, seemingly insignificant systems for efficiency. Perhaps repairing small things holds the key.',
   },
-];
-
-const LOADING_MESSAGES = [
-  'Restoring memory...',
-  'Reconstructing timeline...',
-  'Searching for the Origin...',
 ];
 
 const TUTORIAL_ORDER: TutorialStepId[] = [
@@ -212,6 +207,7 @@ export class GameEngine {
   // Loading & Intro timers
   private loadingProgress = 0;
   private loadingAssetsDone = false;
+  private loadingElapsed = 0;
   private loadingTargetPhase: 'intro' | 'resume' = 'intro';
   private introIndex = 0;
   private introSlideTimer = 0;
@@ -262,6 +258,8 @@ export class GameEngine {
   // Interaction & UI state
   private activeLog: { title: string; text: string } | null = null;
   private logTimer = 0;
+  private checkpointNotice: string | null = null;
+  private checkpointNoticeTimer = 0;
   private lastHudPush = 0;
   private lastNearbyId: string | null = null;
   private webglError: string | null = null;
@@ -355,6 +353,8 @@ export class GameEngine {
         onCheckpointReached: (cp) => {
           this.checkpoint = cp;
           this.sound.vibrate('checkpoint');
+          this.checkpointNotice = CHECKPOINT_LABELS[cp];
+          this.checkpointNoticeTimer = 3.2;
           this.saveCurrentGame();
           this.pushHudState(true);
         },
@@ -647,6 +647,8 @@ export class GameEngine {
     this.endingCinematicTimer = 0;
     this.playTimeSeconds = 0;
     this.activeLog = null;
+    this.checkpointNotice = null;
+    this.checkpointNoticeTimer = 0;
     this.carriedMagnetObj = null;
     this.setRobotCarrying(false);
     for (const item of this.allInteractables) {
@@ -713,24 +715,44 @@ export class GameEngine {
     this.clearKeys();
     this.phase = 'loading';
     this.loadingTargetPhase = target;
-    this.loadingProgress = 0.08;
+    this.loadingProgress = 0;
     this.loadingAssetsDone = false;
+    this.loadingElapsed = 0;
     this.pushHudState(true);
 
     // Preload any optional GLB assets with a hard cap so missing/slow network URLs never stall gameplay
+    let timeoutId: number | undefined;
     const timeoutPromise = new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 1200);
+      timeoutId = window.setTimeout(resolve, 1200);
+    });
+    const updateProgress = () => {
+      const statuses = this.assetManager.getAllStatuses();
+      const completed = statuses.filter(
+        ({ status }) => status === 'loaded' || status === 'missing' || status === 'error'
+      ).length;
+      const total = Object.keys(MODEL_ASSET_MANIFEST).length;
+      this.loadingProgress = total > 0 ? Math.min(1, completed / total) : 1;
+      this.pushHudState(true);
+    };
+    const unsubscribeProgress = this.assetManager.onProgress(updateProgress);
+    updateProgress();
+    const preloadPromise = this.assetManager.preloadAll().catch((error: unknown) => {
+      console.error('[RE:ASSEMBLE] Optional model preloading failed:', error);
     });
 
-    void Promise.race([this.assetManager.preloadAll().catch(() => {}), timeoutPromise]).finally(() => {
+    void Promise.race([preloadPromise, timeoutPromise]).finally(() => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      unsubscribeProgress();
+      updateProgress();
       if (!this.isSoftwareGl) {
         try {
           this.renderer.compile(this.scene, this.camera);
-        } catch {
-          // Non-fatal shader compile warning
+        } catch (error) {
+          console.warn('[RE:ASSEMBLE] Shader warm-up failed; rendering will continue:', error);
         }
       }
       this.loadingAssetsDone = true;
+      this.pushHudState(true);
     });
   }
 
@@ -1027,7 +1049,6 @@ export class GameEngine {
     this.sound.playChronoShift(this.timeState === 'past');
     this.triggerRobotAnimation('chrono');
     this.storySystem.setState(this.timeState, this.progress);
-    this.storySystem.triggerChronoTransition(this.playerPos);
     this.sound.vibrate('chrono');
     this.updateMusicMood();
 
@@ -1794,15 +1815,9 @@ export class GameEngine {
       );
       this.camera.lookAt(0, 6.5, -36);
     } else if (this.phase === 'loading') {
-      const targetProgress = this.loadingAssetsDone ? 1.0 : 0.72;
-      const stepDt = this.loadingAssetsDone ? Math.max(dt, 0.033) : dt;
-      this.loadingProgress = Math.min(1, this.loadingProgress + stepDt * (this.loadingAssetsDone ? 1.4 : 0.65));
-      if (this.loadingProgress > targetProgress && !this.loadingAssetsDone) {
-        this.loadingProgress = targetProgress;
-      }
+      this.loadingElapsed += dt;
 
-      if (this.loadingAssetsDone && this.loadingProgress >= 0.995) {
-        this.loadingProgress = 1;
+      if (this.loadingAssetsDone && this.loadingElapsed >= 0.45) {
         if (this.loadingTargetPhase === 'intro') {
           this.phase = 'intro';
           this.introIndex = 0;
@@ -2223,6 +2238,13 @@ export class GameEngine {
         this.pushHudState(true);
       }
     }
+    if (this.checkpointNotice && this.checkpointNoticeTimer > 0) {
+      this.checkpointNoticeTimer -= dt;
+      if (this.checkpointNoticeTimer <= 0) {
+        this.checkpointNotice = null;
+        this.pushHudState(true);
+      }
+    }
 
     const nearby = this.getNearestInteractable();
     const nearbyId = nearby?.id ?? null;
@@ -2247,10 +2269,11 @@ export class GameEngine {
       targetPos: null,
     };
 
-    const loadingIdx = Math.min(
-      LOADING_MESSAGES.length - 1,
-      Math.floor(this.loadingProgress * LOADING_MESSAGES.length)
-    );
+    const assetStatuses = this.assetManager.getAllStatuses();
+    const loadingAssetsTotal = Object.keys(MODEL_ASSET_MANIFEST).length;
+    const loadingAssetsCompleted = assetStatuses.filter(
+      ({ status }) => status === 'loaded' || status === 'missing' || status === 'error'
+    ).length;
     const introSlide = INTRO_SLIDES[Math.min(this.introIndex, INTRO_SLIDES.length - 1)];
 
     const endingMeta =
@@ -2282,8 +2305,14 @@ export class GameEngine {
 
       loading: {
         progress: this.loadingProgress,
-        message: LOADING_MESSAGES[loadingIdx],
-        ready: this.loadingAssetsDone && this.loadingProgress >= 1,
+        assetsCompleted: loadingAssetsCompleted,
+        assetsTotal: loadingAssetsTotal,
+        message: this.loadingAssetsDone
+          ? 'Sector systems ready.'
+          : this.loadingTargetPhase === 'resume'
+            ? 'Restoring saved sector state...'
+            : 'Resolving optional 3D assets...',
+        ready: this.loadingAssetsDone,
       },
       intro: {
         ...introSlide,
@@ -2312,6 +2341,7 @@ export class GameEngine {
 
       checkpoint: this.checkpoint,
       checkpointLabel: CHECKPOINT_LABELS[this.checkpoint],
+      checkpointNotice: this.checkpointNotice,
       objectiveTitle: this.phase === 'tutorial' ? 'Unit Calibration' : obj.title,
       objectiveDetail:
         this.phase === 'tutorial'

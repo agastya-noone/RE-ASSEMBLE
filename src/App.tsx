@@ -3,6 +3,7 @@ import { GameHud } from './components/GameHud';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { MainMenuOverlay } from './components/MainMenuOverlay';
 import {
+  CreditsModal,
   CreditsOverlay,
   EndingCinematicOverlay,
   EndingOverlay,
@@ -23,6 +24,8 @@ const INITIAL_HUD_STATE: GameHudState = {
   saveCheckpointLabel: null,
   loading: {
     progress: 0,
+    assetsCompleted: 0,
+    assetsTotal: 0,
     message: 'Restoring memory...',
     ready: false,
   },
@@ -46,6 +49,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   nearbyMagnetTarget: null,
   checkpoint: 'awakening',
   checkpointLabel: 'Level 1 · The Awakening',
+  checkpointNotice: null,
   objectiveTitle: 'Awakening Pad',
   objectiveDetail: 'Explore the forgotten world.',
   puzzlesSolved: 0,
@@ -81,7 +85,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
-  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay'>('none');
+  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
 
   const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
@@ -278,6 +282,7 @@ export default function App() {
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
+          onOpenCredits={() => setModal('credits')}
         />
       )}
 
@@ -341,6 +346,7 @@ export default function App() {
           onChooseEnding={handleChooseEnding}
           onPlayAgain={handleNewGame}
           onMainMenu={handleMainMenu}
+          onOpenCredits={() => setModal('credits')}
         />
       )}
 
@@ -373,6 +379,8 @@ export default function App() {
       {modal === 'howtoplay' && (
         <HowToPlayModal touchActive={touchActive} onClose={() => setModal('none')} />
       )}
+
+      {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
     </main>
   );
 }

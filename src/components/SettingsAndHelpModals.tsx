@@ -31,6 +31,7 @@ const AudioToggle: React.FC<{
     </div>
     <button
       type="button"
+      aria-label={`${label}: ${disabled ? 'Unavailable' : enabled ? 'On' : 'Off'}`}
       aria-pressed={enabled && !disabled}
       disabled={disabled}
       onClick={onChange}
@@ -104,9 +105,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <h2 id="settings-heading" className="font-display text-xl font-bold tracking-wide text-slate-50">
-            Settings
-          </h2>
+          <div>
+            <h2 id="settings-heading" className="font-display text-xl font-bold tracking-wide text-slate-50">
+              Settings
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">Changes apply immediately and are saved locally.</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -206,6 +210,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     key={mode.value}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => onUpdateSettings({ ...settings, touchControls: mode.value })}
                     className={`h-10 rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       selected
@@ -228,6 +233,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <button
               type="button"
+              aria-label={`Invert Camera Y-Axis: ${settings.invertY ? 'On' : 'Off'}`}
+              aria-pressed={settings.invertY}
               onClick={() => onUpdateSettings({ ...settings, invertY: !settings.invertY })}
               className={`h-11 min-w-24 rounded-lg border px-4 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                 settings.invertY
@@ -247,6 +254,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <button
               type="button"
+              aria-label={`Dynamic Shadows: ${settings.shadowsEnabled ? 'On' : 'Off'}`}
+              aria-pressed={settings.shadowsEnabled}
               onClick={() =>
                 onUpdateSettings({ ...settings, shadowsEnabled: !settings.shadowsEnabled })
               }

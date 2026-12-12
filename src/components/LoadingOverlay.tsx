@@ -6,7 +6,10 @@ interface LoadingOverlayProps {
 }
 
 export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({ loading }) => {
-  const pct = Math.min(100, Math.max(0, Math.round(loading.progress * 100)));
+  const hasAssetCount = loading.assetsTotal > 0;
+  const pct = hasAssetCount
+    ? Math.min(100, Math.max(0, Math.round((loading.assetsCompleted / loading.assetsTotal) * 100)))
+    : null;
 
   return (
     <div
@@ -36,16 +39,28 @@ export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({ loading }) => {
         <p className="mt-3 text-sm text-cyan-200/90">{loading.message}</p>
 
         <div className="mt-6">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+          <div
+            className="h-2 w-full overflow-hidden rounded-full bg-slate-800"
+            role="progressbar"
+            aria-label={hasAssetCount ? 'Optional model assets checked' : 'Preparing game'}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct ?? undefined}
+          >
             <div
-              className="h-full rounded-full bg-cyan-400 transition-transform duration-150 ease-out origin-left"
-              style={{ transform: `scaleX(${Math.max(0.04, loading.progress)})` }}
+              className={`h-full rounded-full bg-cyan-400 ${
+                hasAssetCount ? 'transition-transform duration-150 ease-out origin-left' : 'loading-indeterminate'
+              }`}
+              style={hasAssetCount ? { transform: `scaleX(${loading.progress})` } : undefined}
             />
           </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-slate-400 font-mono-tabular">
-            <span>Initializing sector geometry &amp; shaders</span>
-            <span>{pct}%</span>
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-400 font-mono-tabular">
+            <span>{hasAssetCount ? `Optional assets checked ${loading.assetsCompleted}/${loading.assetsTotal}` : 'Preparing sector systems'}</span>
+            {pct !== null && <span>{pct}%</span>}
           </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+            Missing optional models use the built-in procedural fallbacks.
+          </p>
         </div>
       </div>
     </div>

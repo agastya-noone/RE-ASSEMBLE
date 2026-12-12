@@ -11,6 +11,7 @@ import {
   Magnet,
   SkipForward,
   Map as MapIcon,
+  CheckCircle2,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -316,6 +317,19 @@ export const GameHud: React.FC<GameHudProps> = ({
           touchActive && !hud.outOfBounds ? 'pb-32 md:pb-36' : ''
         }`}
       >
+        {hud.checkpointNotice && !hud.outOfBounds && (
+          <div
+            className="gameplay-toast pointer-events-none flex items-center gap-2 rounded-lg border border-emerald-300/35 px-3.5 py-2 text-xs text-emerald-100 shadow-lg"
+            style={{ backgroundColor: 'rgba(7, 24, 23, 0.92)' }}
+            role="status"
+            aria-live="polite"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+            <span className="font-semibold">Checkpoint saved</span>
+            <span className="text-emerald-100/70">· {hud.checkpointNotice}</span>
+          </div>
+        )}
+
         {hud.webglError && (
           <div
             className="pointer-events-auto max-w-md rounded-xl border border-amber-400/40 px-5 py-4 text-center"
@@ -350,8 +364,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {hud.activeLog && !hud.outOfBounds && (
           <div
-            className="touch-scroll-panel pointer-events-auto relative max-h-32 sm:max-h-44 w-full max-w-sm sm:max-w-lg overflow-y-auto rounded-xl border border-cyan-400/35 px-4 py-3 pr-11"
+            key={hud.activeLog.title}
+            className="gameplay-toast touch-scroll-panel pointer-events-auto relative max-h-32 sm:max-h-44 w-full max-w-sm sm:max-w-lg overflow-y-auto rounded-xl border border-cyan-400/35 px-4 py-3 pr-11"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
           >
             <button
               type="button"

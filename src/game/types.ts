@@ -142,6 +142,8 @@ export interface IntroSubtitle {
 
 export interface LoadingHudState {
   progress: number; // 0..1
+  assetsCompleted: number;
+  assetsTotal: number;
   message: string;
   ready: boolean;
 }
@@ -184,6 +186,7 @@ export interface GameHudState {
 
   checkpoint: CheckpointId;
   checkpointLabel: string;
+  checkpointNotice: string | null;
   objectiveTitle: string;
   objectiveDetail: string;
   puzzlesSolved: number;

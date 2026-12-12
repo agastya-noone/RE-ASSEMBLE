@@ -193,24 +193,21 @@ export function buildRailwayLandmark(
     new THREE.ExtrudeGeometry(railProfile, { depth: 2.7, steps: 1, bevelEnabled: false })
   );
   brokenRailGeo.rotateY(Math.PI / 2);
-  const damagedRailGap = new THREE.Group();
-  damagedRailGap.name = 'RailwayDamagedGap';
   for (const zOff of [-0.95, 0.95]) {
     const yL = groundHeightAt(5.4, -2) + 0.18;
     const tipL = new THREE.Mesh(brokenRailGeo, mats.steelRusted);
     tipL.position.set(5.35, yL, -2 + zOff);
     tipL.rotation.set(0.06 * zOff, zOff * 0.14, 0.32);
     tipL.castShadow = true;
-    damagedRailGap.add(tipL);
+    railGroup.add(tipL);
 
     const yR = groundHeightAt(13.5, -2) + 0.18;
     const tipR = new THREE.Mesh(brokenRailGeo, mats.steelRusted);
     tipR.position.set(11.1, yR + 0.65, -2 + zOff);
     tipR.rotation.set(-0.05 * zOff, -zOff * 0.12, -0.26);
     tipR.castShadow = true;
-    damagedRailGap.add(tipR);
+    railGroup.add(tipR);
   }
-  railGroup.add(damagedRailGap);
 
   // =========================================================================
   // 3. DETAILED RUSTED DERAILED TRAIN CAR (-11, -2.6) -> freight_train.glb

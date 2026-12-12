@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Play, RotateCcw, HelpCircle, Settings } from 'lucide-react';
+import { AlertTriangle, Play, RotateCcw, HelpCircle, Settings, FileText } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MainMenuOverlayProps {
@@ -8,6 +8,7 @@ interface MainMenuOverlayProps {
   onContinue: () => void;
   onOpenHowToPlay: () => void;
   onOpenSettings: () => void;
+  onOpenCredits: () => void;
 }
 
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
@@ -16,24 +17,27 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   onContinue,
   onOpenHowToPlay,
   onOpenSettings,
+  onOpenCredits,
 }) => {
   return (
     <div
-      className="touch-scroll-panel fixed inset-0 z-20 flex items-center overflow-y-auto bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-5 py-8 sm:px-14 lg:px-24"
+      className="main-menu-overlay touch-scroll-panel fixed inset-0 z-20 flex items-center overflow-y-auto bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-5 py-8 sm:px-14 lg:px-24"
       style={{
         paddingTop: 'max(2rem, env(safe-area-inset-top))',
         paddingBottom: 'max(2rem, env(safe-area-inset-bottom))',
       }}
     >
-      <div className="my-auto w-full max-w-xl">
-        <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">
-          3D Third-Person Sci-Fi Adventure
+      <div className="main-menu-content relative my-auto w-full max-w-xl">
+        <p className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.24em] text-cyan-300 uppercase sm:text-xs">
+          <span className="h-px w-8 bg-cyan-300/70" aria-hidden="true" />
+          A Science-Fiction Adventure
         </p>
 
-        <h1 className="font-display mt-3 text-4xl font-bold tracking-wider text-slate-50 sm:text-6xl">
+        <h1 className="main-menu-title font-display mt-3 text-4xl font-bold tracking-[0.12em] text-slate-50 sm:text-6xl">
           RE:ASSEMBLE
         </h1>
 
+        <div className="mt-4 h-px w-32 bg-gradient-to-r from-cyan-300/80 to-transparent" aria-hidden="true" />
         <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-300 sm:text-base">
           Awaken in a silent automated world. Mend forgotten moments in time, restore power to the
           sector, and uncover why The Origin shut everything down.
@@ -55,14 +59,14 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
               <button
                 type="button"
                 onClick={onContinue}
-                className="flex h-12 items-center justify-between rounded-lg bg-cyan-400 px-5 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 cursor-pointer"
+                className="flex min-h-12 items-center justify-between gap-2 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 cursor-pointer sm:px-5"
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex min-w-0 items-center gap-2.5">
                   <Play className="h-4 w-4 fill-current" />
-                  <span>Continue Journey</span>
+                  <span className="whitespace-nowrap">Continue Journey</span>
                 </span>
                 {hud.saveCheckpointLabel && (
-                  <span className="text-xs font-medium text-slate-800 truncate max-w-44">
+                  <span className="max-w-20 truncate text-xs font-medium text-slate-800 sm:max-w-44">
                     {hud.saveCheckpointLabel}
                   </span>
                 )}
@@ -109,11 +113,21 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
               <Settings className="h-4 w-4 text-cyan-300" />
               <span>Settings</span>
             </button>
+
+            <button
+              type="button"
+              onClick={onOpenCredits}
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(13, 21, 30, 0.78)' }}
+            >
+              <FileText className="h-4 w-4 text-cyan-300" />
+              <span>Credits</span>
+            </button>
           </div>
         </div>
 
         <p className="mt-8 text-xs text-slate-400">
-          Touch controls &amp; keyboard/mouse supported · Saves automatically at checkpoints
+          Touch controls &amp; keyboard/mouse supported · Progress saves at checkpoints
         </p>
       </div>
     </div>
