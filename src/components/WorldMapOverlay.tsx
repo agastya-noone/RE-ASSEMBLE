@@ -326,8 +326,7 @@ export function WorldMapOverlay({ map, onClose }: WorldMapOverlayProps) {
               {map.objective ? (
                 <>
                   <h2 className="mt-1 truncate text-sm font-semibold text-slate-100">{map.objective.name}</h2>
-                  <div className="mt-2 flex items-center justify-between gap-3">
-                    <p className="text-xs font-semibold tracking-wide text-cyan-100">{map.navigation.directionInstruction}</p>
+                  <div className="mt-2 flex justify-end">
                     <p className="shrink-0 font-mono-tabular text-lg font-bold text-cyan-100">
                       {map.navigation.arrived ? 'ARRIVED' : `${formatDistance(map.navigation.distance)} m`}
                     </p>

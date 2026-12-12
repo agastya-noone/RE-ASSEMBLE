@@ -11,7 +11,6 @@ import {
   Magnet,
   SkipForward,
   Map as MapIcon,
-  Navigation,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -231,19 +230,32 @@ export const GameHud: React.FC<GameHudProps> = ({
           <p className="truncate text-[10px] font-semibold tracking-wide text-cyan-200 sm:text-xs">
             {hud.map.objective.name}
           </p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <Navigation
-              aria-hidden="true"
-              className="h-5 w-5 shrink-0 text-cyan-300 transition-transform duration-200 ease-out"
-              style={{ transform: `rotate(${(hud.map.navigation.relativeAngle * 180) / Math.PI}deg)` }}
-            />
-            <span className="min-w-0 flex-1 truncate text-[10px] font-semibold tracking-wide text-slate-100 sm:text-[11px]">
-              {hud.map.navigation.directionInstruction}
-            </span>
-            {!hud.map.navigation.arrived && (
-              <span className="shrink-0 font-mono-tabular text-xs font-semibold text-cyan-100">
-                {formatDistance(hud.map.navigation.distance)} m
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            {hud.map.navigation.arrived ? (
+              <span className="font-mono-tabular text-sm font-bold tracking-wide text-cyan-100">
+                ARRIVED
               </span>
+            ) : (
+              <>
+                <svg
+                  aria-label="Direction to objective"
+                  role="img"
+                  viewBox="0 0 32 32"
+                  className="h-8 w-8 shrink-0 text-cyan-200 transition-transform duration-150 ease-out"
+                  style={{ transform: `rotate(${hud.map.navigation.arrowRotationDegrees}deg)` }}
+                >
+                  <path
+                    d="M16 2 L29 29 L16 22 L3 29 Z"
+                    fill="currentColor"
+                    stroke="#083344"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="font-mono-tabular text-sm font-bold text-cyan-100">
+                  {formatDistance(hud.map.navigation.distance)} m
+                </span>
+              </>
             )}
           </div>
         </div>

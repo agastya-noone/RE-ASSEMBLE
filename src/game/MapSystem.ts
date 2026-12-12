@@ -26,7 +26,7 @@ export interface MapSnapshot {
   timeline: TimeState;
   objective: { name: string; x: number; z: number; timeline: TimeState | 'both'; edge: boolean } | null;
   inactiveObjective: { name: string; timeline: TimeState } | null;
-  navigation: { distance: number | null; directionInstruction: string; relativeAngle: number; arrived: boolean };
+  navigation: { distance: number | null; arrowRotationDegrees: number; arrived: boolean };
   railwayOperational: boolean;
 }
 
@@ -71,21 +71,6 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -58, maxZ: -7 },
   level4: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
-
-function normalizeAngle(angle: number): number {
-  return Math.atan2(Math.sin(angle), Math.cos(angle));
-}
-
-function directionInstruction(angle: number, arrived: boolean): string {
-  if (arrived) return 'ARRIVED';
-  const magnitude = Math.abs(angle);
-  if (magnitude < Math.PI / 12) return 'MOVE FORWARD';
-  if (magnitude > Math.PI * 5 / 6) return 'TURN AROUND';
-  const side = angle < 0 ? 'LEFT' : 'RIGHT';
-  if (magnitude < Math.PI / 4) return `TURN SLIGHTLY ${side}`;
-  if (magnitude < Math.PI * 2 / 3) return `TURN ${side}`;
-  return `TURN SHARPLY ${side}`;
-}
 
 export class MapSystem {
   public getInitialDiscoveryIds(level: LevelId): string[] {
@@ -136,16 +121,17 @@ export class MapSystem {
       : null;
 
     let distance: number | null = null;
-    let relativeAngle = 0;
+    let arrowRotationDegrees = 0;
     let arrived = false;
     if (activeObjective) {
       const dx = activeObjective.x - input.player.x;
       const dz = activeObjective.z - input.player.z;
       distance = Math.hypot(dx, dz);
       arrived = distance <= 2.5;
-      const targetYaw = Math.atan2(dx, dz);
-      relativeAngle = normalizeAngle(targetYaw - input.player.yaw);
-      if (arrived) relativeAngle = 0;
+      if (!arrived) {
+        // The aerial map maps +X right and +Z down; a zero-degree arrow points up.
+        arrowRotationDegrees = (Math.atan2(dz, dx) * 180) / Math.PI + 90;
+      }
     }
 
     const objective = activeObjective
@@ -172,12 +158,7 @@ export class MapSystem {
       inactiveObjective,
       navigation: {
         distance,
-        directionInstruction: objective
-          ? directionInstruction(relativeAngle, arrived)
-          : inactiveObjective
-            ? `SWITCH TO ${inactiveObjective.timeline.toUpperCase()}`
-            : 'NO DESTINATION ASSIGNED',
-        relativeAngle,
+        arrowRotationDegrees,
         arrived,
       },
       railwayOperational: input.progress.railwayOperational,
