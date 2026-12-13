@@ -12,6 +12,8 @@ import {
   SkipForward,
   Map as MapIcon,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -27,6 +29,8 @@ interface GameHudProps {
   onActivateChrono: () => void;
   onTriggerMagnet: () => void;
   onSkipTutorial: () => void;
+  onPreviousTutorial: () => void;
+  onNextTutorial: () => void;
   onSkipCinematic: () => void;
   onToggleMap: () => void;
 }
@@ -42,6 +46,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActivateChrono,
   onTriggerMagnet,
   onSkipTutorial,
+  onPreviousTutorial,
+  onNextTutorial,
   onSkipCinematic,
   onToggleMap,
 }) => {
@@ -51,6 +57,44 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isPast = hud.timeState === 'past';
 
   if (hud.cinematic?.active) {
+    if (
+      hud.cinematic.kind === 'abilityUnlock' &&
+      hud.cinematic.abilityPhase === 'animation'
+    ) {
+      return null;
+    }
+
+    if (
+      hud.cinematic.kind === 'abilityUnlock' &&
+      hud.cinematic.abilityPhase === 'announcement'
+    ) {
+      return (
+        <div className="pointer-events-none fixed inset-0 z-20 select-none">
+          <div
+            className="absolute inset-x-0 flex justify-center px-3"
+            style={{
+              bottom: 'max(1rem, env(safe-area-inset-bottom))',
+              opacity: hud.cinematic.opacity,
+              transition: 'opacity 80ms linear',
+            }}
+          >
+            <div
+              className="flex max-w-md flex-col items-center rounded-xl border border-cyan-400/35 px-5 py-3 text-center shadow-2xl sm:px-7 sm:py-4"
+              style={{ backgroundColor: 'rgba(11, 18, 25, 0.94)' }}
+            >
+              <p className="font-display text-xs font-bold tracking-[0.18em] text-cyan-300 uppercase">
+                {hud.cinematic.title}
+              </p>
+              <p className="mt-1 font-display text-sm font-bold tracking-wider text-slate-100 sm:text-base">
+                {hud.cinematic.subtitle}
+              </p>
+              <p className="mt-1 text-xs text-slate-300">{hud.cinematic.body}</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
         <div className="h-14 w-full bg-black/85" />
@@ -62,7 +106,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <p className="font-display text-sm font-bold tracking-wider text-cyan-200 uppercase">
               {hud.cinematic.title}
             </p>
-            <p className="mt-1 text-xs text-slate-300">{hud.cinematic.subtitle}</p>
+            <p className="mt-1 whitespace-pre-line text-xs text-slate-300">{hud.cinematic.subtitle}</p>
             <button
               type="button"
               onClick={onSkipCinematic}
@@ -98,23 +142,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             boxShadow: 'inset 0 0 90px rgba(245, 158, 11, 0.16)',
           }}
         />
-      )}
-
-      {/* Non-blocking Level Chapter Transition Banner */}
-      {hud.levelBanner && !hud.outOfBounds && (
-        <div className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-20 flex justify-center px-4">
-          <div
-            className="rounded-xl border border-cyan-400/40 px-4 py-2 sm:px-7 sm:py-3 text-center shadow-2xl"
-            style={{ backgroundColor: 'rgba(9, 15, 22, 0.88)' }}
-          >
-            <p className="font-display text-xs sm:text-base font-bold tracking-widest text-cyan-200 uppercase">
-              {hud.levelBanner.title}
-            </p>
-            <p className="mt-0.5 text-[11px] sm:text-xs tracking-wider text-slate-300">
-              {hud.levelBanner.subtitle}
-            </p>
-          </div>
-        </div>
       )}
 
       {/* Top Bar: Objective Tracker on left, Timeline + Pause/Audio on right */}
@@ -259,10 +286,19 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Interactive Tutorial Step Banner */}
       {hud.phase === 'tutorial' && hud.tutorial && !hud.outOfBounds && (
-        <div className="game-hud-tutorial relative z-10 flex justify-center">
-          <div
-            className="pointer-events-auto w-full max-w-sm sm:max-w-md rounded-xl border border-cyan-400/40 px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-xl"
-            style={{ backgroundColor: 'rgba(11, 18, 25, 0.9)' }}
+        <div
+          className="game-hud-tutorial pointer-events-none fixed inset-0 z-30 flex items-center justify-center"
+          style={{
+            paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+            paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+            paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+            paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+          }}
+        >
+          <section
+            aria-label="Unit calibration tutorial"
+            className="game-hud-tutorial-panel pointer-events-auto w-full max-w-lg overflow-hidden rounded-xl border border-cyan-400/40 px-3.5 py-3 shadow-2xl sm:px-5 sm:py-4"
+            style={{ backgroundColor: 'rgba(7, 14, 21, 0.96)' }}
           >
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs font-medium text-cyan-300 font-mono-tabular">
@@ -271,14 +307,14 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onSkipTutorial}
-                className="flex min-h-[36px] items-center gap-1 px-2 text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="flex min-h-11 items-center gap-1 px-2 text-xs text-slate-400 hover:text-white cursor-pointer"
               >
                 <SkipForward className="h-3 w-3" />
                 <span>Skip Tutorial</span>
               </button>
             </div>
 
-            <div className="mt-1 flex items-center gap-3">
+            <div className="mt-2 flex items-center gap-3">
               {touchActive ? (
                 <span className="rounded border border-cyan-300/45 bg-cyan-400/15 px-2.5 py-1 text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0">
                   {hud.tutorial.keyHint}
@@ -288,21 +324,52 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {hud.tutorial.keyHint}
                 </kbd>
               )}
-              <div>
+              <div className="min-w-0">
                 <p className="font-display text-xs sm:text-sm font-bold text-slate-50">
                   {hud.tutorial.title}
                 </p>
-                <p className="text-[11px] sm:text-xs text-slate-300">{hud.tutorial.instruction}</p>
+                <p className="text-[11px] leading-relaxed text-slate-300 sm:text-xs">
+                  {hud.tutorial.instruction}
+                </p>
               </div>
             </div>
 
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
               <div
                 className="h-full rounded-full bg-cyan-400 transition-transform duration-150 origin-left"
                 style={{ transform: `scaleX(${Math.max(0.05, hud.tutorial.progressRatio)})` }}
               />
             </div>
-          </div>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {hud.tutorial.stepIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={onPreviousTutorial}
+                    className="flex min-h-11 items-center gap-1 rounded-md border border-white/15 px-3 text-xs font-medium text-slate-200 hover:border-cyan-300/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Previous
+                  </button>
+                )}
+                {hud.tutorial.progressRatio >= 1 && hud.tutorial.stepIndex < hud.tutorial.totalSteps - 1 && (
+                  <button
+                    type="button"
+                    onClick={onNextTutorial}
+                    className="flex min-h-11 items-center gap-1 rounded-md bg-cyan-300 px-3 text-xs font-semibold text-slate-950 hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-500">
+                {hud.tutorial.progressRatio >= 1 || hud.tutorial.step === 'pause'
+                  ? 'Calibration sequence'
+                  : 'Complete this step to continue'}
+              </span>
+            </div>
+          </section>
         </div>
       )}
 

@@ -50,7 +50,7 @@ export type GamePhase =
   | 'paused'
   | 'ending'
   | 'ending_cinematic'
-  | 'credits';
+  | 'campaign_complete';
 
 export type LevelId = 'level1' | 'level2' | 'level3' | 'level4';
 
@@ -136,6 +136,14 @@ export interface TutorialHudState {
   progressRatio: number; // 0..1
 }
 
+export interface AreaDiscoveryHudState {
+  id: string;
+  title: string;
+  subtitle: string;
+  screenOpacity: number;
+  titleOpacity: number;
+}
+
 export interface IntroSubtitle {
   speaker: string;
   heading: string;
@@ -154,8 +162,12 @@ export interface LoadingHudState {
 
 export interface CinematicHudState {
   active: boolean;
+  kind: 'shot' | 'abilityUnlock';
+  abilityPhase?: 'animation' | 'announcement';
   title: string;
   subtitle: string;
+  body?: string;
+  opacity: number;
 }
 
 export interface EndingCinematicHudState {
@@ -178,7 +190,7 @@ export interface GameHudState {
 
   levelId: LevelId;
   levelLabel: string;
-  levelBanner: { title: string; subtitle: string } | null;
+  areaDiscovery: AreaDiscoveryHudState | null;
   cinematic: CinematicHudState | null;
 
   timeState: TimeState;

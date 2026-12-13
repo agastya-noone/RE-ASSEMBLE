@@ -64,17 +64,23 @@ export default defineConfig(() => {
               if (relativePath === 'service-worker.js' || relativePath.endsWith('.map')) continue;
               if (!allowedExtensions.has(path.extname(relativePath).toLowerCase())) continue;
 
+              const isBrandingIcon =
+                /^assets\/icons\/icon-(?:192|512|maskable-512)\.png$/i.test(relativePath);
+              const isStartupSplash = /^assets\/branding\/splash-screen\.png$/i.test(relativePath);
               const isEssential =
                 /(^|\/)index\.html$/i.test(relativePath)
                 || /\.(html|js|css|webmanifest)$/i.test(relativePath)
-                || /^reassemble-icon-\d+\.png$/i.test(relativePath);
+                || isBrandingIcon
+                || isStartupSplash;
               const priority = /\.(html|js|css|webmanifest)$/i.test(relativePath)
                 ? 0
-                : /^reassemble-icon-\d+\.png$/i.test(relativePath)
+                : isBrandingIcon
                   ? 1
-                  : /\.(mp3|mp4)$/i.test(relativePath)
+                  : isStartupSplash
                     ? 2
-                    : 3;
+                    : /\.(mp3|mp4)$/i.test(relativePath)
+                      ? 3
+                      : 4;
               files.push({
                 relativePath,
                 url: `/${relativePath}`,

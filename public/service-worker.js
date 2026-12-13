@@ -6,7 +6,13 @@ const CACHE_PREFIX = 'reassemble-static-';
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(ESSENTIAL_URLS);
+    await Promise.all(ESSENTIAL_URLS.map(async (url) => {
+      const response = await fetch(url, { cache: 'reload' });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch essential offline asset ${url}: ${response.status}`);
+      }
+      await cache.put(url, response);
+    }));
     await Promise.all(OPTIONAL_URLS.map(async (url) => {
       try {
         await cache.add(url);
@@ -102,13 +108,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   const isStaticAsset =
-    ['script', 'style', 'image', 'font', 'audio', 'video', 'worker'].includes(request.destination)
+    ['manifest', 'script', 'style', 'image', 'font', 'audio', 'video', 'worker'].includes(request.destination)
     || /^\/(assets|audio|videos)\//.test(url.pathname);
   if (!isStaticAsset) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(url.href) || await cache.match(request);
+    const versionedCacheKey = url.searchParams.has('v')
+      ? `${url.origin}${url.pathname}`
+      : null;
+    const cached = await cache.match(url.href)
+      || (versionedCacheKey ? await cache.match(versionedCacheKey) : null)
+      || await cache.match(request);
     if (cached) return respondWithRange(request, cached);
 
     try {
