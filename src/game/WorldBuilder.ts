@@ -8,6 +8,7 @@ import {
   type AnimatedRingEntry,
 } from './landmarks/EnvironmentBuilder';
 import { buildForgottenSectorArchitecture } from './landmarks/ForgottenSectorBuilder';
+import { buildFracturedRealityArchitecture } from './landmarks/FracturedRealityBuilder';
 import { buildLivingArchiveArchitecture } from './landmarks/LivingArchiveBuilder';
 import { buildPowerSurgeArchitecture } from './landmarks/PowerSurgeBuilder';
 import { buildPowerStationLandmark } from './landmarks/PowerStationBuilder';
@@ -180,6 +181,15 @@ export function buildAbandonedWorld(
   );
   worldGroup.add(
     buildLivingArchiveArchitecture(
+      mats,
+      collisions,
+      trackGeo,
+      localMaterials,
+      pulsingMeshes
+    )
+  );
+  worldGroup.add(
+    buildFracturedRealityArchitecture(
       mats,
       collisions,
       trackGeo,

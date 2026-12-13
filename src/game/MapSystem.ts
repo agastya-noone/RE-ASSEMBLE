@@ -56,6 +56,15 @@ export interface MapSnapshot {
     corePowered: boolean;
     recordingReconstructed: boolean;
   };
+  fracturedReality: {
+    entranceRestored: boolean;
+    hallRestored: boolean;
+    observatoryRestored: boolean;
+    anchorUnlocked: boolean;
+    bridgeRestored: boolean;
+    coreRestored: boolean;
+    stabilized: boolean;
+  };
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -148,9 +157,25 @@ const locations: MapLocation[] = [
   { id: 'la-recording-monument', level: 'level6', name: 'Research Recording 09-Delta', description: 'Use Temporal Scanner beside this monument once the Core is online.', x: 25.6, z: -101.2, kind: 'story', timeline: 'both', available: (p) => p.laCorePowered, completed: (p) => p.laRecordingReconstructed },
   { id: 'la-core-return-exit', level: 'level6', name: 'Archive Return Bulkhead', description: 'South shutter returning to the Observatory ramp toward The Origin Gate.', x: 30.5, z: -90.0, kind: 'exit', timeline: 'both', available: (p) => p.laRecordingReconstructed, completed: (p) => p.originGateOpened },
 
-  { id: 'origin-access-gate', level: 'level7', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Living Archive Core.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
-  { id: 'origin-archive', level: 'level7', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
-  { id: 'origin-interaction', level: 'level7', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'fr-entrance-array', level: 'level7', name: 'Distorted Entrance Array', description: 'Scan the misaligned frequency array and discharge Energy Pulse at the relay.', x: 37.0, z: -143.0, kind: 'puzzle', timeline: 'both', available: always, completed: (p) => p.frEntranceRestored },
+  { id: 'fr-suspended-hall', level: 'level7', name: 'The Suspended Hall', description: 'Elevated chasm crossed via Magnetic span decks.', x: 65.0, z: -150.0, kind: 'landmark', timeline: 'both', available: (p) => p.frEntranceRestored },
+  { id: 'fr-hall-span-1', level: 'level7', name: 'West Suspended Span Deck', description: 'Bridge deck for the West Chasm Span Socket.', x: 51.0, z: -140.2, kind: 'collectible', timeline: 'both', available: (p) => p.frEntranceRestored && !p.frHallSpan1Placed },
+  { id: 'fr-hall-span-2', level: 'level7', name: 'East Suspended Span Deck', description: 'Bridge deck on the central pier for the East Chasm Span Socket.', x: 65.0, z: -145.6, kind: 'collectible', timeline: 'both', available: (p) => p.frEntranceRestored && !p.frHallRestored },
+  { id: 'fr-observatory', level: 'level7', name: 'The Temporal Observatory', description: 'Observation array chamber unlocking the Temporal Anchor ability.', x: 76.0, z: -180.0, kind: 'landmark', timeline: 'both', available: (p) => p.frHallRestored },
+  { id: 'fr-obs-gimbal', level: 'level7', name: 'Harmonic Observatory Gimbal', description: 'Mount this gimbal in the central Astrolabe Socket before pulsing the console.', x: 86.2, z: -174.5, kind: 'collectible', timeline: 'both', available: (p) => p.frHallRestored && !p.frObservatoryMagnetPlaced },
+  { id: 'fr-anchor-cradle', level: 'level7', name: 'Temporal Anchor Matrix Cradle', description: 'Awakens the Temporal Anchor [T] ability once the Observatory is restored.', x: 64.8, z: -176.2, kind: 'story', timeline: 'both', available: (p) => p.frObservatoryRestored, completed: (p) => p.temporalAnchorUnlocked },
+  { id: 'fr-bridge-node', level: 'level7', name: 'Bridge Keystone Actuator', description: 'Slot into the Fractured Bridge abutment before applying Temporal Anchor.', x: 64.5, z: -189.0, kind: 'collectible', timeline: 'both', available: (p) => p.temporalAnchorUnlocked && !p.frBridgeMagnetPlaced },
+  { id: 'fr-fractured-bridge', level: 'level7', name: 'The Fractured Bridge', description: 'Scan, mount the Keystone, and cast Temporal Anchor [T] to cross west.', x: 55.0, z: -180.0, kind: 'puzzle', timeline: 'both', available: (p) => p.temporalAnchorUnlocked, completed: (p) => p.frBridgeRestored },
+  { id: 'fr-core-checkpoint', level: 'level7', name: 'Fracture Core Checkpoint', description: 'Checkpoint saved after crossing the stabilized Fractured Bridge.', x: 47.0, z: -180.0, kind: 'checkpoint', timeline: 'both', available: (p) => p.frBridgeRestored, completed: (p) => p.frBridgeRestored },
+  { id: 'fr-core-regulator', level: 'level7', name: 'Core Harmonic Regulator', description: 'Seat into the Fracture Core Socket before phase-locking with Temporal Anchor.', x: 44.2, z: -195.5, kind: 'collectible', timeline: 'both', available: (p) => p.frBridgeRestored && !p.frCoreMagnetPlaced },
+  { id: 'fr-fracture-core', level: 'level7', name: 'The Fracture Core', description: 'Scan, mount Regulator, cast Temporal Anchor [T], and discharge Energy Pulse [Q].', x: 36.0, z: -186.0, kind: 'puzzle', timeline: 'both', available: (p) => p.frBridgeRestored, completed: (p) => p.frCoreRestored },
+  { id: 'fr-control-console', level: 'level7', name: 'Stabilization Control Console', description: 'Master synchronizer stabilizing Level 7 and opening Sector 08 + Origin Gate.', x: 34.0, z: -216.0, kind: 'story', timeline: 'both', available: (p) => p.frCoreRestored, completed: (p) => p.fracturedRealityCompleted },
+  { id: 'fr-level8-gate', level: 'level7', name: 'Sector 08 Threshold', description: 'Bulkhead perimeter toward Level 8: Beyond the Walls.', x: 34.0, z: -228.0, kind: 'exit', timeline: 'both', available: (p) => p.level8GateOpened, completed: (p) => p.level8GateOpened },
+  { id: 'fr-return-skywalk', level: 'level7', name: 'West Return Skywalk', description: 'Direct elevated walkway south to Origin Plaza and The Origin Gate.', x: 18.2, z: -140.0, kind: 'exit', timeline: 'both', available: (p) => p.fracturedRealityCompleted, completed: (p) => p.originGateOpened },
+
+  { id: 'origin-access-gate', level: 'origin', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from Sector 07 Stabilization Control.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
+  { id: 'origin-archive', level: 'origin', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'origin-interaction', level: 'origin', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
 ];
 
 const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ: number; maxZ: number }> = {
@@ -160,7 +185,8 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level4: { name: 'THE FORGOTTEN SECTOR', minX: -78, maxX: -16, minZ: -52, maxZ: -19 },
   level5: { name: 'POWER SURGE', minX: 7, maxX: 90, minZ: -78, maxZ: -24 },
   level6: { name: 'THE LIVING ARCHIVE', minX: 18, maxX: 87, minZ: -138, maxZ: -72 },
-  level7: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
+  level7: { name: 'FRACTURED REALITY', minX: 14, maxX: 95, minZ: -241, maxZ: -131 },
+  origin: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
 export class MapSystem {
@@ -280,6 +306,15 @@ export class MapSystem {
         coreMagnetPlaced: input.progress.laCoreMagnetPlaced,
         corePowered: input.progress.laCorePowered,
         recordingReconstructed: input.progress.laRecordingReconstructed,
+      },
+      fracturedReality: {
+        entranceRestored: input.progress.frEntranceRestored,
+        hallRestored: input.progress.frHallRestored,
+        observatoryRestored: input.progress.frObservatoryRestored,
+        anchorUnlocked: input.progress.temporalAnchorUnlocked,
+        bridgeRestored: input.progress.frBridgeRestored,
+        coreRestored: input.progress.frCoreRestored,
+        stabilized: input.progress.fracturedRealityCompleted,
       },
     };
   }

@@ -8,6 +8,8 @@ export type MusicMood =
   | 'railway-restored'
   | 'substation'
   | 'substation-powered'
+  | 'fractured'
+  | 'fractured-stabilized'
   | 'origin'
   | 'restore'
   | 'destroy';
@@ -278,7 +280,7 @@ export class SoundEffects {
   }
 
   public vibrate(
-    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'scan' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
+    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'scan' | 'anchor' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
   ) {
     if (!this.settings.vibrationEnabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
       return;
@@ -291,6 +293,7 @@ export class SoundEffects {
       magnet: 14,
       pulse: [16, 20, 28],
       scan: [10, 18, 14, 18, 20],
+      anchor: [18, 22, 32],
       chrono: [12, 24, 12],
       puzzle: [18, 30, 22],
       checkpoint: [24, 35, 24],
@@ -597,6 +600,73 @@ export class SoundEffects {
         this.disconnectWhenEnded([osc], [gain]);
         osc.start(start);
         osc.stop(start + 0.76);
+      });
+    });
+  }
+
+  public playTemporalAnchor(lockedTarget = false) {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const base = ctx.createOscillator();
+      const lock = ctx.createOscillator();
+      const gain = ctx.createGain();
+      base.type = 'sine';
+      lock.type = 'triangle';
+      base.frequency.setValueAtTime(lockedTarget ? 220 : 180, now);
+      base.frequency.exponentialRampToValueAtTime(lockedTarget ? 110 : 95, now + 0.36);
+      lock.frequency.setValueAtTime(lockedTarget ? 523.25 : 360, now + 0.08);
+      lock.frequency.exponentialRampToValueAtTime(lockedTarget ? 783.99 : 290, now + 0.44);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(this.gainLevel(0.1), now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+      base.connect(gain);
+      lock.connect(gain);
+      gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([base, lock], [gain]);
+      base.start(now);
+      lock.start(now + 0.08);
+      base.stop(now + 0.58);
+      lock.stop(now + 0.54);
+    });
+  }
+
+  public playTemporalAnchorExpire() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.38);
+      gain.gain.setValueAtTime(this.gainLevel(0.07), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      osc.connect(gain);
+      gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([osc], [gain]);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    });
+  }
+
+  public playTemporalAnchorUnlock() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const chord = [261.63, 392.0, 523.25, 783.99];
+      chord.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const start = now + i * 0.22;
+        osc.frequency.setValueAtTime(freq * 0.85, start);
+        osc.frequency.exponentialRampToValueAtTime(freq, start + 0.55);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(this.gainLevel(0.085), start + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.95);
+        osc.connect(gain);
+        gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
+        osc.start(start);
+        osc.stop(start + 1.0);
       });
     });
   }

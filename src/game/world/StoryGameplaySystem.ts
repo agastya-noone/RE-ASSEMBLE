@@ -55,9 +55,24 @@ export interface TemporalScanTarget {
   onScan: () => void;
 }
 
+export interface TemporalAnchorTarget {
+  id: string;
+  label: string;
+  position: THREE.Vector3;
+  range: number;
+  duration: number;
+  isScanned: () => boolean;
+  isCompatible: () => boolean;
+  isPermanent: () => boolean;
+  onAnchorStart: () => void;
+  onAnchorExpire: () => void;
+  onNotScannedHint?: () => void;
+  onIncompatibleHint?: () => void;
+}
+
 export interface GameplayCallbacks {
   onStoryEvent: (title: string, description: string) => void;
-  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse' | 'scanner') => void;
+  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse' | 'scanner' | 'anchor') => void;
   onCheckpointReached: (checkpoint: CheckpointId) => void;
   onMilestoneCue: (
     cue:
@@ -76,6 +91,12 @@ export interface GameplayCallbacks {
       | 'la_memory_restored'
       | 'la_experiment_restored'
       | 'la_core_restored'
+      | 'fr_entrance_restored'
+      | 'fr_hall_restored'
+      | 'fr_observatory_restored'
+      | 'fr_bridge_restored'
+      | 'fr_core_restored'
+      | 'fr_stabilized'
       | 'origin_gate_open'
   ) => void;
   onTriggerEnding: () => void;
@@ -128,6 +149,7 @@ export class StoryGameplaySystem {
   public readonly magneticSockets: MagneticSocketEntry[] = [];
   public readonly pulseTargets: EnergyPulseTarget[] = [];
   public readonly scanTargets: TemporalScanTarget[] = [];
+  public readonly anchorTargets: TemporalAnchorTarget[] = [];
   public readonly interactables: InteractableTarget[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -228,6 +250,47 @@ export class StoryGameplaySystem {
   private readonly laCoreReturnDoorMesh: THREE.Mesh;
   private readonly laOriginBridgeBeam: THREE.Mesh;
 
+  // Level 7: Fractured Reality dynamic props, doors, floating debris & Temporal Anchor state
+  private readonly frEntranceBarrierMesh: THREE.Mesh;
+  private readonly frEntranceLightMat: THREE.MeshStandardMaterial;
+  private readonly frEntrancePulseMat: THREE.MeshStandardMaterial;
+  private readonly frEntranceGhostGroup = new THREE.Group();
+  private readonly frEntranceDebris: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[] = [];
+  private readonly frEntranceExitDoorMesh: THREE.Mesh;
+  private readonly frHallLightMat: THREE.MeshStandardMaterial;
+  private readonly frHallSpan1Group = new THREE.Group();
+  private readonly frHallSpan2Group = new THREE.Group();
+  private readonly frHallSafetyWest = new THREE.Group();
+  private readonly frHallSafetyCenter = new THREE.Group();
+  private readonly frHallDebris: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[] = [];
+  private readonly frHallExitDoorMesh: THREE.Mesh;
+  private readonly frObsLightMat: THREE.MeshStandardMaterial;
+  private readonly frObsPulseMat: THREE.MeshStandardMaterial;
+  private readonly frObsGhostGroup = new THREE.Group();
+  private readonly frObsAstrolabeGroup = new THREE.Group();
+  private readonly frObsCradleMat: THREE.MeshStandardMaterial;
+  private readonly frObsDebris: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[] = [];
+  private readonly frBridgeGhostGroup = new THREE.Group();
+  private readonly frBridgePhaseGroup = new THREE.Group();
+  private readonly frBridgeSolidGroup = new THREE.Group();
+  private readonly frBridgeSafetyBarrier = new THREE.Group();
+  private readonly frBridgeAnchorHalo: THREE.Mesh;
+  private readonly frCoreLightMat: THREE.MeshStandardMaterial;
+  private readonly frCorePulseMat: THREE.MeshStandardMaterial;
+  private readonly frCoreGhostGroup = new THREE.Group();
+  private readonly frCoreVesselOrb: THREE.Mesh;
+  private readonly frCoreRing1: THREE.Mesh;
+  private readonly frCoreRing2: THREE.Mesh;
+  private readonly frCoreAnchorHalo: THREE.Mesh;
+  private readonly frCoreDebris: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[] = [];
+  private readonly frCoreExitDoorMesh: THREE.Mesh;
+  private readonly frControlLightMat: THREE.MeshStandardMaterial;
+  private readonly frControlHoloGroup = new THREE.Group();
+  private readonly frLevel8DoorMesh: THREE.Mesh;
+  private readonly frLevel8ShieldMesh: THREE.Mesh;
+  private readonly frReturnDoorMesh: THREE.Mesh;
+  private readonly frOriginSkywalkBeam: THREE.Mesh;
+
   // Dynamic colliders toggled by timeline / puzzles
   private readonly level1ExitCollider: BoxCollider;
   private readonly railBridgeCollider: BoxCollider;
@@ -253,12 +316,33 @@ export class StoryGameplaySystem {
   private readonly laMemoryExitDoorCollider: BoxCollider;
   private readonly laExperimentExitDoorCollider: BoxCollider;
   private readonly laCoreReturnDoorCollider: BoxCollider;
+  private readonly frEntranceGateCollider: BoxCollider;
+  private readonly frEntranceExitDoorCollider: BoxCollider;
+  private readonly frHallSpan1Collider: BoxCollider;
+  private readonly frHallSpan2Collider: BoxCollider;
+  private readonly frHallSafetyWestCollider: BoxCollider;
+  private readonly frHallSafetyCenterCollider: BoxCollider;
+  private readonly frHallExitDoorCollider: BoxCollider;
+  private readonly frBridgeWalkCollider: BoxCollider;
+  private readonly frBridgeSafetyCollider: BoxCollider;
+  private readonly frCoreExitDoorCollider: BoxCollider;
+  private readonly frLevel8DoorCollider: BoxCollider;
+  private readonly frLevel8ShieldCollider: BoxCollider;
+  private readonly frReturnDoorCollider: BoxCollider;
 
   // Origin door references found from scene world group
   private doorLeft: THREE.Object3D | null = null;
   private doorRight: THREE.Object3D | null = null;
   private originSpireCore: THREE.Object3D | null = null;
   private doorOpenProgress = 0;
+
+  // Temporal Anchor runtime state
+  private activeAnchorId: string | null = null;
+  private activeAnchorLabel = '';
+  private activeAnchorRemaining = 0;
+  private activeAnchorDuration = 0;
+  private frBridgeAnchored = false;
+  private frCoreAnchored = false;
 
   // Cached objective & ending visual state
   private timeState: TimeState = 'present';
@@ -2778,22 +2862,21 @@ export class StoryGameplaySystem {
         era: 'Final Archival Log · Pre-Collapse',
         summary: 'Experimental temporal stabilization inside The Origin caused cascading reality fractures.',
         diagnosis:
-          '"When Project CHRONO-LATTICE reached critical harmonic load, The Origin did not shut down — space-time fractured into unsynchronized layers. WARNING: Level 7 Resonance detected — FRACTURED REALITY."',
-        nextAction: 'Archive restored and Origin Gate unlocked! Take the unsealed south return shutter back through the Observatory ramp down to Origin Plaza.',
+          '"When Project CHRONO-LATTICE reached critical harmonic load, The Origin did not shut down — space-time fractured into unsynchronized layers. WARNING: Northern Chamber unsealed — Level 7: FRACTURED REALITY."',
+        nextAction: 'The northern bulkhead in Experimental Records is unsealed! Head north into Level 7: Fractured Reality.',
         resolved: true,
       }),
       onScan: () => {
         if (!this.progress.laRecordingReconstructed) {
           this.progress.laRecordingReconstructed = true;
           this.progress.livingArchiveCompleted = true;
-          this.progress.originGateOpened = true;
-          this.callbacks.onCheckpointReached('origin_gate');
+          this.progress.frEntranceUnlocked = true;
+          this.callbacks.onCheckpointReached('fractured_reality');
           this.callbacks.onPuzzleSolvedSound();
           this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onMilestoneCue('origin_gate_open');
           this.callbacks.onStoryEvent(
-            'Archive Recording Reconstructed · Origin Gate Unlocked!',
-            '"CHRONO-LATTICE overloads fractured time itself... echoes bleed across layers toward FRACTURED REALITY." Full harmonic energy surges from The Archive Core across the chasm into The Origin Gate! Exit south via the Return Bulkhead and descend onto Origin Plaza.'
+            'Archive Recording Reconstructed · Fractured Reality Unsealed!',
+            '"CHRONO-LATTICE overloads tore open an experimental chamber to the north..." The northern security seal in Experimental Records drops! Step north into Level 7: Fractured Reality.'
           );
           this.syncWorldToProgress();
         }
@@ -2835,7 +2918,1014 @@ export class StoryGameplaySystem {
     }
 
     // =========================================================================
-    // 9. LEVEL 7: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
+    // 8B. LEVEL 7: FRACTURED REALITY — TEMPORAL ANCHOR & 5 PUZZLES
+    // =========================================================================
+    const FR_Y = 2.65;
+
+    const addFloatingDebrisSet = (
+      list: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[],
+      entries: readonly [number, number, number, number, number, number][]
+    ) => {
+      const shardGeo = track(new THREE.BoxGeometry(0.95, 0.24, 0.65));
+      for (let i = 0; i < entries.length; i++) {
+        const [fx, fy, fz, sx, sy, sz] = entries[i];
+        const shard = new THREE.Mesh(shardGeo, mats.steelDark);
+        shard.position.set(fx, fy, fz);
+        this.root.add(shard);
+        list.push({
+          mesh: shard,
+          floatPos: new THREE.Vector3(fx, fy, fz),
+          settledPos: new THREE.Vector3(sx, sy, sz),
+          phase: i * 1.15,
+        });
+      }
+    };
+
+    // Entrance Seal from Level 6 Experimental Records (x = 37.0, z = -134.45)
+    this.frEntranceBarrierMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.0, 4.4, 0.45)),
+      barrierAmberMat
+    );
+    this.frEntranceBarrierMesh.position.set(37.0, FR_Y + 2.2, -134.45);
+    this.root.add(this.frEntranceBarrierMesh);
+    this.frEntranceGateCollider = {
+      id: 'fr-entrance-gate',
+      minX: 33.4,
+      maxX: 40.6,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -134.9,
+      maxZ: -134.0,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frEntranceGateCollider);
+
+    // AREA A: THE DISTORTED ENTRANCE — Puzzle 1 (Temporal Scanner + Energy Pulse)
+    this.frEntranceLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.3,
+      })
+    );
+    this.frEntrancePulseMat = trackMat(mats.amberBeacon.clone());
+    for (const ax of [28.4, 45.2]) {
+      const strip = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 1.8, 12.0)), this.frEntranceLightMat);
+      strip.position.set(ax, FR_Y + 2.3, -145.0);
+      this.root.add(strip);
+    }
+
+    addFloatingDebrisSet(this.frEntranceDebris, [
+      [32.2, FR_Y + 2.4, -140.5, 29.2, FR_Y + 0.14, -140.5],
+      [41.4, FR_Y + 2.8, -141.5, 29.2, FR_Y + 0.14, -143.5],
+      [33.5, FR_Y + 2.2, -149.8, 29.2, FR_Y + 0.14, -148.5],
+      [40.6, FR_Y + 2.6, -152.2, 44.2, FR_Y + 0.14, -153.2],
+    ]);
+
+    const frEntScanPed = createFloorTerminal(37.0, FR_Y, -143.0, mats, track, this.frEntranceLightMat);
+    this.root.add(frEntScanPed);
+    this.collisions.addCylinder({
+      id: 'fr-ent-scan-col',
+      x: 37.0,
+      z: -143.0,
+      radius: 0.56,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.0,
+    });
+
+    this.frEntranceGhostGroup.position.set(37.0, FR_Y + 2.1, -143.0);
+    this.frEntranceGhostGroup.add(
+      laGhostOutline(track(new THREE.TorusGeometry(1.15, 0.08, 8, 22))),
+      laGhostOutline(track(new THREE.OctahedronGeometry(0.46, 1)))
+    );
+    this.frEntranceGhostGroup.visible = false;
+    this.root.add(this.frEntranceGhostGroup);
+
+    this.scanTargets.push({
+      id: 'scan-fr-entrance',
+      title: 'Distorted Entrance Conduit Array',
+      era: 'Historical Layer · Pre-Fracture Calibration',
+      position: new THREE.Vector3(37.0, FR_Y + 1.2, -143.0),
+      range: 7.0,
+      ghostGroup: this.frEntranceGhostGroup,
+      isAvailable: () =>
+        this.progress.frEntranceUnlocked ||
+        this.progress.livingArchiveCompleted ||
+        this.progress.laRecordingReconstructed,
+      isResolved: () => this.progress.frEntranceRestored,
+      getInspection: () => ({
+        id: 'scan-fr-entrance',
+        title: 'Entrance Phase Alignment Array',
+        era: 'Chamber 07-A · Temporal Calibration Log',
+        summary: 'Entrance gate interlock oscillates between mismatched frequency states.',
+        diagnosis: this.progress.frEntranceRestored
+          ? 'Resonance frequency locked. East bulkhead into The Suspended Hall is open.'
+          : 'Historical scan isolates carrier frequency 44.8 Hz on the east Relay Pylon.',
+        nextAction: this.progress.frEntranceRestored
+          ? 'Step east into The Suspended Hall.'
+          : 'Discharge an Energy Pulse beside the Entrance Relay Pylon to synchronize the chamber.',
+        resolved: this.progress.frEntranceRestored,
+      }),
+      onScan: () => {
+        const first = !this.progress.frEntranceScanned;
+        this.progress.frEntranceScanned = true;
+        if (first) this.callbacks.onPuzzleSolvedSound();
+        this.syncWorldToProgress();
+      },
+    });
+
+    const frEntPulseTerm = createFloorTerminal(42.2, FR_Y, -146.5, mats, track, this.frEntrancePulseMat);
+    const frEntDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.45, 0.06, 8, 20)), this.frEntrancePulseMat);
+    frEntDish.position.set(0, 1.82, 0);
+    frEntPulseTerm.add(frEntDish);
+    frEntPulseTerm.rotation.y = -Math.PI * 0.5;
+    this.root.add(frEntPulseTerm);
+    this.collisions.addCylinder({
+      id: 'fr-ent-pulse-col',
+      x: 42.2,
+      z: -146.5,
+      radius: 0.56,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.1,
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-fr-entrance',
+      label: 'Entrance Frequency Relay',
+      position: new THREE.Vector3(42.2, FR_Y + 1.2, -146.5),
+      range: 6.4,
+      isCompatible: () => this.progress.energyPulseUnlocked && this.progress.frEntranceScanned,
+      isActivated: () => this.progress.frEntranceRestored,
+      onPulse: () => {
+        this.progress.frEntranceRestored = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('fr_entrance_restored');
+        this.callbacks.onStoryEvent(
+          'Distorted Entrance Stabilized',
+          'Drifting debris settles and cyan illumination returns! Proceed east into The Suspended Hall.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Entrance Relay Out of Phase',
+          this.touchUi
+            ? 'Scan the central Distorted Entrance Conduit Array with Temporal Scanner first to identify its historical frequency.'
+            : 'Scan the central Distorted Entrance Conduit Array [V] first to identify its historical frequency.'
+        );
+      },
+    });
+
+    this.frEntranceExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 8.0)),
+      mats.steelDark
+    );
+    this.frEntranceExitDoorMesh.position.set(46.0, FR_Y + 2.2, -147.0);
+    this.root.add(this.frEntranceExitDoorMesh);
+    this.frEntranceExitDoorCollider = {
+      id: 'fr-entrance-exit-door',
+      minX: 45.5,
+      maxX: 46.5,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -151.1,
+      maxZ: -142.9,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frEntranceExitDoorCollider);
+
+    // AREA B: THE SUSPENDED HALL — Puzzle 2 (Magnetic Repositioning Route)
+    this.frHallLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.28,
+      })
+    );
+    for (const lx of [51.0, 65.0, 79.0]) {
+      const beamStrip = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.16, 18.0)), this.frHallLightMat);
+      beamStrip.position.set(lx, FR_Y + 5.8, -151.0);
+      this.root.add(beamStrip);
+    }
+
+    addFloatingDebrisSet(this.frHallDebris, [
+      [58.5, FR_Y + 2.6, -158.0, 54.4, FR_Y + 0.14, -162.5],
+      [63.2, FR_Y + 3.1, -140.5, 65.0, FR_Y + 0.14, -145.2],
+      [70.8, FR_Y + 2.9, -158.5, 75.5, FR_Y + 0.14, -162.5],
+      [71.2, FR_Y + 2.4, -141.0, 75.5, FR_Y + 0.14, -138.0],
+    ]);
+
+    const addMagneticSpanDeck = (id: string, label: string, x: number, z: number) => {
+      const g = new THREE.Group();
+      g.position.set(x, FR_Y, z);
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(1.8, 0.42, 1.8)), mats.industrialTeal);
+      deck.position.y = 0.24;
+      deck.castShadow = true;
+      const rim = new THREE.Mesh(track(new THREE.BoxGeometry(1.92, 0.14, 1.92)), activeCyanMat);
+      rim.position.y = 0.46;
+      g.add(deck, rim);
+      this.root.add(g);
+
+      const collider: BoxCollider = {
+        id: `mag-${id}`,
+        minX: x - 0.9,
+        maxX: x + 0.9,
+        minY: FR_Y - 0.2,
+        maxY: FR_Y + 0.55,
+        minZ: z - 0.9,
+        maxZ: z + 0.9,
+        enabled: true,
+      };
+      this.collisions.addBox(collider);
+      this.magneticObjects.push({
+        id,
+        label,
+        kind: 'platform',
+        mesh: g,
+        collider,
+        homePos: new THREE.Vector3(x, FR_Y, z),
+        halfSize: 0.9,
+      });
+    };
+
+    addMagneticSpanDeck('fr-hall-span-1', 'West Suspended Span Deck', 51.0, -140.2);
+    addMagneticSpanDeck('fr-hall-span-2', 'East Suspended Span Deck', 65.0, -145.6);
+    addPsSocket('socket-fr-hall-1', 'West Chasm Span Socket', 59.0, FR_Y, -150.0);
+    addPsSocket('socket-fr-hall-2', 'East Chasm Span Socket', 71.0, FR_Y, -150.0);
+
+    const buildWalkableSpanVisual = (target: THREE.Group, cx: number) => {
+      target.position.set(cx, FR_Y, -150.0);
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(6.6, 0.34, 5.2)), mats.industrialTeal);
+      deck.position.y = -0.15;
+      deck.receiveShadow = true;
+      target.add(deck);
+      for (const rz of [-2.45, 2.45]) {
+        const rail = new THREE.Mesh(track(new THREE.BoxGeometry(6.5, 0.12, 0.18)), activeCyanMat);
+        rail.position.set(0, 0.12, rz);
+        target.add(rail);
+      }
+      target.visible = false;
+      this.root.add(target);
+    };
+    buildWalkableSpanVisual(this.frHallSpan1Group, 59.0);
+    buildWalkableSpanVisual(this.frHallSpan2Group, 71.0);
+
+    this.frHallSpan1Collider = {
+      id: 'fr-hall-span-1-walk',
+      minX: 55.6,
+      maxX: 62.4,
+      minY: FR_Y - 0.6,
+      maxY: FR_Y + 0.04,
+      minZ: -152.7,
+      maxZ: -147.3,
+      walkable: true,
+      enabled: false,
+    };
+    this.frHallSpan2Collider = {
+      id: 'fr-hall-span-2-walk',
+      minX: 67.6,
+      maxX: 74.4,
+      minY: FR_Y - 0.6,
+      maxY: FR_Y + 0.04,
+      minZ: -152.7,
+      maxZ: -147.3,
+      walkable: true,
+      enabled: false,
+    };
+    this.collisions.addBox(this.frHallSpan1Collider,);
+    this.collisions.addBox(this.frHallSpan2Collider);
+
+    // Chasm edge safety barriers before bridges deploy
+    this.frHallSafetyWest.position.set(55.85, FR_Y + 0.65, -150.0);
+    this.frHallSafetyWest.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 1.3, 5.4)), barrierAmberMat));
+    this.root.add(this.frHallSafetyWest);
+    this.frHallSafetyWestCollider = {
+      id: 'fr-hall-safety-west',
+      minX: 55.6,
+      maxX: 56.1,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.2,
+      minZ: -152.8,
+      maxZ: -147.2,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frHallSafetyWestCollider);
+
+    this.frHallSafetyCenter.position.set(68.15, FR_Y + 0.65, -150.0);
+    this.frHallSafetyCenter.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 1.3, 5.4)), barrierAmberMat));
+    this.root.add(this.frHallSafetyCenter);
+    this.frHallSafetyCenterCollider = {
+      id: 'fr-hall-safety-center',
+      minX: 67.9,
+      maxX: 68.4,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.2,
+      minZ: -152.8,
+      maxZ: -147.2,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frHallSafetyCenterCollider);
+
+    this.frHallExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.0, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.frHallExitDoorMesh.position.set(79.0, FR_Y + 2.2, -166.0);
+    this.root.add(this.frHallExitDoorMesh);
+    this.frHallExitDoorCollider = {
+      id: 'fr-hall-exit-door',
+      minX: 75.4,
+      maxX: 82.6,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -166.5,
+      maxZ: -165.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frHallExitDoorCollider);
+
+    // AREA C: THE TEMPORAL OBSERVATORY — Puzzle 3 (Scanner + Magnet + Pulse) & Temporal Anchor Unlock
+    const OBS_Y = FR_Y + 0.2;
+    this.frObsLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.1,
+        roughness: 0.26,
+      })
+    );
+    this.frObsPulseMat = trackMat(mats.amberBeacon.clone());
+    for (const [px, pz] of [
+      [65.5, -170.5],
+      [86.5, -170.5],
+      [65.5, -189.5],
+      [86.5, -189.5],
+    ] as const) {
+      const strip = new THREE.Mesh(track(new THREE.BoxGeometry(1.5, 0.24, 1.5)), this.frObsLightMat);
+      strip.position.set(px, FR_Y + 1.85, pz);
+      this.root.add(strip);
+    }
+
+    addFloatingDebrisSet(this.frObsDebris, [
+      [69.5, FR_Y + 2.8, -172.0, 62.5, FR_Y + 0.14, -170.5],
+      [83.2, FR_Y + 2.5, -173.5, 89.0, FR_Y + 0.14, -170.5],
+      [82.8, FR_Y + 3.0, -186.5, 89.0, FR_Y + 0.14, -189.5],
+      [68.4, FR_Y + 2.7, -188.0, 62.5, FR_Y + 0.14, -189.5],
+    ]);
+
+    addPsConnectorModule('fr-obs-gimbal', 'Harmonic Observatory Gimbal', 'coupling', 86.2, FR_Y, -174.5, 0x3894b3);
+    addPsSocket('socket-fr-observatory', 'Observatory Array Core Socket', 76.0, OBS_Y, -180.0);
+
+    this.frObsGhostGroup.position.set(76.0, OBS_Y + 0.15, -180.0);
+    const obsGhostRing1 = laGhostOutline(track(new THREE.TorusGeometry(1.75, 0.08, 8, 24)));
+    obsGhostRing1.position.y = 2.15;
+    const obsGhostRing2 = laGhostOutline(track(new THREE.TorusGeometry(2.3, 0.06, 8, 24)));
+    obsGhostRing2.position.y = 2.15;
+    obsGhostRing2.rotation.x = Math.PI / 2;
+    this.frObsGhostGroup.add(
+      laGhostOutline(track(new THREE.CylinderGeometry(0.55, 0.72, 1.4, 8))),
+      obsGhostRing1,
+      obsGhostRing2
+    );
+    this.frObsGhostGroup.visible = false;
+    this.root.add(this.frObsGhostGroup);
+
+    this.frObsAstrolabeGroup.position.set(76.0, OBS_Y + 2.25, -180.0);
+    this.frObsAstrolabeGroup.add(
+      new THREE.Mesh(track(new THREE.OctahedronGeometry(0.68, 1)), activeCyanMat),
+      new THREE.Mesh(track(new THREE.TorusGeometry(1.65, 0.085, 8, 28)), activeCyanMat),
+      new THREE.Mesh(track(new THREE.TorusGeometry(2.2, 0.07, 8, 28)), this.frObsLightMat)
+    );
+    this.frObsAstrolabeGroup.visible = false;
+    this.root.add(this.frObsAstrolabeGroup);
+
+    this.scanTargets.push({
+      id: 'scan-fr-observatory',
+      title: 'Temporal Observatory Astrolabe',
+      era: 'Chamber 07-C · Observation Array Schematic',
+      position: new THREE.Vector3(76.0, OBS_Y + 1.2, -180.0),
+      range: 7.5,
+      ghostGroup: this.frObsGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked,
+      isResolved: () => this.progress.frObservatoryRestored,
+      getInspection: () => ({
+        id: 'scan-fr-observatory',
+        title: 'Temporal Observatory Array',
+        era: 'Experimental Array · Cycle 21 Schematic',
+        summary: 'Damaged temporal astrolabe requires gimbal reconstruction and capacitor ignition.',
+        diagnosis: this.progress.frObservatoryRestored
+          ? 'Observatory machinery online and feeding the Temporal Anchor Cradle.'
+          : 'Blueprint identifies detached Harmonic Observatory Gimbal near the east overlook and an adjacent Relay Console.',
+        nextAction: this.progress.frObservatoryRestored
+          ? 'Synchronize the Temporal Anchor Matrix Cradle near the west overlook.'
+          : !this.progress.frObservatoryMagnetPlaced
+            ? '1) Seat the Harmonic Gimbal with Magnet. 2) Energize the Observatory Console with Energy Pulse.'
+            : 'Discharge an Energy Pulse beside the Observatory Console to restore the machinery.',
+        resolved: this.progress.frObservatoryRestored,
+      }),
+      onScan: () => {
+        const first = !this.progress.frObservatoryScanned;
+        this.progress.frObservatoryScanned = true;
+        if (first) this.callbacks.onPuzzleSolvedSound();
+        this.syncWorldToProgress();
+      },
+    });
+
+    const frObsPulseTerm = createFloorTerminal(70.5, FR_Y, -184.0, mats, track, this.frObsPulseMat);
+    const frObsDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.45, 0.06, 8, 20)), this.frObsPulseMat);
+    frObsDish.position.set(0, 1.82, 0);
+    frObsPulseTerm.add(frObsDish);
+    frObsPulseTerm.rotation.y = Math.PI * 0.35;
+    this.root.add(frObsPulseTerm);
+    this.collisions.addCylinder({
+      id: 'fr-obs-term-col',
+      x: 70.5,
+      z: -184.0,
+      radius: 0.56,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.1,
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-fr-observatory',
+      label: 'Observatory Synchronization Console',
+      position: new THREE.Vector3(70.5, FR_Y + 1.2, -184.0),
+      range: 6.4,
+      isCompatible: () =>
+        this.progress.energyPulseUnlocked &&
+        this.progress.frObservatoryScanned &&
+        this.progress.frObservatoryMagnetPlaced,
+      isActivated: () => this.progress.frObservatoryRestored,
+      onPulse: () => {
+        this.progress.frObservatoryRestored = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('fr_observatory_restored');
+        this.callbacks.onStoryEvent(
+          'Observatory Machinery Restored!',
+          'The holographic astrolabe turns steadily and illuminates the Temporal Anchor Matrix Cradle beside the west overlook.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Observatory Array Uncalibrated',
+          !this.progress.frObservatoryScanned
+            ? 'Scan the central Observatory Astrolabe first with Temporal Scanner.'
+            : 'Use Magnet to seat the Harmonic Observatory Gimbal into the central socket first.'
+        );
+      },
+    });
+
+    // Temporal Anchor Unlock Cradle near West Bridge Overlook (64.8, FR_Y, -176.2)
+    this.frObsCradleMat = trackMat(activeCyanMat.clone());
+    const anchorCradle = createFloorTerminal(64.8, FR_Y, -176.2, mats, track, this.frObsCradleMat);
+    const anchorOrb = new THREE.Mesh(track(new THREE.TorusGeometry(0.36, 0.06, 8, 22)), this.frObsCradleMat);
+    anchorOrb.position.set(0, 1.85, 0);
+    anchorCradle.add(anchorOrb);
+    this.root.add(anchorCradle);
+    this.collisions.addCylinder({
+      id: 'fr-anchor-cradle-col',
+      x: 64.8,
+      z: -176.2,
+      radius: 0.62,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.2,
+    });
+    this.interactables.push({
+      id: 'fr-unlock-temporal-anchor',
+      label: 'Synchronize Temporal Anchor Emitter',
+      title: 'Temporal Observatory · Anchor Containment Matrix',
+      description: 'Awaken the Temporal Anchor module to temporarily stabilize fractured objects in scanned states.',
+      position: new THREE.Vector3(64.8, FR_Y + 1.2, -176.2),
+      radius: 3.3,
+      activated: false,
+      isAvailable: () => this.progress.frObservatoryRestored && !this.progress.temporalAnchorUnlocked,
+      onActivate: () => {
+        this.progress.temporalAnchorUnlocked = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onUnlockAbility('anchor');
+        this.syncWorldToProgress();
+      },
+    });
+
+    // PUZZLE 4: THE FRACTURED BRIDGE (x = 50..60, z = -183.5..-176.5) — Scan + Magnet + Temporal Anchor
+    addPsConnectorModule('fr-bridge-node', 'Bridge Keystone Actuator', 'coupling', 64.5, FR_Y, -189.0, 0x3b86a8);
+    addPsSocket('socket-fr-bridge', 'Fractured Bridge Abutment Socket', 59.0, FR_Y, -180.0);
+
+    // Ghost bridge wireframe revealed by Temporal Scanner
+    this.frBridgeGhostGroup.position.set(55.0, FR_Y, -180.0);
+    this.frBridgeGhostGroup.add(laGhostOutline(track(new THREE.BoxGeometry(10.0, 0.34, 5.8))));
+    this.frBridgeGhostGroup.visible = false;
+    this.root.add(this.frBridgeGhostGroup);
+
+    // Unstable phasing holographic ribs once Keystone is seated (before Temporal Anchor stabilizes)
+    this.frBridgePhaseGroup.position.set(55.0, FR_Y, -180.0);
+    for (const bx of [-3.6, -1.2, 1.2, 3.6]) {
+      const rib = new THREE.Mesh(track(new THREE.BoxGeometry(1.5, 0.22, 5.2)), laHoloGhostMat);
+      rib.position.x = bx;
+      this.frBridgePhaseGroup.add(rib);
+    }
+    this.frBridgePhaseGroup.visible = false;
+    this.root.add(this.frBridgePhaseGroup);
+
+    // Solid walkable cyan bridge when Temporal Anchor active or permanently restored
+    this.frBridgeSolidGroup.position.set(55.0, FR_Y, -180.0);
+    const solidDeck = new THREE.Mesh(track(new THREE.BoxGeometry(10.6, 0.36, 6.0)), mats.industrialTeal);
+    solidDeck.position.y = -0.16;
+    solidDeck.receiveShadow = true;
+    this.frBridgeSolidGroup.add(solidDeck);
+    for (const rz of [-2.85, 2.85]) {
+      const rail = new THREE.Mesh(track(new THREE.BoxGeometry(10.5, 0.14, 0.18)), activeCyanMat);
+      rail.position.set(0, 0.12, rz);
+      this.frBridgeSolidGroup.add(rail);
+    }
+    this.frBridgeSolidGroup.visible = false;
+    this.root.add(this.frBridgeSolidGroup);
+
+    this.frBridgeAnchorHalo = new THREE.Mesh(
+      track(new THREE.TorusGeometry(3.4, 0.12, 8, 32)),
+      activeCyanMat
+    );
+    this.frBridgeAnchorHalo.rotation.x = Math.PI / 2;
+    this.frBridgeAnchorHalo.position.set(55.0, FR_Y + 0.45, -180.0);
+    this.frBridgeAnchorHalo.visible = false;
+    this.root.add(this.frBridgeAnchorHalo);
+
+    this.frBridgeWalkCollider = {
+      id: 'fr-fractured-bridge-walk',
+      minX: 49.4,
+      maxX: 60.6,
+      minY: FR_Y - 0.6,
+      maxY: FR_Y + 0.04,
+      minZ: -183.3,
+      maxZ: -176.7,
+      walkable: true,
+      enabled: false,
+    };
+    this.collisions.addBox(this.frBridgeWalkCollider);
+
+    this.frBridgeSafetyBarrier.position.set(59.75, FR_Y + 0.7, -180.0);
+    this.frBridgeSafetyBarrier.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 1.4, 6.6)), barrierAmberMat));
+    this.root.add(this.frBridgeSafetyBarrier);
+    this.frBridgeSafetyCollider = {
+      id: 'fr-bridge-safety',
+      minX: 59.5,
+      maxX: 60.0,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.4,
+      minZ: -183.4,
+      maxZ: -176.6,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frBridgeSafetyCollider);
+
+    this.scanTargets.push({
+      id: 'scan-fr-bridge',
+      title: 'The Fractured Bridge',
+      era: 'Historical Layer · Bridge Span 07-CD',
+      position: new THREE.Vector3(60.5, FR_Y + 1.2, -180.0),
+      range: 8.5,
+      ghostGroup: this.frBridgeGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked,
+      isResolved: () => this.progress.frBridgeRestored,
+      getInspection: () => ({
+        id: 'scan-fr-bridge',
+        title: 'Fractured Bridge Structural Echo',
+        era: 'Span 07-CD · Temporal Collapse Trace',
+        summary: 'Span deck fractured mid-collapse and lost its east Keystone Actuator.',
+        diagnosis: this.progress.frBridgeRestored
+          ? 'Bridge permanently locked into sync after crossing into The Fracture Core.'
+          : 'Scan reveals intact bridge alignment. Seat the Bridge Keystone Actuator, then stabilize with Temporal Anchor [T] to cross.',
+        nextAction: this.progress.frBridgeRestored
+          ? 'Cross freely between the Observatory and Fracture Core.'
+          : !this.progress.frBridgeMagnetPlaced
+            ? '1) Seat Bridge Keystone Actuator with Magnet. 2) Stabilize span with Temporal Anchor [T].'
+            : 'Activate Temporal Anchor [T] beside the abutment and cross west before stabilization expires!',
+        resolved: this.progress.frBridgeRestored,
+      }),
+      onScan: () => {
+        const first = !this.progress.frBridgeScanned;
+        this.progress.frBridgeScanned = true;
+        if (first) this.callbacks.onPuzzleSolvedSound();
+        this.syncWorldToProgress();
+      },
+    });
+
+    this.anchorTargets.push({
+      id: 'anchor-fr-bridge',
+      label: 'Fractured Bridge',
+      position: new THREE.Vector3(58.5, FR_Y + 1.0, -180.0),
+      range: 11.5,
+      duration: 15.0,
+      isScanned: () => this.progress.frBridgeScanned,
+      isCompatible: () => this.progress.frBridgeMagnetPlaced,
+      isPermanent: () => this.progress.frBridgeRestored,
+      onAnchorStart: () => {
+        this.frBridgeAnchored = true;
+        this.callbacks.onStoryEvent(
+          'Temporal Anchor Active · Bridge Stabilized (15s)',
+          'The reconstructed bridge holds solid! Cross west into The Fracture Core before the temporal field decays.'
+        );
+      },
+      onAnchorExpire: () => {
+        this.frBridgeAnchored = false;
+        if (!this.progress.frBridgeRestored) {
+          this.callbacks.onStoryEvent(
+            'Temporal Anchor Expired',
+            'The Fractured Bridge slipped back out of phase. Use Temporal Anchor [T] again near the abutment to re-stabilize it.'
+          );
+        }
+      },
+      onNotScannedHint: () => {
+        this.callbacks.onStoryEvent(
+          'Historical Pattern Unknown',
+          this.touchUi
+            ? 'Scan the Fractured Bridge first with Temporal Scanner before applying Temporal Anchor.'
+            : 'Scan the Fractured Bridge [V] first to identify its historical state before applying Temporal Anchor [T].'
+        );
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Bridge Hardware Missing',
+          'Use Magnet to seat the Bridge Keystone Actuator into the east abutment socket before anchoring.'
+        );
+      },
+    });
+
+    // AREA D: THE FRACTURE CORE — Puzzle 5 (All 4 Abilities: Scan + Magnet + Anchor + Pulse)
+    const FRC_Y = FR_Y + 0.2;
+    this.frCoreLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.14,
+        roughness: 0.22,
+      })
+    );
+    this.frCorePulseMat = trackMat(mats.amberBeacon.clone());
+
+    const frcPed = new THREE.Mesh(track(new THREE.CylinderGeometry(1.3, 1.6, 1.3, 16)), mats.originMonolith);
+    frcPed.position.set(36.0, FRC_Y + 0.65, -186.0);
+    this.root.add(frcPed);
+    this.frCoreVesselOrb = new THREE.Mesh(track(new THREE.OctahedronGeometry(1.1, 1)), this.frCoreLightMat);
+    this.frCoreVesselOrb.position.set(36.0, FRC_Y + 2.85, -186.0);
+    this.frCoreRing1 = new THREE.Mesh(track(new THREE.TorusGeometry(2.1, 0.12, 10, 28)), mats.steelBrushed);
+    this.frCoreRing1.position.set(36.0, FRC_Y + 2.85, -186.0);
+    this.frCoreRing2 = new THREE.Mesh(track(new THREE.TorusGeometry(2.75, 0.12, 10, 28)), this.frCoreLightMat);
+    this.frCoreRing2.position.set(36.0, FRC_Y + 2.85, -186.0);
+    this.root.add(this.frCoreVesselOrb, this.frCoreRing1, this.frCoreRing2);
+
+    this.frCoreAnchorHalo = new THREE.Mesh(
+      track(new THREE.TorusGeometry(4.2, 0.11, 8, 36)),
+      activeCyanMat
+    );
+    this.frCoreAnchorHalo.rotation.x = Math.PI / 2;
+    this.frCoreAnchorHalo.position.set(36.0, FRC_Y + 0.35, -186.0);
+    this.frCoreAnchorHalo.visible = false;
+    this.root.add(this.frCoreAnchorHalo);
+
+    this.collisions.addCylinder({
+      id: 'fr-core-vessel-col',
+      x: 36.0,
+      z: -186.0,
+      radius: 1.75,
+      minY: FRC_Y - 0.2,
+      maxY: FRC_Y + 5.0,
+    });
+
+    addFloatingDebrisSet(this.frCoreDebris, [
+      [28.5, FR_Y + 3.0, -178.0, 26.5, FR_Y + 0.14, -172.0],
+      [43.5, FR_Y + 2.8, -178.5, 45.5, FR_Y + 0.14, -172.0],
+      [43.2, FR_Y + 3.2, -193.5, 45.5, FR_Y + 0.14, -199.0],
+      [28.8, FR_Y + 2.6, -194.2, 26.5, FR_Y + 0.14, -199.0],
+    ]);
+
+    this.frCoreGhostGroup.position.set(36.0, FRC_Y + 2.85, -186.0);
+    this.frCoreGhostGroup.add(
+      laGhostOutline(track(new THREE.TorusGeometry(2.2, 0.08, 8, 24))),
+      laGhostOutline(track(new THREE.OctahedronGeometry(1.15, 1)))
+    );
+    this.frCoreGhostGroup.visible = false;
+    this.root.add(this.frCoreGhostGroup);
+
+    addPsConnectorModule('fr-core-regulator', 'Core Harmonic Regulator', 'coupling', 44.2, FR_Y, -195.5, 0x3894b3);
+    addPsSocket('socket-fr-core', 'Fracture Core Regulator Socket', 36.0, FRC_Y, -182.5);
+
+    const frCoreTerm = createFloorTerminal(31.2, FR_Y, -186.0, mats, track, this.frCorePulseMat);
+    const frCoreDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.45, 0.06, 8, 20)), this.frCorePulseMat);
+    frCoreDish.position.set(0, 1.82, 0);
+    frCoreTerm.add(frCoreDish);
+    frCoreTerm.rotation.y = Math.PI * 0.5;
+    this.root.add(frCoreTerm);
+    this.collisions.addCylinder({
+      id: 'fr-core-term-col',
+      x: 31.2,
+      z: -186.0,
+      radius: 0.56,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.1,
+    });
+
+    this.scanTargets.push({
+      id: 'scan-fr-core',
+      title: 'Central Fracture Core Mechanism',
+      era: 'Chamber 07-D · Containment Core Blueprint',
+      position: new THREE.Vector3(36.0, FRC_Y + 1.2, -186.0),
+      range: 8.0,
+      ghostGroup: this.frCoreGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked,
+      isResolved: () => this.progress.frCoreRestored,
+      getInspection: () => ({
+        id: 'scan-fr-core',
+        title: 'Fracture Core Stabilization Sequence',
+        era: 'Experimental Core · Full Recovery Protocol',
+        summary: 'Central temporal core oscillates violently and cannot accept ignition without phase-lock.',
+        diagnosis: this.progress.frCoreRestored
+          ? 'Central Fracture Core stabilized! Northern Stabilization Control bulkhead is unsealed.'
+          : 'Requires 4-ability sequence: 1) Scan Core. 2) Seat Regulator with Magnet. 3) Stabilize Core with Temporal Anchor. 4) Discharge Energy Pulse while anchored.',
+        nextAction: this.progress.frCoreRestored
+          ? 'Step north into Area E: The Stabilization Control.'
+          : !this.progress.frCoreMagnetPlaced
+            ? 'Carry the Core Harmonic Regulator from the north-east alcove into the Core Socket.'
+            : !this.frCoreAnchored
+              ? 'Activate Temporal Anchor [T] near the Core, then emit Energy Pulse [Q] before the anchor expires!'
+              : 'Anchor holding! Discharge Energy Pulse [Q] beside the west Ignition Capacitor now!',
+        resolved: this.progress.frCoreRestored,
+      }),
+      onScan: () => {
+        const first = !this.progress.frCoreScanned;
+        this.progress.frCoreScanned = true;
+        if (first) this.callbacks.onPuzzleSolvedSound();
+        this.syncWorldToProgress();
+      },
+    });
+
+    this.anchorTargets.push({
+      id: 'anchor-fr-core',
+      label: 'Central Fracture Core',
+      position: new THREE.Vector3(36.0, FRC_Y + 1.2, -186.0),
+      range: 8.5,
+      duration: 13.0,
+      isScanned: () => this.progress.frCoreScanned,
+      isCompatible: () => this.progress.frCoreMagnetPlaced,
+      isPermanent: () => this.progress.frCoreRestored,
+      onAnchorStart: () => {
+        this.frCoreAnchored = true;
+        this.callbacks.onStoryEvent(
+          'Fracture Core Phase-Locked (13s)',
+          this.touchUi
+            ? 'Core rings aligned! Quickly discharge Energy Pulse beside the west Ignition Capacitor before the Temporal Anchor expires.'
+            : 'Core rings aligned! Quickly press [Q] beside the west Ignition Capacitor before the Temporal Anchor expires.'
+        );
+      },
+      onAnchorExpire: () => {
+        this.frCoreAnchored = false;
+        if (!this.progress.frCoreRestored) {
+          this.callbacks.onStoryEvent(
+            'Core Phase-Lock Expired',
+            'The Fracture Core slipped back into oscillation. Apply Temporal Anchor [T] again before pulsing.'
+          );
+        }
+      },
+      onNotScannedHint: () => {
+        this.callbacks.onStoryEvent(
+          'Core Signature Unscanned',
+          this.touchUi
+            ? 'Scan the Central Fracture Core with Temporal Scanner first to identify its intact phase configuration.'
+            : 'Scan the Central Fracture Core [V] first to identify its intact phase configuration.'
+        );
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Regulator Hardware Missing',
+          'Seat the Core Harmonic Regulator into the Core Socket with Magnet first, then apply Temporal Anchor.'
+        );
+      },
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-fr-core',
+      label: 'Fracture Core Ignition Capacitor',
+      position: new THREE.Vector3(31.2, FR_Y + 1.2, -186.0),
+      range: 6.8,
+      isCompatible: () =>
+        this.progress.energyPulseUnlocked &&
+        this.progress.frCoreScanned &&
+        this.progress.frCoreMagnetPlaced &&
+        this.frCoreAnchored,
+      isActivated: () => this.progress.frCoreRestored,
+      onPulse: () => {
+        this.progress.frCoreRestored = true;
+        this.frCoreAnchored = false;
+        this.activeAnchorId = null;
+        this.activeAnchorRemaining = 0;
+        this.activeAnchorDuration = 0;
+        this.activeAnchorLabel = '';
+        this.callbacks.onCheckpointReached('stabilization_control');
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('fr_core_restored');
+        this.callbacks.onStoryEvent(
+          'Fracture Core Stabilized · Checkpoint Saved',
+          'The central temporal mechanism stabilizes permanently! Proceed north into Area E: The Stabilization Control.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Core Unsynchronized',
+          !this.progress.frCoreScanned
+            ? 'Scan the Central Fracture Core first with Temporal Scanner.'
+            : !this.progress.frCoreMagnetPlaced
+              ? 'Seat the Core Harmonic Regulator into the Core Socket with Magnet first.'
+              : 'The Fracture Core oscillates out of phase — stabilize it with Temporal Anchor [T] before discharging Energy Pulse [Q]!'
+        );
+      },
+    });
+
+    this.frCoreExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(6.2, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.frCoreExitDoorMesh.position.set(35.0, FR_Y + 2.2, -204.0);
+    this.root.add(this.frCoreExitDoorMesh);
+    this.frCoreExitDoorCollider = {
+      id: 'fr-core-exit-door',
+      minX: 31.8,
+      maxX: 38.2,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -204.5,
+      maxZ: -203.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frCoreExitDoorCollider);
+
+    // AREA E: THE STABILIZATION CONTROL — Final Level 7 Console, Level 8 Gate & Origin Return Skywalk
+    this.frControlLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.14,
+        roughness: 0.24,
+      })
+    );
+    const frControlConsole = createFloorTerminal(34.0, FR_Y + 0.2, -216.0, mats, track, this.frControlLightMat);
+    this.root.add(frControlConsole);
+    this.collisions.addCylinder({
+      id: 'fr-control-console-col',
+      x: 34.0,
+      z: -216.0,
+      radius: 0.65,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.4,
+    });
+
+    this.frControlHoloGroup.position.set(34.0, FR_Y + 2.7, -216.0);
+    this.frControlHoloGroup.add(
+      new THREE.Mesh(track(new THREE.OctahedronGeometry(0.62, 1)), activeCyanMat),
+      new THREE.Mesh(track(new THREE.TorusGeometry(1.15, 0.06, 8, 28)), activeCyanMat)
+    );
+    this.frControlHoloGroup.visible = false;
+    this.root.add(this.frControlHoloGroup);
+
+    this.interactables.push({
+      id: 'fr-stabilization-console',
+      label: 'Engage Sector 07 Stabilization Control',
+      title: 'Stabilization Control · Master Synchronizer',
+      description: 'Lock temporal containment across Level 7, unseal Sector 08 perimeter telemetry, and open The Origin Gate.',
+      position: new THREE.Vector3(34.0, FR_Y + 1.4, -216.0),
+      radius: 3.4,
+      activated: false,
+      isAvailable: () => this.progress.frCoreRestored && !this.progress.fracturedRealityCompleted,
+      onActivate: () => {
+        this.progress.fracturedRealityCompleted = true;
+        this.progress.level8GateOpened = true;
+        this.progress.originGateOpened = true;
+        this.progress.readFracturedLoreLog = true;
+        this.callbacks.onCheckpointReached('origin_gate');
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('fr_stabilized');
+        this.callbacks.onStoryEvent(
+          'Fractured Reality Stabilized · Sector 08 Unsealed & Origin Gate Open',
+          'Chamber containment stabilized! North bulkhead opens toward LEVEL 8: BEYOND THE WALLS, and the West Return Skywalk unseals a direct path south to The Origin.'
+        );
+        this.syncWorldToProgress();
+      },
+    });
+
+    // Level 8: BEYOND THE WALLS Bulkhead Door (x = 34.0, z = -228.0) & Perimeter Threshold Forcefield
+    this.frLevel8DoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.0, 4.4, 0.48)),
+      mats.steelDark
+    );
+    this.frLevel8DoorMesh.position.set(34.0, FR_Y + 2.2, -228.0);
+    this.root.add(this.frLevel8DoorMesh);
+    this.frLevel8DoorCollider = {
+      id: 'fr-level8-door',
+      minX: 30.4,
+      maxX: 37.6,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -228.5,
+      maxZ: -227.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frLevel8DoorCollider);
+
+    const l8ShieldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x38e8ff,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 1.4,
+        transparent: true,
+        opacity: 0.36,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.frLevel8ShieldMesh = new THREE.Mesh(track(new THREE.BoxGeometry(8.2, 4.6, 0.22)), l8ShieldMat);
+    this.frLevel8ShieldMesh.position.set(34.0, FR_Y + 2.3, -236.2);
+    this.root.add(this.frLevel8ShieldMesh);
+    this.frLevel8ShieldCollider = {
+      id: 'fr-level8-shield',
+      minX: 29.6,
+      maxX: 38.4,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 5.0,
+      minZ: -236.5,
+      maxZ: -235.9,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frLevel8ShieldCollider);
+
+    const l8BeaconTerm = createFloorTerminal(34.0, FR_Y, -233.6, mats, track, activeCyanMat);
+    this.root.add(l8BeaconTerm);
+    this.collisions.addCylinder({
+      id: 'fr-l8-beacon-col',
+      x: 34.0,
+      z: -233.6,
+      radius: 0.55,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 2.0,
+    });
+    this.interactables.push({
+      id: 'fr-level8-threshold',
+      label: 'Inspect Sector 08 Perimeter Log',
+      title: 'Level 8 · Beyond the Walls',
+      description: 'Read outer perimeter reconnaissance outside the containment walls.',
+      position: new THREE.Vector3(34.0, FR_Y + 1.1, -233.6),
+      radius: 3.1,
+      activated: false,
+      isAvailable: () => this.progress.level8GateOpened,
+      onActivate: () => {
+        this.callbacks.onStoryEvent(
+          'Sector 08 Threshold · BEYOND THE WALLS',
+          '"Outer boundary unsealed. Atmospheric telemetry reveals vast structures lying Beyond the Walls. First, complete Unit 07\'s directive at The Origin via the West Return Skywalk."'
+        );
+      },
+    });
+
+    // West Return Skywalk Door (x = 21.55, z = -209.0)
+    this.frReturnDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 7.0)),
+      mats.steelDark
+    );
+    this.frReturnDoorMesh.position.set(21.55, FR_Y + 2.2, -209.0);
+    this.root.add(this.frReturnDoorMesh);
+    this.frReturnDoorCollider = {
+      id: 'fr-return-door',
+      minX: 21.0,
+      maxX: 22.1,
+      minY: FR_Y - 0.2,
+      maxY: FR_Y + 4.8,
+      minZ: -212.6,
+      maxZ: -205.4,
+      enabled: true,
+    };
+    this.collisions.addBox(this.frReturnDoorCollider);
+
+    // High-energy beam connecting Stabilization Control roof (34, 8.2, -216) -> Origin Gate (0, 5.5, -55)
+    {
+      const p1 = new THREE.Vector3(34.0, FR_Y + 5.6, -216.0);
+      const p2 = new THREE.Vector3(0, 5.5, -55.0);
+      this.frOriginSkywalkBeam = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.18, 0.18, p1.distanceTo(p2), 10)),
+        activeCyanMat
+      );
+      this.frOriginSkywalkBeam.position.copy(p1).add(p2).multiplyScalar(0.5);
+      _tmpDir.copy(p2).sub(p1).normalize();
+      this.frOriginSkywalkBeam.quaternion.setFromUnitVectors(_up, _tmpDir);
+      this.frOriginSkywalkBeam.visible = false;
+      this.root.add(this.frOriginSkywalkBeam);
+    }
+
+    // =========================================================================
+    // 9. FINAL CHAPTER: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
     // =========================================================================
     const chamberY = groundHeightAt(0, -104);
 
@@ -2961,6 +4051,11 @@ export class StoryGameplaySystem {
       'la-memory-node-alpha': 'la-memory-node-alpha',
       'la-exp-stabilizer': 'la-exp-stabilizer',
       'la-core-coupler': 'la-core-coupler',
+      'fr-hall-span-1': 'fr-hall-span-1',
+      'fr-hall-span-2': 'fr-hall-span-2',
+      'fr-obs-gimbal': 'fr-obs-gimbal',
+      'fr-bridge-node': 'fr-bridge-node',
+      'fr-core-regulator': 'fr-core-regulator',
     };
     for (const object of this.magneticObjects) {
       const mapId = mapIds[object.id];
@@ -3027,6 +4122,85 @@ export class StoryGameplaySystem {
     return closestTarget.getInspection();
   }
 
+  public getActiveAnchorState(): { id: string; label: string; remaining: number; duration: number } | null {
+    if (!this.activeAnchorId || this.activeAnchorRemaining <= 0 || this.activeAnchorDuration <= 0) {
+      return null;
+    }
+    return {
+      id: this.activeAnchorId,
+      label: this.activeAnchorLabel,
+      remaining: this.activeAnchorRemaining,
+      duration: this.activeAnchorDuration,
+    };
+  }
+
+  public triggerTemporalAnchor(originPos: THREE.Vector3): {
+    locked: boolean;
+    reason?: 'locked' | 'none' | 'not-scanned' | 'incompatible';
+    label?: string;
+    duration?: number;
+  } {
+    if (!this.progress.temporalAnchorUnlocked) return { locked: false, reason: 'locked' };
+
+    let nearest: TemporalAnchorTarget | null = null;
+    let nearestDist = Infinity;
+    for (const target of this.anchorTargets) {
+      if (target.isPermanent()) continue;
+      const dist = originPos.distanceTo(target.position);
+      if (dist <= target.range && dist < nearestDist) {
+        nearestDist = dist;
+        nearest = target;
+      }
+    }
+
+    if (!nearest) return { locked: false, reason: 'none' };
+    if (!nearest.isScanned()) {
+      nearest.onNotScannedHint?.();
+      return { locked: false, reason: 'not-scanned' };
+    }
+    if (!nearest.isCompatible()) {
+      nearest.onIncompatibleHint?.();
+      return { locked: false, reason: 'incompatible' };
+    }
+
+    if (this.activeAnchorId && this.activeAnchorId !== nearest.id) {
+      const prev = this.anchorTargets.find((entry) => entry.id === this.activeAnchorId);
+      prev?.onAnchorExpire();
+    }
+
+    this.activeAnchorId = nearest.id;
+    this.activeAnchorLabel = nearest.label;
+    this.activeAnchorDuration = nearest.duration;
+    this.activeAnchorRemaining = nearest.duration;
+    nearest.onAnchorStart();
+    this.syncWorldToProgress();
+    return { locked: true, label: nearest.label, duration: nearest.duration };
+  }
+
+  public updateTemporalAnchor(dt: number): string | null {
+    if (!this.activeAnchorId) return null;
+    const target = this.anchorTargets.find((entry) => entry.id === this.activeAnchorId);
+    if (!target || target.isPermanent()) {
+      this.activeAnchorId = null;
+      this.activeAnchorLabel = '';
+      this.activeAnchorRemaining = 0;
+      this.activeAnchorDuration = 0;
+      return null;
+    }
+
+    this.activeAnchorRemaining = Math.max(0, this.activeAnchorRemaining - dt);
+    if (this.activeAnchorRemaining <= 0) {
+      const expiredLabel = this.activeAnchorLabel;
+      this.activeAnchorId = null;
+      this.activeAnchorLabel = '';
+      this.activeAnchorDuration = 0;
+      target.onAnchorExpire();
+      this.syncWorldToProgress();
+      return expiredLabel || 'Temporal Anchor';
+    }
+    return null;
+  }
+
   public setState(timeState: TimeState, progress: QuestProgress) {
     this.timeState = timeState;
     this.progress = progress;
@@ -3066,6 +4240,12 @@ export class StoryGameplaySystem {
     this.doorOpenProgress = 0;
     if (this.doorLeft) this.doorLeft.position.x = 0;
     if (this.doorRight) this.doorRight.position.x = 0;
+    this.activeAnchorId = null;
+    this.activeAnchorLabel = '';
+    this.activeAnchorRemaining = 0;
+    this.activeAnchorDuration = 0;
+    this.frBridgeAnchored = false;
+    this.frCoreAnchored = false;
     this.setEndingVisualState(null);
     this.syncWorldToProgress();
   }
@@ -3104,7 +4284,7 @@ export class StoryGameplaySystem {
       if (obj.kind === 'core' && !sock.id.startsWith('socket-1') && !sock.id.startsWith('socket-2')) {
         continue;
       }
-      if (obj.kind === 'platform' && sock.id !== 'socket-fs-platform') continue;
+      if (obj.id === 'fs-bridge-platform' && sock.id !== 'socket-fs-platform') continue;
       if (obj.id === 'fs-machine-coupling' && sock.id !== 'socket-fs-machine') continue;
       if (obj.id === 'fs-relay-1' && sock.id !== 'socket-fs-relay-1') continue;
       if (obj.id === 'fs-relay-2' && sock.id !== 'socket-fs-relay-2') continue;
@@ -3118,8 +4298,15 @@ export class StoryGameplaySystem {
       if (obj.id === 'la-memory-node-beta') continue;
       if (obj.id === 'la-exp-stabilizer' && (sock.id !== 'socket-la-exp' || !this.progress.laExperimentScanned)) continue;
       if (obj.id === 'la-core-coupler' && sock.id !== 'socket-la-core') continue;
+      if (obj.id === 'fr-hall-span-1' && sock.id !== 'socket-fr-hall-1') continue;
+      if (obj.id === 'fr-hall-span-2' && sock.id !== 'socket-fr-hall-2') continue;
+      if (obj.id === 'fr-obs-gimbal' && (sock.id !== 'socket-fr-observatory' || !this.progress.frObservatoryScanned)) continue;
+      if (obj.id === 'fr-bridge-node' && (sock.id !== 'socket-fr-bridge' || !this.progress.frBridgeScanned)) continue;
+      if (obj.id === 'fr-core-regulator' && (sock.id !== 'socket-fr-core' || !this.progress.frCoreScanned)) continue;
 
-      const snapRadius = overrideRadius ?? (sock.id === 'socket-fs-platform' ? 3.2 : 2.8);
+      const snapRadius =
+        overrideRadius ??
+        (sock.id === 'socket-fs-platform' || sock.id.startsWith('socket-fr-hall') ? 3.2 : 2.8);
       const dx = refPos.x - sock.position.x;
       const dz = refPos.z - sock.position.z;
       const dy = Math.abs(refPos.y - sock.position.y);
@@ -3297,6 +4484,59 @@ export class StoryGameplaySystem {
           ? 'Central data link established! Tap Pulse beside the Archive Core Synchronizer to power the main archive.'
           : 'Central data link established! Press [Q] beside the Archive Core Synchronizer to power the main archive.'
       );
+    } else if (sock.id === 'socket-fr-hall-1') {
+      this.progress.frHallSpan1Placed = true;
+      obj.mesh.visible = false;
+      obj.collider.enabled = false;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onStoryEvent(
+        'West Suspended Span Deployed',
+        'Bridge deck locked onto the central pier! Cross to the center pier and position the second span deck.'
+      );
+    } else if (sock.id === 'socket-fr-hall-2') {
+      this.progress.frHallPlatformPositioned = true;
+      this.progress.frHallRestored = true;
+      obj.mesh.visible = false;
+      obj.collider.enabled = false;
+      this.callbacks.onCheckpointReached('fractured_reality');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onMilestoneCue('fr_hall_restored');
+      this.callbacks.onStoryEvent(
+        'Suspended Hall Route Restored · Checkpoint Saved',
+        'Both suspended spans lock into place and hall illumination returns! Proceed north into The Temporal Observatory.'
+      );
+    } else if (sock.id === 'socket-fr-observatory') {
+      this.progress.frObservatoryMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Observatory Gimbal Seated',
+        this.touchUi
+          ? 'Gimbal mounted! Approach the Observatory Console and tap Pulse to restore the machinery.'
+          : 'Gimbal mounted! Approach the Observatory Console and press [Q] to restore the machinery.'
+      );
+    } else if (sock.id === 'socket-fr-bridge') {
+      this.progress.frBridgeMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Bridge Keystone Seated · Phasing Unstable',
+        this.touchUi
+          ? 'The bridge deck oscillates across time! Activate Temporal Anchor beside the east abutment to stabilize it and cross west.'
+          : 'The bridge deck oscillates across time! Press [T] (Temporal Anchor) beside the east abutment to stabilize it and cross west.'
+      );
+    } else if (sock.id === 'socket-fr-core') {
+      this.progress.frCoreMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Core Harmonic Regulator Seated',
+        this.touchUi
+          ? 'Regulator mounted! Apply Temporal Anchor to phase-lock the Core, then discharge Energy Pulse before it expires.'
+          : 'Regulator mounted! Press [T] (Temporal Anchor) to phase-lock the Core, then press [Q] (Energy Pulse) before it expires.'
+      );
     }
     this.syncWorldToProgress();
     return sock;
@@ -3452,6 +4692,135 @@ export class StoryGameplaySystem {
     syncLockedSocket('la-memory-node-alpha', 'socket-la-memory', this.progress.laMemoryRestored);
     syncLockedSocket('la-exp-stabilizer', 'socket-la-exp', this.progress.laExperimentMagnetPlaced);
     syncLockedSocket('la-core-coupler', 'socket-la-core', this.progress.laCoreMagnetPlaced);
+    syncLockedSocket('fr-hall-span-1', 'socket-fr-hall-1', this.progress.frHallSpan1Placed, true);
+    syncLockedSocket('fr-hall-span-2', 'socket-fr-hall-2', this.progress.frHallPlatformPositioned, true);
+    syncLockedSocket('fr-obs-gimbal', 'socket-fr-observatory', this.progress.frObservatoryMagnetPlaced);
+    syncLockedSocket('fr-bridge-node', 'socket-fr-bridge', this.progress.frBridgeMagnetPlaced);
+    syncLockedSocket('fr-core-regulator', 'socket-fr-core', this.progress.frCoreMagnetPlaced);
+
+    // Level 7: Fractured Reality progression gates & individual restoration states
+    const frUnlocked =
+      this.progress.frEntranceUnlocked ||
+      this.progress.livingArchiveCompleted ||
+      this.progress.laRecordingReconstructed;
+    this.frEntranceGateCollider.enabled = !frUnlocked;
+    this.frEntranceBarrierMesh.visible = !frUnlocked;
+
+    // Area A: Distorted Entrance
+    this.frEntranceGhostGroup.visible =
+      this.progress.frEntranceScanned && !this.progress.frEntranceRestored;
+    this.frEntranceLightMat.emissiveIntensity = this.progress.frEntranceRestored ? 1.9 : 0.08;
+    this.frEntranceLightMat.color.setHex(this.progress.frEntranceRestored ? 0x7ef7ff : 0x3b4852);
+    this.frEntrancePulseMat.color.setHex(
+      this.progress.frEntranceRestored
+        ? 0x6ef3ff
+        : this.progress.frEntranceScanned
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.frEntrancePulseMat.emissive.setHex(
+      this.progress.frEntranceRestored || this.progress.frEntranceScanned ? 0x22d3ee : 0xf59e0b
+    );
+    this.frEntranceExitDoorMesh.visible = !this.progress.frEntranceRestored;
+    this.frEntranceExitDoorCollider.enabled = !this.progress.frEntranceRestored;
+
+    // Area B: Suspended Hall
+    this.frHallSpan1Group.visible = this.progress.frHallSpan1Placed;
+    this.frHallSpan1Collider.enabled = this.progress.frHallSpan1Placed;
+    this.frHallSafetyWest.visible = !this.progress.frHallSpan1Placed;
+    this.frHallSafetyWestCollider.enabled = !this.progress.frHallSpan1Placed;
+
+    this.frHallSpan2Group.visible = this.progress.frHallPlatformPositioned;
+    this.frHallSpan2Collider.enabled = this.progress.frHallPlatformPositioned;
+    this.frHallSafetyCenter.visible = !this.progress.frHallPlatformPositioned;
+    this.frHallSafetyCenterCollider.enabled = !this.progress.frHallPlatformPositioned;
+
+    this.frHallLightMat.emissiveIntensity = this.progress.frHallRestored ? 1.9 : 0.08;
+    this.frHallLightMat.color.setHex(this.progress.frHallRestored ? 0x7ef7ff : 0x3b4852);
+    this.frHallExitDoorMesh.visible = !this.progress.frHallRestored;
+    this.frHallExitDoorCollider.enabled = !this.progress.frHallRestored;
+
+    // Area C: Temporal Observatory
+    this.frObsGhostGroup.visible =
+      this.progress.frObservatoryScanned && !this.progress.frObservatoryRestored;
+    this.frObsAstrolabeGroup.visible = this.progress.frObservatoryRestored;
+    this.frObsLightMat.emissiveIntensity = this.progress.frObservatoryRestored ? 2.1 : 0.1;
+    this.frObsLightMat.color.setHex(this.progress.frObservatoryRestored ? 0x7ef7ff : 0x3b4852);
+    this.frObsPulseMat.color.setHex(
+      this.progress.frObservatoryRestored
+        ? 0x6ef3ff
+        : this.progress.frObservatoryMagnetPlaced
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.frObsPulseMat.emissive.setHex(
+      this.progress.frObservatoryRestored || this.progress.frObservatoryMagnetPlaced ? 0x22d3ee : 0xf59e0b
+    );
+    this.frObsCradleMat.emissiveIntensity = this.progress.frObservatoryRestored ? 2.4 : 0.45;
+
+    // Puzzle 4: Fractured Bridge
+    const bridgeWalkable = this.frBridgeAnchored || this.progress.frBridgeRestored;
+    this.frBridgeGhostGroup.visible =
+      this.progress.frBridgeScanned && !this.progress.frBridgeMagnetPlaced && !bridgeWalkable;
+    this.frBridgePhaseGroup.visible = this.progress.frBridgeMagnetPlaced && !bridgeWalkable;
+    this.frBridgeSolidGroup.visible = bridgeWalkable;
+    this.frBridgeWalkCollider.enabled = bridgeWalkable;
+    this.frBridgeAnchorHalo.visible = this.frBridgeAnchored && !this.progress.frBridgeRestored;
+    this.frBridgeSafetyBarrier.visible = !bridgeWalkable;
+    this.frBridgeSafetyCollider.enabled = !bridgeWalkable;
+
+    // Area D: Fracture Core
+    this.frCoreGhostGroup.visible =
+      this.progress.frCoreScanned && !this.progress.frCoreRestored && !this.frCoreAnchored;
+    this.frCoreLightMat.emissiveIntensity = this.progress.frCoreRestored
+      ? 2.4
+      : this.frCoreAnchored
+        ? 1.7
+        : 0.14;
+    this.frCoreLightMat.color.setHex(
+      this.progress.frCoreRestored || this.frCoreAnchored ? 0x7ef7ff : 0x3b4852
+    );
+    this.frCoreAnchorHalo.visible = this.frCoreAnchored && !this.progress.frCoreRestored;
+    this.frCorePulseMat.color.setHex(
+      this.progress.frCoreRestored
+        ? 0x6ef3ff
+        : this.frCoreAnchored
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.frCorePulseMat.emissive.setHex(
+      this.progress.frCoreRestored || this.frCoreAnchored ? 0x22d3ee : 0xf59e0b
+    );
+    this.frCoreExitDoorMesh.visible = !this.progress.frCoreRestored;
+    this.frCoreExitDoorCollider.enabled = !this.progress.frCoreRestored;
+
+    // Area E: Stabilization Control, Level 8 Gate & West Return Skywalk
+    this.frControlLightMat.emissiveIntensity = this.progress.fracturedRealityCompleted
+      ? 2.5
+      : this.progress.frCoreRestored
+        ? 1.6
+        : 0.14;
+    this.frControlLightMat.color.setHex(
+      this.progress.fracturedRealityCompleted || this.progress.frCoreRestored ? 0x7ef7ff : 0x3b4852
+    );
+    this.frControlHoloGroup.visible = this.progress.fracturedRealityCompleted;
+    const l8Open = this.progress.level8GateOpened || this.progress.fracturedRealityCompleted;
+    this.frLevel8DoorMesh.visible = !l8Open;
+    this.frLevel8DoorCollider.enabled = !l8Open;
+    this.frReturnDoorMesh.visible = !this.progress.fracturedRealityCompleted;
+    this.frReturnDoorCollider.enabled = !this.progress.fracturedRealityCompleted;
+    this.frOriginSkywalkBeam.visible = !inPast && this.progress.originGateOpened;
+
+    const span1Obj = this.magneticObjects.find((o) => o.id === 'fr-hall-span-1');
+    if (span1Obj && this.progress.frHallSpan1Placed) {
+      span1Obj.mesh.visible = false;
+      span1Obj.collider.enabled = false;
+    }
+    const span2Obj = this.magneticObjects.find((o) => o.id === 'fr-hall-span-2');
+    if (span2Obj && this.progress.frHallPlatformPositioned) {
+      span2Obj.mesh.visible = false;
+      span2Obj.collider.enabled = false;
+    }
 
     // Level 5: Power Surge independent environmental restoration states & gates
     const psUnlocked = this.progress.psApproachUnlocked || this.progress.forgottenSectorCompleted;
@@ -3640,6 +5009,11 @@ export class StoryGameplaySystem {
     if (p.laMemoryRestored) puzzlesSolved += 1;
     if (p.laExperimentRestored) puzzlesSolved += 1;
     if (p.livingArchiveCompleted || p.laRecordingReconstructed) puzzlesSolved += 1;
+    if (p.frEntranceRestored) puzzlesSolved += 1;
+    if (p.frHallRestored) puzzlesSolved += 1;
+    if (p.frObservatoryRestored) puzzlesSolved += 1;
+    if (p.frBridgeRestored) puzzlesSolved += 1;
+    if (p.frCoreRestored) puzzlesSolved += 1;
 
     const touch = this.touchUi;
 
@@ -4101,19 +5475,200 @@ export class StoryGameplaySystem {
       };
     }
 
+    if (!p.frEntranceScanned) {
+      return {
+        title: 'Enter Fractured Reality · Scan Entrance Array',
+        detail: touch
+          ? 'Head north from Experimental Records into Level 7 and tap Scan beside the Distorted Entrance Conduit Array.'
+          : 'Head north from Experimental Records into Level 7 and press [V] beside the Distorted Entrance Conduit Array.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(37.0, 2.65 + 1.2, -143.0),
+      };
+    }
+
+    if (!p.frEntranceRestored) {
+      return {
+        title: 'Distorted Entrance · Activate Relay (Pulse)',
+        detail: touch
+          ? 'Stand beside the east Entrance Frequency Relay and tap Pulse to stabilize the chamber.'
+          : 'Stand beside the east Entrance Frequency Relay and press [Q] to stabilize the chamber.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(42.2, 2.65 + 1.2, -146.5),
+      };
+    }
+
+    if (!p.frHallSpan1Placed) {
+      return {
+        title: 'The Suspended Hall · Position West Span',
+        detail: touch
+          ? 'Enter The Suspended Hall and tap Magnet to move the West Suspended Span Deck onto the West Chasm Socket.'
+          : 'Enter The Suspended Hall and use Magnet [F] to move the West Suspended Span Deck onto the West Chasm Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('fr-hall-span-1', 'socket-fr-hall-1', carriedObjectId),
+      };
+    }
+
+    if (!p.frHallPlatformPositioned) {
+      return {
+        title: 'The Suspended Hall · Position East Span',
+        detail: touch
+          ? 'Cross onto the central pier and tap Magnet to carry the East Span Deck onto the East Chasm Socket.'
+          : 'Cross onto the central pier and use Magnet [F] to carry the East Span Deck onto the East Chasm Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('fr-hall-span-2', 'socket-fr-hall-2', carriedObjectId),
+      };
+    }
+
+    if (!p.frObservatoryScanned) {
+      return {
+        title: 'Temporal Observatory · Scan Astrolabe',
+        detail: touch
+          ? 'Proceed north into The Temporal Observatory and tap Scan beside the central Astrolabe.'
+          : 'Proceed north into The Temporal Observatory and press [V] beside the central Astrolabe.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(76.0, 2.85 + 1.2, -180.0),
+      };
+    }
+
+    if (!p.frObservatoryMagnetPlaced) {
+      return {
+        title: 'Temporal Observatory · Seat Gimbal',
+        detail: touch
+          ? 'Retrieve the Harmonic Observatory Gimbal from the east side and tap Magnet to mount it in the central socket.'
+          : 'Retrieve the Harmonic Observatory Gimbal from the east side and mount it [F] in the central socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('fr-obs-gimbal', 'socket-fr-observatory', carriedObjectId),
+      };
+    }
+
+    if (!p.frObservatoryRestored) {
+      return {
+        title: 'Temporal Observatory · Restore Console (Pulse)',
+        detail: touch
+          ? 'Stand beside the Observatory Console and tap Pulse to restart the observation machinery.'
+          : 'Stand beside the Observatory Console and press [Q] to restart the observation machinery.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(70.5, 2.65 + 1.2, -184.0),
+      };
+    }
+
+    if (!p.temporalAnchorUnlocked) {
+      return {
+        title: 'Synchronize Temporal Anchor Emitter',
+        detail: touch
+          ? 'Inspect the Temporal Anchor Containment Cradle near the west overlook (tap Use).'
+          : 'Inspect the Temporal Anchor Containment Cradle [E] near the west overlook.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(64.8, 2.65 + 1.2, -176.2),
+      };
+    }
+
+    if (!p.frBridgeScanned) {
+      return {
+        title: 'The Fractured Bridge · Scan Collapse State',
+        detail: touch
+          ? 'Approach the west Fractured Bridge chasm and tap Scan to reveal the original span blueprint.'
+          : 'Approach the west Fractured Bridge chasm and press [V] to scan the original span blueprint.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(60.5, 2.65 + 1.2, -180.0),
+      };
+    }
+
+    if (!p.frBridgeMagnetPlaced) {
+      return {
+        title: 'The Fractured Bridge · Seat Bridge Keystone',
+        detail: touch
+          ? 'Use Magnet to seat the Bridge Keystone Actuator into the east abutment socket.'
+          : 'Use Magnet [F] to seat the Bridge Keystone Actuator into the east abutment socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('fr-bridge-node', 'socket-fr-bridge', carriedObjectId),
+      };
+    }
+
+    if (!p.frBridgeRestored) {
+      return {
+        title: this.frBridgeAnchored
+          ? 'Cross the Stabilized Bridge!'
+          : touch
+            ? 'Stabilize Fractured Bridge (Anchor)'
+            : 'Stabilize Fractured Bridge [T]',
+        detail: this.frBridgeAnchored
+          ? 'Run west across the cyan Temporal Bridge into The Fracture Core before the anchor expires!'
+          : touch
+            ? 'Stand near the east bridge abutment and tap Anchor to temporarily stabilize the bridge, then cross west.'
+            : 'Stand near the east bridge abutment and press [T] (Temporal Anchor) to temporarily stabilize the bridge, then cross west.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(this.frBridgeAnchored ? 48.0 : 59.0, 2.65 + 1.1, -180.0),
+      };
+    }
+
+    if (!p.frCoreScanned) {
+      return {
+        title: 'The Fracture Core · Scan Core Mechanism',
+        detail: touch
+          ? 'Approach the central Fracture Core and tap Scan to analyze its fractured configuration.'
+          : 'Approach the central Fracture Core and press [V] to scan its fractured configuration.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(36.0, 2.85 + 1.2, -186.0),
+      };
+    }
+
+    if (!p.frCoreMagnetPlaced) {
+      return {
+        title: 'The Fracture Core · Seat Regulator',
+        detail: touch
+          ? 'Carry the Core Harmonic Regulator with Magnet into the Fracture Core Socket.'
+          : 'Carry the Core Harmonic Regulator [F] into the Fracture Core Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('fr-core-regulator', 'socket-fr-core', carriedObjectId),
+      };
+    }
+
+    if (!p.frCoreRestored) {
+      return {
+        title: this.frCoreAnchored
+          ? touch
+            ? 'Pulse Fracture Core While Anchored!'
+            : 'Discharge Energy Pulse [Q] Now!'
+          : touch
+            ? 'Anchor & Pulse the Fracture Core'
+            : 'Anchor [T] & Pulse [Q] Fracture Core',
+        detail: this.frCoreAnchored
+          ? touch
+            ? 'Quickly step beside the west Ignition Capacitor and tap Pulse before the Temporal Anchor fades!'
+            : 'Quickly step beside the west Ignition Capacitor and press [Q] before the Temporal Anchor fades!'
+          : touch
+            ? 'Tap Anchor near the Core to freeze its oscillation, then tap Pulse beside the west Capacitor.'
+            : 'Press [T] near the Core to freeze its oscillation, then press [Q] beside the west Capacitor.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(this.frCoreAnchored ? 31.2 : 36.0, 2.65 + 1.2, -186.0),
+      };
+    }
+
+    if (!p.fracturedRealityCompleted) {
+      return {
+        title: 'Area E · Engage Stabilization Control',
+        detail: touch
+          ? 'Enter The Stabilization Control to the north and tap Use on the Master Synchronizer Console.'
+          : 'Enter The Stabilization Control to the north and activate the Master Synchronizer Console [E].',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(34.0, 2.65 + 1.3, -216.0),
+      };
+    }
+
     if (!p.readOriginPurposeLog) {
       return {
-        title: 'Enter Level 7 · Read Unit 07 Origin Record',
+        title: 'Enter The Origin · Read Unit 07 Origin Record',
         detail: touch
-          ? 'Return south through the Observatory ramp to Origin Plaza, cross the viaduct, and tap Use on the archive terminal.'
-          : 'Return south through the Observatory ramp to Origin Plaza, cross the viaduct, and read the archive terminal [E].',
+          ? 'Take the unsealed West Return Skywalk south to Origin Plaza, cross the viaduct, and tap Use on the archive terminal.'
+          : 'Take the unsealed West Return Skywalk south to Origin Plaza, cross the viaduct, and read the archive terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-4.8, groundHeightAt(-4.8, -96.5), -96.5),
       };
     }
 
     return {
-      title: 'Level 7 · The Origin Central AI Chamber',
+      title: 'Final Chapter · The Origin Central AI Chamber',
       detail: touch
         ? 'Approach the Directive Core inside The Origin Central AI Chamber and tap Use.'
         : 'Approach the Directive Core inside The Origin Central AI Chamber and interface [E].',
@@ -4180,7 +5735,18 @@ export class StoryGameplaySystem {
           (carriedObjectId === 'la-exp-stabilizer' &&
             sock.id === 'socket-la-exp' &&
             this.progress.laExperimentScanned) ||
-          (carriedObjectId === 'la-core-coupler' && sock.id === 'socket-la-core');
+          (carriedObjectId === 'la-core-coupler' && sock.id === 'socket-la-core') ||
+          (carriedObjectId === 'fr-hall-span-1' && sock.id === 'socket-fr-hall-1') ||
+          (carriedObjectId === 'fr-hall-span-2' && sock.id === 'socket-fr-hall-2') ||
+          (carriedObjectId === 'fr-obs-gimbal' &&
+            sock.id === 'socket-fr-observatory' &&
+            this.progress.frObservatoryScanned) ||
+          (carriedObjectId === 'fr-bridge-node' &&
+            sock.id === 'socket-fr-bridge' &&
+            this.progress.frBridgeScanned) ||
+          (carriedObjectId === 'fr-core-regulator' &&
+            sock.id === 'socket-fr-core' &&
+            this.progress.frCoreScanned);
         sock.ringMat.emissiveIntensity = matchingCarry
           ? 2.2 + Math.sin(elapsed * 6.5) * 0.9
           : 1.45;
@@ -4312,6 +5878,118 @@ export class StoryGameplaySystem {
     if (this.laRecordingGhostGroup.visible) {
       this.laRecordingGhostGroup.rotation.y += dt * 0.95;
       this.laRecordingGhostGroup.position.y = 2.65 + 2.15 + Math.sin(elapsed * 2.4) * 0.08;
+    }
+
+    // Animate Level 7 floating vs settled debris per area
+    const animateDebrisList = (
+      list: { mesh: THREE.Object3D; floatPos: THREE.Vector3; settledPos: THREE.Vector3; phase: number }[],
+      restored: boolean
+    ) => {
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        if (restored) {
+          d.mesh.position.x = THREE.MathUtils.damp(d.mesh.position.x, d.settledPos.x, 4.5, dt);
+          d.mesh.position.y = THREE.MathUtils.damp(d.mesh.position.y, d.settledPos.y, 4.5, dt);
+          d.mesh.position.z = THREE.MathUtils.damp(d.mesh.position.z, d.settledPos.z, 4.5, dt);
+          d.mesh.rotation.x = THREE.MathUtils.damp(d.mesh.rotation.x, 0, 5, dt);
+          d.mesh.rotation.z = THREE.MathUtils.damp(d.mesh.rotation.z, 0, 5, dt);
+        } else {
+          d.mesh.position.set(
+            d.floatPos.x,
+            d.floatPos.y + Math.sin(elapsed * 1.45 + d.phase) * 0.24,
+            d.floatPos.z
+          );
+          d.mesh.rotation.x = Math.sin(elapsed * 0.9 + d.phase) * 0.28;
+          d.mesh.rotation.z = Math.cos(elapsed * 0.8 + d.phase) * 0.26;
+        }
+      }
+    };
+    animateDebrisList(this.frEntranceDebris, this.progress.frEntranceRestored);
+    animateDebrisList(this.frHallDebris, this.progress.frHallRestored);
+    animateDebrisList(this.frObsDebris, this.progress.frObservatoryRestored);
+    animateDebrisList(this.frCoreDebris, this.progress.frCoreRestored);
+
+    if (this.frEntranceGhostGroup.visible) {
+      this.frEntranceGhostGroup.rotation.y += dt * 0.6;
+    }
+    if (this.frObsGhostGroup.visible) {
+      this.frObsGhostGroup.rotation.y += dt * 0.55;
+    }
+    if (this.frObsAstrolabeGroup.visible) {
+      const orb = this.frObsAstrolabeGroup.children[0];
+      const r1 = this.frObsAstrolabeGroup.children[1];
+      const r2 = this.frObsAstrolabeGroup.children[2];
+      if (orb) orb.rotation.y += dt * 1.3;
+      if (r1) {
+        r1.rotation.x += dt * 1.1;
+        r1.rotation.y += dt * 0.7;
+      }
+      if (r2) {
+        r2.rotation.z -= dt * 0.95;
+        r2.rotation.x -= dt * 0.6;
+      }
+    }
+
+    if (this.frBridgePhaseGroup.visible) {
+      for (let i = 0; i < this.frBridgePhaseGroup.children.length; i++) {
+        const rib = this.frBridgePhaseGroup.children[i];
+        rib.position.y = Math.sin(elapsed * 2.8 + i * 0.8) * 0.22;
+      }
+    }
+    if (this.frBridgeAnchorHalo.visible) {
+      this.frBridgeAnchorHalo.rotation.z += dt * 1.8;
+    }
+    // Permanently lock Fractured Bridge once player crosses west onto Fracture Core bank while Temporal Anchor holds
+    if (
+      playerPos &&
+      this.frBridgeAnchored &&
+      !this.progress.frBridgeRestored &&
+      playerPos.x <= 49.2 &&
+      playerPos.z >= -186.0 &&
+      playerPos.z <= -174.0
+    ) {
+      this.progress.frBridgeRestored = true;
+      this.frBridgeAnchored = false;
+      this.activeAnchorId = null;
+      this.activeAnchorRemaining = 0;
+      this.activeAnchorDuration = 0;
+      this.activeAnchorLabel = '';
+      this.callbacks.onCheckpointReached('fracture_core');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMilestoneCue('fr_bridge_restored');
+      this.callbacks.onStoryEvent(
+        'Fractured Bridge Synchronized · Fracture Core Reached',
+        'Crossing with the Temporal Anchor stabilized the bridge permanently! Checkpoint saved inside The Fracture Core.'
+      );
+      this.syncWorldToProgress();
+    }
+
+    // Fracture Core animation: jittery distortion until anchored/restored, smooth concentric rotation once anchored/restored
+    if (this.progress.frCoreRestored || this.frCoreAnchored) {
+      this.frCoreVesselOrb.rotation.y += dt * 1.5;
+      this.frCoreVesselOrb.position.y = 2.85 + 2.85 + Math.sin(elapsed * 2.0) * 0.1;
+      this.frCoreRing1.rotation.x += dt * 1.1;
+      this.frCoreRing1.rotation.y += dt * 0.8;
+      this.frCoreRing2.rotation.z -= dt * 0.95;
+      this.frCoreRing2.rotation.y += dt * 1.05;
+    } else {
+      this.frCoreVesselOrb.rotation.y += dt * 3.8;
+      this.frCoreVesselOrb.position.y = 2.85 + 2.85 + Math.sin(elapsed * 12.0) * 0.16;
+      this.frCoreRing1.rotation.x = Math.sin(elapsed * 6.5) * 1.2;
+      this.frCoreRing1.rotation.z = Math.cos(elapsed * 5.2) * 0.9;
+      this.frCoreRing2.rotation.y = Math.sin(elapsed * 7.4) * 1.4;
+    }
+    if (this.frCoreAnchorHalo.visible) {
+      this.frCoreAnchorHalo.rotation.z -= dt * 2.0;
+    }
+    if (this.frControlHoloGroup.visible) {
+      const crystal = this.frControlHoloGroup.children[0];
+      const halo = this.frControlHoloGroup.children[1];
+      if (crystal) crystal.rotation.y += dt * 1.5;
+      if (halo) {
+        halo.rotation.x = Math.sin(elapsed * 1.2) * 0.45;
+        halo.rotation.y -= dt * 1.1;
+      }
     }
 
     // Animate Origin Archive Core

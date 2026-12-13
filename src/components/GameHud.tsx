@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ScanEye,
+  Anchor,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -32,6 +33,7 @@ interface GameHudProps {
   onTriggerMagnet: () => void;
   onActivatePulse: () => void;
   onActivateScanner: () => void;
+  onActivateAnchor: () => void;
   onDismissScanInspection: () => void;
   onSkipTutorial: () => void;
   onPreviousTutorial: () => void;
@@ -52,6 +54,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTriggerMagnet,
   onActivatePulse,
   onActivateScanner,
+  onActivateAnchor,
   onDismissScanInspection,
   onSkipTutorial,
   onPreviousTutorial,
@@ -468,6 +471,36 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
+        {hud.activeTemporalAnchor && !hud.outOfBounds && (
+          <div
+            className="pointer-events-none flex min-w-[230px] max-w-sm flex-col gap-1 rounded-xl border border-cyan-300/45 px-3.5 py-2 text-xs shadow-lg"
+            style={{ backgroundColor: 'rgba(8, 22, 32, 0.9)' }}
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="flex items-center gap-1.5 font-semibold text-cyan-200">
+                <Anchor className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Anchored · {hud.activeTemporalAnchor.label}</span>
+              </span>
+              <span className="font-mono-tabular font-bold text-cyan-100">
+                {hud.activeTemporalAnchor.remaining.toFixed(1)}s
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-cyan-300 transition-transform duration-100 origin-left"
+                style={{
+                  transform: `scaleX(${Math.max(
+                    0.02,
+                    Math.min(1, hud.activeTemporalAnchor.remaining / hud.activeTemporalAnchor.duration)
+                  )})`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {hud.activeLog && !hud.outOfBounds && (
           <div
             key={hud.activeLog.title}
@@ -547,7 +580,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           (hud.chronoUnlocked ||
             hud.magneticArmUnlocked ||
             hud.energyPulseUnlocked ||
-            hud.temporalScannerUnlocked) &&
+            hud.temporalScannerUnlocked ||
+            hud.temporalAnchorUnlocked) &&
           !hud.outOfBounds && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
             {hud.chronoUnlocked && (
@@ -626,6 +660,32 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
                 <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
                   V
+                </kbd>
+              </button>
+            )}
+
+            {hud.temporalAnchorUnlocked && (
+              <button
+                type="button"
+                onClick={onActivateAnchor}
+                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  hud.activeTemporalAnchor
+                    ? 'border-cyan-200 bg-cyan-400/25 text-cyan-50'
+                    : hud.temporalAnchorCooldown > 0
+                      ? 'border-cyan-400/25 bg-[#0b1219]/75 text-cyan-300/65'
+                      : 'border-cyan-300/55 bg-[#0b1219]/85 text-cyan-100 hover:border-cyan-200'
+                }`}
+              >
+                <Anchor className="h-3.5 w-3.5 text-cyan-300" />
+                <span>
+                  {hud.activeTemporalAnchor
+                    ? `Anchor (${hud.activeTemporalAnchor.remaining.toFixed(1)}s)`
+                    : hud.temporalAnchorCooldown > 0
+                      ? `Anchor (${hud.temporalAnchorCooldown.toFixed(1)}s)`
+                      : 'Temporal Anchor'}
+                </span>
+                <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
+                  T
                 </kbd>
               </button>
             )}
@@ -714,6 +774,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                       V
                     </kbd>
                     <span>Temporal Scanner</span>
+                  </span>
+                )}
+                {hud.temporalAnchorUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      T
+                    </kbd>
+                    <span>Temporal Anchor</span>
                   </span>
                 )}
                 <span className="flex items-center gap-1.5 whitespace-nowrap">

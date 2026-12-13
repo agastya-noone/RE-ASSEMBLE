@@ -247,6 +247,51 @@ function AerialFeatures({ map }: { map: MapSnapshot }) {
     );
   }
 
+  if (map.level === 'level7') {
+    const fr = map.fracturedReality;
+    const areaA = mapRect(map, 37.0, -145.0, 18.0, 22.0);
+    const hallWest = mapRect(map, 51.0, -151.0, 10.0, 30.0);
+    const hallPier = mapRect(map, 65.0, -150.0, 6.0, 12.0);
+    const hallEast = mapRect(map, 79.0, -151.0, 10.0, 30.0);
+    const hallSpan1 = mapRect(map, 59.0, -150.0, 6.2, 5.2);
+    const hallSpan2 = mapRect(map, 71.0, -150.0, 6.2, 5.2);
+    const areaC = mapRect(map, 76.0, -180.0, 32.0, 28.0);
+    const bridgeSpan = mapRect(map, 55.0, -180.0, 10.0, 6.0);
+    const areaD = mapRect(map, 36.0, -186.0, 28.0, 36.0);
+    const areaE = mapRect(map, 34.0, -216.0, 24.0, 24.0);
+    const l8Vestibule = mapRect(map, 34.0, -233.0, 9.0, 10.0);
+    const skywalkDeck = mapRect(map, 18.2, -169.0, 3.2, 80.0);
+    const obsDais = point(76.0, -180.0);
+    const coreDais = point(36.0, -186.0);
+    const ctrlDais = point(34.0, -216.0);
+    return (
+      <g aria-label="Fractured Reality temporal chamber layout">
+        <path d={mapPath(map, [[37.0, -131.0], [37.0, -134.5]])} fill="none" stroke="#40504b" strokeWidth={3.6 * scale} strokeLinecap="round" />
+        <rect {...areaA} fill={fr.entranceRestored ? '#2a4a55' : '#25363e'} stroke={fr.entranceRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...hallWest} fill={fr.hallRestored ? '#294c57' : '#24353e'} stroke={fr.hallRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...hallPier} fill={fr.hallRestored ? '#2b5563' : '#2b3b42'} stroke="#7f9195" strokeWidth={0.2 * scale} />
+        <rect {...hallEast} fill={fr.hallRestored ? '#294c57' : '#24353e'} stroke={fr.hallRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...hallSpan1} fill={fr.hallRestored ? '#255d69' : 'none'} stroke={fr.hallRestored ? '#7ef7ff' : '#f0aa53'} strokeWidth={0.2 * scale} strokeDasharray={fr.hallRestored ? undefined : `${0.4 * scale} ${0.3 * scale}`} />
+        <rect {...hallSpan2} fill={fr.hallRestored ? '#255d69' : 'none'} stroke={fr.hallRestored ? '#7ef7ff' : '#f0aa53'} strokeWidth={0.2 * scale} strokeDasharray={fr.hallRestored ? undefined : `${0.4 * scale} ${0.3 * scale}`} />
+        <rect {...areaC} fill={fr.observatoryRestored ? '#284f5c' : '#23343d'} stroke={fr.observatoryRestored ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={obsDais.x} cy={obsDais.y} r={5.0 * scale} fill={fr.observatoryRestored ? '#1a5a68' : '#1d2d35'} stroke={fr.observatoryRestored ? '#84f7ff' : '#738890'} strokeWidth={0.24 * scale} />
+        <rect {...bridgeSpan} fill={fr.bridgeRestored ? '#255d69' : 'none'} stroke={fr.bridgeRestored ? '#7ef7ff' : '#f0aa53'} strokeWidth={0.22 * scale} strokeDasharray={fr.bridgeRestored ? undefined : `${0.45 * scale} ${0.3 * scale}`} />
+        <rect {...areaD} fill={fr.coreRestored ? '#284f5c' : '#23343d'} stroke={fr.coreRestored ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={coreDais.x} cy={coreDais.y} r={5.4 * scale} fill={fr.coreRestored ? '#1a5e6d' : '#213038'} stroke={fr.coreRestored ? '#8ef9ff' : '#f59e0b'} strokeWidth={0.26 * scale} />
+        <rect {...areaE} fill={fr.stabilized ? '#295462' : '#23353e'} stroke={fr.stabilized ? '#84f7ff' : '#7f9195'} strokeWidth={0.24 * scale} />
+        <circle cx={ctrlDais.x} cy={ctrlDais.y} r={4.1 * scale} fill={fr.stabilized ? '#1d6975' : '#20323a'} stroke={fr.stabilized ? '#8ef9ff' : '#738890'} strokeWidth={0.24 * scale} />
+        <rect {...l8Vestibule} fill={fr.stabilized ? '#2a4d58' : '#1e2c34'} stroke={fr.stabilized ? '#7ef7ff' : '#64767d'} strokeWidth={0.2 * scale} />
+        <rect {...skywalkDeck} fill="#2c4149" stroke={fr.stabilized ? '#7ef7ff' : '#6b7e86'} strokeWidth={0.2 * scale} />
+        <path d={mapPath(map, [[22.0, -209.0], [18.2, -209.0], [18.2, -131.0]])} fill="none" stroke={fr.stabilized ? '#7ef7ff' : '#64767d'} strokeWidth={0.32 * scale} strokeDasharray={`${0.55 * scale} ${0.35 * scale}`} />
+        <text x={point(29.0, -136.5).x} y={point(29.0, -136.5).y} className="map-feature-label">ENTRANCE</text>
+        <text x={point(57.5, -163.5).x} y={point(57.5, -163.5).y} className="map-feature-label">SUSPENDED HALL</text>
+        <text x={point(65.0, -191.5).x} y={point(65.0, -191.5).y} className="map-feature-label">OBSERVATORY</text>
+        <text x={point(25.0, -201.5).x} y={point(25.0, -201.5).y} className="map-feature-label">FRACTURE CORE</text>
+        <text x={point(24.5, -225.5).x} y={point(24.5, -225.5).y} className="map-feature-label">STABILIZATION</text>
+      </g>
+    );
+  }
+
   const plaza = point(0, -52);
   const chamber = point(0, -104);
   const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);

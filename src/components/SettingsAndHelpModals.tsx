@@ -369,6 +369,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'F / Click', action: 'Use Magnetic Arm to grab, carry, and release steel crates or cores' },
     { key: 'Q', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'V', action: 'Trigger Temporal Scanner to inspect damaged archive machinery (once unlocked)' },
+    { key: 'T', action: 'Activate Temporal Anchor to temporarily stabilize scanned mechanisms (once unlocked)' },
     { key: 'ESC', action: 'Release pointer lock and open the Pause Menu' },
   ];
 
@@ -381,6 +382,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'Magnet', action: 'Grab, carry, and drop magnetized steel crates or cores' },
     { key: 'Pulse', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'Scan', action: 'Trigger Temporal Scanner to inspect damaged machinery (once unlocked)' },
+    { key: 'Anchor', action: 'Cast Temporal Anchor to stabilize fractured mechanisms temporarily (once unlocked)' },
     { key: 'Pause', action: 'Open the Pause Menu, Settings, or checkpoint respawn' },
   ];
 
@@ -417,8 +419,9 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           <strong className="font-semibold text-cyan-200">The Origin</strong>. Use the{' '}
           <strong className="font-semibold text-amber-200">Chrono-Anchor</strong> to repair pivotal
           moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>,{' '}
-          <strong className="font-semibold text-cyan-200">Energy Pulse</strong>, and{' '}
-          <strong className="font-semibold text-cyan-200">Temporal Scanner</strong>,
+          <strong className="font-semibold text-cyan-200">Energy Pulse</strong>,{' '}
+          <strong className="font-semibold text-cyan-200">Temporal Scanner</strong>, and{' '}
+          <strong className="font-semibold text-cyan-200">Temporal Anchor</strong>,
           and restore power to open the northern gate.
         </p>
 

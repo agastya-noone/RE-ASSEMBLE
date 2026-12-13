@@ -111,6 +111,13 @@ const ABILITY_UNLOCK_CINEMATICS = {
     announcementSubtitle: 'TEMPORAL SCANNER',
     announcementBody: 'Reveals echoes of damaged architecture.',
   },
+  anchor: {
+    duration: 5.2,
+    announcementDuration: 3.2,
+    announcementTitle: 'NEW ABILITY UNLOCKED',
+    announcementSubtitle: 'TEMPORAL ANCHOR',
+    announcementBody: 'Stabilize what time has fractured.',
+  },
 } as const;
 type AbilityUnlockKey = keyof typeof ABILITY_UNLOCK_CINEMATICS;
 const MODEL_ASSET_TOTAL = Object.keys(MODEL_ASSET_MANIFEST).length;
@@ -174,8 +181,13 @@ const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: s
     subtitle: 'Subterranean Research Repository',
   },
   level7: {
+    id: 'area-fractured-reality',
+    title: 'LEVEL 7 · FRACTURED REALITY',
+    subtitle: 'Temporal Experimentation Chamber',
+  },
+  origin: {
     id: 'area-the-origin',
-    title: 'LEVEL 7 · THE ORIGIN',
+    title: 'FINAL CHAPTER · THE ORIGIN',
     subtitle: 'Central AI Chamber',
   },
 };
@@ -205,6 +217,9 @@ const CHECKPOINT_SPAWNS: Record<
   reactor_chamber: { x: 78.5, z: -55.0, yaw: Math.PI, camYaw: 0 },
   living_archive: { x: 34.0, z: -77.5, yaw: Math.PI, camYaw: 0 },
   archive_core: { x: 30.5, z: -107.2, yaw: Math.PI, camYaw: 0 },
+  fractured_reality: { x: 37.0, z: -136.5, yaw: Math.PI, camYaw: 0 },
+  fracture_core: { x: 47.0, z: -180.0, yaw: Math.PI * 0.5, camYaw: Math.PI * 0.5 },
+  stabilization_control: { x: 34.5, z: -207.5, yaw: Math.PI, camYaw: 0 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -308,6 +323,7 @@ export class GameEngine {
   private chronoCooldown = 0;
   private energyPulseCooldown = 0;
   private temporalScannerCooldown = 0;
+  private temporalAnchorCooldown = 0;
   private checkpoint: CheckpointId = 'awakening';
   private completedEndings: EndingChoice[] = [];
   private endingChoice: EndingChoice | null = null;
@@ -498,6 +514,10 @@ export class GameEngine {
             this.progress.temporalScannerUnlocked = true;
             this.sound.playTemporalScannerUnlock();
             this.triggerAbilityUnlockCinematic('scanner');
+          } else if (ability === 'anchor') {
+            this.progress.temporalAnchorUnlocked = true;
+            this.sound.playTemporalAnchorUnlock();
+            this.triggerAbilityUnlockCinematic('anchor');
           }
           this.saveCurrentGame();
           this.pushHudState(true);
@@ -527,6 +547,12 @@ export class GameEngine {
             cue === 'la_memory_restored' ||
             cue === 'la_experiment_restored' ||
             cue === 'la_core_restored' ||
+            cue === 'fr_entrance_restored' ||
+            cue === 'fr_hall_restored' ||
+            cue === 'fr_observatory_restored' ||
+            cue === 'fr_bridge_restored' ||
+            cue === 'fr_core_restored' ||
+            cue === 'fr_stabilized' ||
             cue === 'origin_gate_open'
           ) {
             this.triggerRobotAnimation('victory');
@@ -545,7 +571,13 @@ export class GameEngine {
             cue === 'la_storage_powered' ||
             cue === 'la_memory_restored' ||
             cue === 'la_experiment_restored' ||
-            cue === 'la_core_restored'
+            cue === 'la_core_restored' ||
+            cue === 'fr_entrance_restored' ||
+            cue === 'fr_hall_restored' ||
+            cue === 'fr_observatory_restored' ||
+            cue === 'fr_bridge_restored' ||
+            cue === 'fr_core_restored' ||
+            cue === 'fr_stabilized'
           ) {
             this.updateMusicMood();
           }
@@ -652,15 +684,35 @@ export class GameEngine {
               new THREE.Vector3(25.6, 3.8, -101.2),
               2.7
             );
-          } else if (cue === 'origin_gate_open') {
+          } else if (cue === 'fr_observatory_restored') {
+            this.triggerCinematicShot(
+              'Temporal Observatory Online',
+              'Astrolabe synchronized — unlock the Temporal Anchor Emitter near the west overlook',
+              new THREE.Vector3(73.0, 5.4, -184.5),
+              new THREE.Vector3(68.0, 5.6, -177.5),
+              new THREE.Vector3(76.0, 4.8, -180.0),
+              new THREE.Vector3(64.8, 3.8, -176.2),
+              2.6
+            );
+          } else if (cue === 'fr_core_restored') {
+            this.triggerCinematicShot(
+              'Fracture Core Stabilized',
+              'Containment stabilized — proceed north into The Stabilization Control',
+              new THREE.Vector3(38.0, 5.8, -182.0),
+              new THREE.Vector3(35.0, 5.8, -196.0),
+              new THREE.Vector3(36.0, 4.8, -186.0),
+              new THREE.Vector3(35.0, 4.4, -204.5),
+              2.7
+            );
+          } else if (cue === 'fr_stabilized' || cue === 'origin_gate_open') {
             this.progress.seenPowerActivation = true;
             this.triggerCinematicShot(
-              'Recording Reconstructed · Origin Gate Unlocked',
-              'Harmonic energy bridges from The Living Archive across the chasm into The Origin',
-              new THREE.Vector3(24.5, 6.2, -98.0),
-              new THREE.Vector3(12.0, 7.6, -72.0),
-              new THREE.Vector3(15.0, 5.8, -77.5),
-              new THREE.Vector3(0, 5.5, -55.0),
+              'Fractured Reality Stabilized · Origin Gate Unlocked',
+              'Sector 08 threshold opened north; West Return Skywalk leads south to The Origin',
+              new THREE.Vector3(34.0, 5.4, -210.0),
+              new THREE.Vector3(20.5, 6.2, -208.5),
+              new THREE.Vector3(34.0, 4.4, -228.0),
+              new THREE.Vector3(18.2, 4.0, -192.0),
               3.2
             );
           }
@@ -928,6 +980,7 @@ export class GameEngine {
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
+    this.temporalAnchorCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -981,13 +1034,17 @@ export class GameEngine {
                 ? 'level5'
                 : saved.checkpoint === 'living_archive' || saved.checkpoint === 'archive_core'
                   ? 'level6'
-                  : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                  : saved.checkpoint === 'fractured_reality' ||
+                      saved.checkpoint === 'fracture_core' ||
+                      saved.checkpoint === 'stabilization_control'
                     ? 'level7'
-                    : 'level1';
+                    : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                      ? 'origin'
+                      : 'level1';
       this.mapSystem.getInitialDiscoveryIds(initialLevel).forEach((id) => this.discoveredMapIds.add(id));
     }
     this.mapOpen = false;
-    // Ensure saves created prior to Level 4/5/6 expansions migrate safely
+    // Ensure saves created prior to Level 4/5/6/7 expansions migrate safely
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
       this.progress.seenRailwayView = true;
@@ -1009,6 +1066,9 @@ export class GameEngine {
       this.progress.powerSurgeCompleted = true;
       this.progress.laEntranceUnlocked = true;
     }
+    if (this.progress.laRecordingReconstructed || this.progress.livingArchiveCompleted) {
+      this.progress.frEntranceUnlocked = true;
+    }
     if (this.progress.enteredOriginChamber) {
       this.progress.forgottenSectorCompleted = true;
       this.progress.fsTerminalActivated = true;
@@ -1021,18 +1081,25 @@ export class GameEngine {
       this.progress.temporalScannerUnlocked = true;
       this.progress.laRecordingReconstructed = true;
       this.progress.livingArchiveCompleted = true;
+      this.progress.frEntranceUnlocked = true;
+      this.progress.temporalAnchorUnlocked = true;
+      this.progress.frCoreRestored = true;
+      this.progress.fracturedRealityCompleted = true;
+      this.progress.level8GateOpened = true;
       this.progress.originGateOpened = true;
       this.progress.seenOriginGateView = true;
-    } else if (!this.progress.livingArchiveCompleted) {
+    } else if (!this.progress.fracturedRealityCompleted) {
       this.progress.originGateOpened = false;
       if (saved.checkpoint === 'origin_gate') {
-        saved.checkpoint = this.progress.laEntranceUnlocked
-          ? 'living_archive'
-          : this.progress.psApproachUnlocked
-            ? 'power_surge'
-            : this.progress.core2Placed
-              ? 'forgotten_sector'
-              : 'substation';
+        saved.checkpoint = this.progress.frEntranceUnlocked
+          ? 'fractured_reality'
+          : this.progress.laEntranceUnlocked
+            ? 'living_archive'
+            : this.progress.psApproachUnlocked
+              ? 'power_surge'
+              : this.progress.core2Placed
+                ? 'forgotten_sector'
+                : 'substation';
       }
     }
     this.timeState = saved.timeState;
@@ -1041,6 +1108,7 @@ export class GameEngine {
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
+    this.temporalAnchorCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -1287,6 +1355,7 @@ export class GameEngine {
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
+    this.temporalAnchorCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -1593,6 +1662,36 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
+  public activateTemporalAnchor() {
+    if (
+      this.areaTransition ||
+      this.activeCinematic?.kind === 'abilityUnlock' ||
+      this.mapOpen ||
+      (this.phase !== 'tutorial' && this.phase !== 'gameplay')
+    ) return;
+    if (!this.progress.temporalAnchorUnlocked || this.temporalAnchorCooldown > 0) return;
+
+    this.temporalAnchorCooldown = 1.1;
+    this.triggerRobotAnimation('anchor');
+    const result = this.storySystem.triggerTemporalAnchor(this.playerPos);
+    if (result.locked) {
+      this.triggerTemporalScanVfx(this.playerPos);
+      this.sound.playTemporalAnchor();
+      this.sound.vibrate('anchor');
+      this.saveCurrentGame();
+    } else if (result.reason === 'none') {
+      this.sound.playTemporalAnchorExpire();
+      this.showLog(
+        'No Anchorable Mechanism Nearby',
+        this.isTouchUiActive()
+          ? 'Temporal Anchor can only stabilize compatible fractured mechanisms (such as the Fractured Bridge or Fracture Core) after scanning them.'
+          : 'Temporal Anchor can only stabilize compatible fractured mechanisms (such as the Fractured Bridge or Fracture Core) after scanning them with [V].',
+        3.8
+      );
+    }
+    this.pushHudState(true);
+  }
+
   public setTouchMove(right: number, forward: number) {
     if (this.areaTransition || this.activeCinematic?.kind === 'abilityUnlock') {
       this.touchMoveX = 0;
@@ -1675,8 +1774,14 @@ export class GameEngine {
     }
 
     let mood: Parameters<SoundEffects['startMusic']>[0];
-    if (this.currentLevelId === 'level7') {
+    if (this.currentLevelId === 'origin') {
       mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level7') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.fracturedRealityCompleted
+          ? 'fractured-stabilized'
+          : 'fractured';
     } else if (this.currentLevelId === 'level6') {
       mood = this.timeState === 'past'
         ? 'past'
@@ -2213,6 +2318,8 @@ export class GameEngine {
           this.activateEnergyPulse();
         } else if (e.code === 'KeyV') {
           this.activateTemporalScanner();
+        } else if (e.code === 'KeyT') {
+          this.activateTemporalAnchor();
         }
       }
     }
@@ -2346,11 +2453,19 @@ export class GameEngine {
 
   private isInLivingArchiveBounds(): boolean {
     const { x, y, z } = this.playerPos;
-    return y >= 1.8 && x >= 20.0 && x <= 85.5 && z >= -135.5 && z <= -74.45;
+    return y >= 1.8 && x >= 20.0 && x <= 85.5 && z >= -134.45 && z <= -74.45;
+  }
+
+  private isInFracturedRealityBounds(): boolean {
+    const { x, y, z } = this.playerPos;
+    if (x >= 21.0 && x <= 93.0 && z <= -134.45 && z >= -239.0) return true;
+    if (x >= 16.2 && x <= 22.0 && z <= -66.0 && z >= -213.0 && y >= 1.4) return true;
+    return false;
   }
 
   private computeLevelId(): LevelId {
     if (this.isInForgottenSectorBounds()) return 'level4';
+    if (this.isInFracturedRealityBounds()) return 'level7';
     if (this.isInLivingArchiveBounds()) return 'level6';
     if (this.isInPowerSurgeBounds()) return 'level5';
     if (
@@ -2360,7 +2475,7 @@ export class GameEngine {
         this.playerPos.x > -17.0 &&
         this.playerPos.x < 9.0)
     ) {
-      return 'level7';
+      return 'origin';
     }
     if (this.playerPos.x < -15.5 && this.playerPos.z < -10.5 && this.playerPos.z > -24.5) {
       return 'level3';
@@ -2375,6 +2490,9 @@ export class GameEngine {
     if (this.isInForgottenSectorBounds()) {
       return 'level4';
     }
+    if (this.isInFracturedRealityBounds()) {
+      return 'level7';
+    }
     if (this.isInLivingArchiveBounds()) {
       return 'level6';
     }
@@ -2382,7 +2500,7 @@ export class GameEngine {
       return 'level5';
     }
     if (this.playerPos.z < -43.5 && this.playerPos.x > -17.5 && this.playerPos.x < 9.0) {
-      return 'level7';
+      return 'origin';
     }
     if (this.playerPos.x < -10 && this.playerPos.z > -26 && this.playerPos.z < -7.5) {
       return 'level3';
@@ -2562,8 +2680,13 @@ export class GameEngine {
     const toPos = fromPos
       .clone()
       .sub(focus)
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), ability === 'pulse' || ability === 'scanner' ? -0.18 : 0.16)
-      .multiplyScalar(ability === 'pulse' || ability === 'scanner' ? 0.56 : 0.62)
+      .applyAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        ability === 'pulse' || ability === 'scanner' ? -0.18 : 0.16
+      )
+      .multiplyScalar(
+        ability === 'pulse' || ability === 'scanner' || ability === 'anchor' ? 0.56 : 0.62
+      )
       .add(focus);
     toPos.y = Math.max(toPos.y, focus.y + 0.45);
 
@@ -2577,7 +2700,15 @@ export class GameEngine {
       this.robot.triggerInteractPulse();
       this.robot.setUnlockChargeBoost(0);
     }
-    this.triggerRobotAnimation(ability === 'scanner' ? 'scan' : ability === 'pulse' ? 'interaction' : 'magnet');
+    this.triggerRobotAnimation(
+      ability === 'anchor'
+        ? 'anchor'
+        : ability === 'scanner'
+          ? 'scan'
+          : ability === 'pulse'
+            ? 'interaction'
+            : 'magnet'
+    );
     this.activeCinematic = {
       kind: 'abilityUnlock',
       ability,
@@ -2597,22 +2728,35 @@ export class GameEngine {
   private createMagnetAwakeningEffect(ability: AbilityUnlockKey): MagnetAwakeningEffect {
     const group = new THREE.Group();
     group.name =
-      ability === 'pulse'
-        ? 'EnergyPulseAwakeningEffect'
-        : ability === 'scanner'
-          ? 'TemporalScannerAwakeningEffect'
-          : 'MagneticAbilityAwakeningEffect';
+      ability === 'anchor'
+        ? 'TemporalAnchorAwakeningEffect'
+        : ability === 'pulse'
+          ? 'EnergyPulseAwakeningEffect'
+          : ability === 'scanner'
+            ? 'TemporalScannerAwakeningEffect'
+            : 'MagneticAbilityAwakeningEffect';
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const rings: THREE.Mesh[] = [];
 
     for (let i = 0; i < 2; i++) {
-      const wide = ability === 'pulse' || ability === 'scanner';
+      const wide = ability === 'pulse' || ability === 'scanner' || ability === 'anchor';
       const geometry = new THREE.TorusGeometry(wide ? 0.85 : 0.72, wide ? 0.026 : 0.018, 8, 48);
       if (i === 0 || wide) geometry.rotateX(-Math.PI / 2);
       geometries.push(geometry);
       const material = new THREE.MeshBasicMaterial({
-        color: ability === 'scanner' ? (i === 0 ? 0x67f5ff : 0x38bdf8) : i === 0 ? 0x5df4ff : 0x258bff,
+        color:
+          ability === 'anchor'
+            ? i === 0
+              ? 0x7ef7ff
+              : 0x38bdf8
+            : ability === 'scanner'
+              ? i === 0
+                ? 0x67f5ff
+                : 0x38bdf8
+              : i === 0
+                ? 0x5df4ff
+                : 0x258bff,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -2626,7 +2770,7 @@ export class GameEngine {
       rings.push(ring);
     }
 
-    const particleCount = ability === 'pulse' || ability === 'scanner' ? 28 : 18;
+    const particleCount = ability === 'pulse' || ability === 'scanner' || ability === 'anchor' ? 28 : 18;
     const pointPositions = new Float32Array(particleCount * 3);
     const pointGeometry = new THREE.BufferGeometry();
     pointGeometry.setAttribute(
@@ -2736,6 +2880,63 @@ export class GameEngine {
   private updateMagnetAwakeningEffect(ability: AbilityUnlockKey, elapsed: number, dt: number) {
     const effect = this.magnetAwakeningEffect;
     if (!effect) return;
+
+    if (ability === 'anchor') {
+      // Phase 1 (0..3.3s): temporal energy spirals inward to form a stable circular field around the robot.
+      // Phase 2 (3.3..5.2s): final activation pulse locks the field and ripples outward.
+      const fieldForm = THREE.MathUtils.smoothstep(elapsed / 2.2, 0, 1);
+      const pulseElapsed = Math.max(0, elapsed - 3.3);
+      const pulseProgress = THREE.MathUtils.clamp(pulseElapsed / 1.85, 0, 1);
+      if (this.robot instanceof RobotCharacter) {
+        const boost =
+          elapsed < 3.3
+            ? fieldForm * 0.92
+            : 0.92 * (1 - THREE.MathUtils.smoothstep(pulseProgress, 0.25, 1) * 0.8);
+        this.robot.setUnlockChargeBoost(boost);
+      }
+      if (elapsed >= 3.3 && !this.pulseUnlockBurstFired) {
+        this.pulseUnlockBurstFired = true;
+        this.triggerRobotAnimation('anchor');
+        this.sound.playTemporalAnchor();
+        this.sound.vibrate('anchor');
+      }
+
+      effect.rings.forEach((ring, index) => {
+        const material = ring.material as THREE.MeshBasicMaterial;
+        if (elapsed < 3.3) {
+          const stabilize = THREE.MathUtils.smoothstep((elapsed - index * 0.25) / 1.5, 0, 1);
+          material.opacity = stabilize * 0.86;
+          ring.scale.setScalar(THREE.MathUtils.lerp(2.1, 1.35 + index * 0.28, stabilize));
+          ring.position.y = index === 0 ? 0.3 : 1.05;
+          ring.rotation.y += dt * (index === 0 ? 0.9 : -0.9);
+        } else {
+          const expand = THREE.MathUtils.clamp((pulseElapsed - index * 0.16) / 1.65, 0, 1);
+          material.opacity = (1 - expand) * 0.9;
+          ring.scale.setScalar(1.35 + expand * (index === 0 ? 5.6 : 4.2));
+          ring.position.y = index === 0 ? 0.3 : 1.05;
+          ring.rotation.y += dt * (index === 0 ? 0.6 : -0.6);
+        }
+      });
+
+      const particleMaterial = effect.points.material as THREE.PointsMaterial;
+      particleMaterial.opacity =
+        THREE.MathUtils.smoothstep(elapsed / 0.4, 0, 1) *
+        (1 - THREE.MathUtils.smoothstep((elapsed - 4.55) / 0.6, 0, 1)) *
+        0.9;
+      const count = effect.pointPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + elapsed * (elapsed < 3.3 ? 1.55 : 0.75);
+        const r =
+          elapsed < 3.3
+            ? THREE.MathUtils.lerp(2.1, 1.18, fieldForm)
+            : 1.18 + THREE.MathUtils.smoothstep(pulseProgress, 0, 1) * 4.4;
+        effect.pointPositions[i * 3] = Math.cos(angle) * r;
+        effect.pointPositions[i * 3 + 1] = 0.38 + (i % 4) * 0.24;
+        effect.pointPositions[i * 3 + 2] = Math.sin(angle) * r;
+      }
+      (effect.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      return;
+    }
 
     if (ability === 'scanner') {
       const scanWave = THREE.MathUtils.clamp(elapsed / 2.2, 0, 1);
@@ -3211,6 +3412,7 @@ export class GameEngine {
     }
 
     const baseSky =
+      this.currentLevelId === 'origin' ||
       this.currentLevelId === 'level7' ||
       this.currentLevelId === 'level6' ||
       this.currentLevelId === 'level5'
@@ -3382,6 +3584,16 @@ export class GameEngine {
     }
     if (this.temporalScannerCooldown > 0) {
       this.temporalScannerCooldown = Math.max(0, this.temporalScannerCooldown - dt);
+    }
+    if (this.temporalAnchorCooldown > 0) {
+      this.temporalAnchorCooldown = Math.max(0, this.temporalAnchorCooldown - dt);
+    }
+    const expiredAnchorLabel = this.storySystem.updateTemporalAnchor(dt);
+    if (expiredAnchorLabel) {
+      this.sound.playTemporalAnchorExpire();
+      this.sound.vibrate('anchor');
+      this.saveCurrentGame();
+      this.pushHudState(true);
     }
     this.updateEnergyPulseVfx(dt);
     this.updateTemporalScanVfx(dt);
@@ -3624,7 +3836,16 @@ export class GameEngine {
       ) {
         this.checkpoint = 'living_archive';
         this.saveCurrentGame();
-      } else if (detectedLevel === 'level7' && !this.progress.enteredOriginChamber) {
+      } else if (
+        detectedLevel === 'level7' &&
+        !this.progress.frCoreRestored &&
+        !this.progress.fracturedRealityCompleted &&
+        this.checkpoint !== 'fracture_core' &&
+        this.checkpoint !== 'stabilization_control'
+      ) {
+        this.checkpoint = 'fractured_reality';
+        this.saveCurrentGame();
+      } else if (detectedLevel === 'origin' && !this.progress.enteredOriginChamber) {
         this.checkpoint = 'origin_gate';
         this.saveCurrentGame();
       }
@@ -3936,6 +4157,90 @@ export class GameEngine {
           2.7
         );
       } else if (
+        this.currentLevelId === 'level7' &&
+        !this.progress.seenFrEntranceView &&
+        this.playerPos.z <= -136.0
+      ) {
+        this.progress.seenFrEntranceView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Level 7 · Fractured Reality',
+          'A temporal experimentation chamber suspended between unstable moments',
+          new THREE.Vector3(37.0, 5.2, -135.2),
+          new THREE.Vector3(37.0, 5.8, -140.0),
+          new THREE.Vector3(37.0, 4.0, -143.0),
+          new THREE.Vector3(42.2, 4.0, -146.5),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level7' &&
+        !this.progress.seenFrHallView &&
+        this.playerPos.x >= 47.0 &&
+        this.playerPos.z >= -165.0
+      ) {
+        this.progress.seenFrHallView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Suspended Hall',
+          'Reposition detached span decks across the void using the Magnetic Arm',
+          new THREE.Vector3(47.0, 5.4, -147.0),
+          new THREE.Vector3(52.5, 6.2, -149.0),
+          new THREE.Vector3(65.0, 3.6, -150.0),
+          new THREE.Vector3(77.0, 3.8, -150.0),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level7' &&
+        !this.progress.seenFrObservatoryView &&
+        this.playerPos.z <= -167.0 &&
+        this.playerPos.x >= 61.0
+      ) {
+        this.progress.seenFrObservatoryView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Temporal Observatory',
+          'Restore the damaged observation astrolabe to unlock Temporal Anchor',
+          new THREE.Vector3(79.0, 5.2, -167.5),
+          new THREE.Vector3(78.0, 6.0, -173.5),
+          new THREE.Vector3(76.0, 4.4, -180.0),
+          new THREE.Vector3(64.8, 4.0, -176.2),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level7' &&
+        !this.progress.seenFrCoreView &&
+        this.playerPos.x <= 49.0 &&
+        this.playerPos.z >= -203.0
+      ) {
+        this.progress.seenFrCoreView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Fracture Core',
+          'Combine all four systems to stabilize the central experimental core',
+          new THREE.Vector3(48.5, 5.2, -180.0),
+          new THREE.Vector3(43.5, 6.0, -182.5),
+          new THREE.Vector3(36.0, 4.8, -186.0),
+          new THREE.Vector3(31.2, 4.0, -186.0),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level7' &&
+        !this.progress.seenFrControlView &&
+        this.playerPos.z <= -205.5 &&
+        this.playerPos.x >= 22.0
+      ) {
+        this.progress.seenFrControlView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Stabilization Control',
+          'Engage the Master Synchronizer to seal the fracture and unseal Sector 08',
+          new THREE.Vector3(35.0, 5.2, -205.5),
+          new THREE.Vector3(34.5, 5.8, -210.5),
+          new THREE.Vector3(34.0, 4.2, -216.0),
+          new THREE.Vector3(34.0, 4.4, -228.0),
+          2.6
+        );
+      } else if (
         !this.progress.seenOriginGateView &&
         this.playerPos.z < -38.5 &&
         Math.abs(this.playerPos.x) < 16.0
@@ -3954,7 +4259,7 @@ export class GameEngine {
           2.8
         );
       } else if (
-        this.currentLevelId === 'level7' &&
+        this.currentLevelId === 'origin' &&
         !this.progress.enteredOriginChamber &&
         this.playerPos.z < -91.5
       ) {
@@ -4126,6 +4431,9 @@ export class GameEngine {
       energyPulseCooldown: this.energyPulseCooldown,
       temporalScannerUnlocked: this.progress.temporalScannerUnlocked,
       temporalScannerCooldown: this.temporalScannerCooldown,
+      temporalAnchorUnlocked: this.progress.temporalAnchorUnlocked,
+      temporalAnchorCooldown: this.temporalAnchorCooldown,
+      activeTemporalAnchor: this.storySystem?.getActiveAnchorState() ?? null,
       carryingMagnetObject: this.carriedMagnetObj?.label ?? null,
       nearbyMagnetTarget: this.nearbyMagnetObj?.label ?? null,
 
@@ -4139,7 +4447,7 @@ export class GameEngine {
           : obj.detail,
       objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
-      totalPuzzles: 17,
+      totalPuzzles: 22,
 
       pointerLocked: this.pointerLocked,
       hasInteractedOnce: this.hasInteractedOnce,

@@ -52,7 +52,7 @@ export type GamePhase =
   | 'ending_cinematic'
   | 'campaign_complete';
 
-export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6' | 'level7';
+export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6' | 'level7' | 'origin';
 
 export type TimeState = 'present' | 'past';
 
@@ -66,6 +66,9 @@ export type CheckpointId =
   | 'reactor_chamber'
   | 'living_archive'
   | 'archive_core'
+  | 'fractured_reality'
+  | 'fracture_core'
+  | 'stabilization_control'
   | 'origin_gate'
   | 'origin_chamber';
 
@@ -150,6 +153,25 @@ export interface QuestProgress {
   laRecordingReconstructed: boolean;
   livingArchiveCompleted: boolean;
   readArchiveLoreLog: boolean;
+  frEntranceUnlocked: boolean;
+  frEntranceScanned: boolean;
+  frEntranceRestored: boolean;
+  frHallSpan1Placed: boolean;
+  frHallPlatformPositioned: boolean;
+  frHallRestored: boolean;
+  frObservatoryScanned: boolean;
+  frObservatoryMagnetPlaced: boolean;
+  frObservatoryRestored: boolean;
+  temporalAnchorUnlocked: boolean;
+  frBridgeScanned: boolean;
+  frBridgeMagnetPlaced: boolean;
+  frBridgeRestored: boolean;
+  frCoreScanned: boolean;
+  frCoreMagnetPlaced: boolean;
+  frCoreRestored: boolean;
+  fracturedRealityCompleted: boolean;
+  level8GateOpened: boolean;
+  readFracturedLoreLog: boolean;
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
@@ -170,6 +192,11 @@ export interface QuestProgress {
   seenLaMemoryView: boolean;
   seenLaExperimentView: boolean;
   seenLaCoreView: boolean;
+  seenFrEntranceView: boolean;
+  seenFrHallView: boolean;
+  seenFrObservatoryView: boolean;
+  seenFrCoreView: boolean;
+  seenFrControlView: boolean;
   seenOriginGateView: boolean;
 }
 
@@ -271,6 +298,14 @@ export interface GameHudState {
   energyPulseCooldown: number;
   temporalScannerUnlocked: boolean;
   temporalScannerCooldown: number;
+  temporalAnchorUnlocked: boolean;
+  temporalAnchorCooldown: number;
+  activeTemporalAnchor: {
+    id: string;
+    label: string;
+    remaining: number;
+    duration: number;
+  } | null;
   carryingMagnetObject: string | null;
   nearbyMagnetTarget: string | null;
 

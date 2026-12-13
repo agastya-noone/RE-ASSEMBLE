@@ -241,8 +241,10 @@ export function buildLivingArchiveArchitecture(
   addBox('la-d-floor', 36.5, FLOOR_Y - 0.35, -122.0, 31.8, 0.7, 24.8, mats.concreteDark, false);
   addBox('la-d-plinth', 36.5, 1.1, -122.0, 30.6, 2.4, 23.6, mats.originMonolith, false);
 
-  // North & East sealing walls (East seam z=-122.5..-115.5 already handled by Area C doorway)
-  addBox('la-d-wall-n', 36.5, WALL_Y, -134.45, 32.0, WALL_H, 0.95, mats.concreteDark, true);
+  // North & East sealing walls (North leaves Level 7 gateway x = 33.5..40.5; East seam z=-122.5..-115.5 already handled by Area C doorway)
+  addBox('la-d-wall-nw', 27.0, WALL_Y, -134.45, 13.0, WALL_H, 0.95, mats.concreteDark, true);
+  addBox('la-d-wall-ne', 46.5, WALL_Y, -134.45, 12.0, WALL_H, 0.95, mats.concreteDark, true);
+  addBox('la-d-lintel-n', 37.0, FLOOR_Y + 5.15, -134.45, 7.8, 1.0, 1.15, mats.steelDark, false);
   addBox('la-d-wall-en', 52.0, WALL_Y, -130.5, 0.95, WALL_H, 8.2, mats.concreteDark, true);
   // West Panoramic Chasm Overlook overlooking The Origin
   addPanoramicWallZ('la-d-wall-w', 20.55, -122.0, 25.0);

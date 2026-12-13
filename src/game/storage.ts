@@ -71,6 +71,25 @@ export function createInitialProgress(): QuestProgress {
     laRecordingReconstructed: false,
     livingArchiveCompleted: false,
     readArchiveLoreLog: false,
+    frEntranceUnlocked: false,
+    frEntranceScanned: false,
+    frEntranceRestored: false,
+    frHallSpan1Placed: false,
+    frHallPlatformPositioned: false,
+    frHallRestored: false,
+    frObservatoryScanned: false,
+    frObservatoryMagnetPlaced: false,
+    frObservatoryRestored: false,
+    temporalAnchorUnlocked: false,
+    frBridgeScanned: false,
+    frBridgeMagnetPlaced: false,
+    frBridgeRestored: false,
+    frCoreScanned: false,
+    frCoreMagnetPlaced: false,
+    frCoreRestored: false,
+    fracturedRealityCompleted: false,
+    level8GateOpened: false,
+    readFracturedLoreLog: false,
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
@@ -91,6 +110,11 @@ export function createInitialProgress(): QuestProgress {
     seenLaMemoryView: false,
     seenLaExperimentView: false,
     seenLaCoreView: false,
+    seenFrEntranceView: false,
+    seenFrHallView: false,
+    seenFrObservatoryView: false,
+    seenFrCoreView: false,
+    seenFrControlView: false,
     seenOriginGateView: false,
   };
 }
@@ -105,8 +129,11 @@ export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
   reactor_chamber: 'Level 5 · Reactor Chamber',
   living_archive: 'Level 6 · The Living Archive',
   archive_core: 'Level 6 · The Archive Core',
-  origin_gate: 'Level 7 · Origin Viaduct',
-  origin_chamber: 'Level 7 · Central AI Chamber',
+  fractured_reality: 'Level 7 · Fractured Reality',
+  fracture_core: 'Level 7 · The Fracture Core',
+  stabilization_control: 'Level 7 · Stabilization Control',
+  origin_gate: 'Final Chapter · Origin Viaduct',
+  origin_chamber: 'Final Chapter · Central AI Chamber',
 };
 
 export const LEVEL_LABELS: Record<LevelId, string> = {
@@ -116,7 +143,8 @@ export const LEVEL_LABELS: Record<LevelId, string> = {
   level4: 'Level 4 · The Forgotten Sector',
   level5: 'Level 5 · Power Surge',
   level6: 'Level 6 · The Living Archive',
-  level7: 'Level 7 · The Origin',
+  level7: 'Level 7 · Fractured Reality',
+  origin: 'Final Chapter · The Origin',
 };
 
 const CHECKPOINT_IDS: readonly string[] = [
@@ -129,6 +157,9 @@ const CHECKPOINT_IDS: readonly string[] = [
   'reactor_chamber',
   'living_archive',
   'archive_core',
+  'fractured_reality',
+  'fracture_core',
+  'stabilization_control',
   'origin_gate',
   'origin_chamber',
 ];
@@ -139,7 +170,10 @@ function isCheckpointId(value: unknown): value is CheckpointId {
 
 function inferCheckpoint(progress: QuestProgress): CheckpointId {
   if (progress.enteredOriginChamber) return 'origin_chamber';
-  if (progress.originGateOpened || progress.livingArchiveCompleted) return 'origin_gate';
+  if (progress.originGateOpened || progress.fracturedRealityCompleted) return 'origin_gate';
+  if (progress.frCoreRestored) return 'stabilization_control';
+  if (progress.frBridgeRestored || progress.frCoreScanned) return 'fracture_core';
+  if (progress.frEntranceUnlocked || progress.livingArchiveCompleted) return 'fractured_reality';
   if (progress.laExperimentRestored || progress.laCoreMagnetPlaced) return 'archive_core';
   if (progress.laEntranceUnlocked || progress.powerSurgeCompleted) return 'living_archive';
   if (progress.psNetworkRestored || progress.psReactorStabilized) return 'reactor_chamber';

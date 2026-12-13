@@ -3,8 +3,8 @@ import type { BoxCollider, CylinderCollider } from './types';
 
 export const PLAYABLE_BOUNDS = {
   minX: -80,
-  maxX: 96,
-  minZ: -146,
+  maxX: 105,
+  minZ: -248,
   maxZ: 38,
   abyssY: -9.5,
 };
@@ -207,6 +207,67 @@ function livingArchiveFloorHeight(x: number, z: number): number | null {
 }
 
 /**
+ * Computes walkable height inside Level 7 (Fractured Reality), Level 8 Threshold,
+ * and the West Stabilization Return Skywalk to Origin Plaza, or null if outside.
+ */
+function fracturedRealityFloorHeight(x: number, z: number): number | null {
+  // Area A: The Distorted Entrance (x = 28.0..46.0, z = -156.0..-134.0, y = 2.65)
+  if (x >= 28.0 && x <= 46.0 && z >= -156.0 && z <= -134.0) {
+    return 2.65;
+  }
+
+  // Area B: The Suspended Hall (x = 46.0..84.0, z = -166.0..-136.0)
+  // West landing (46..56), central suspended pier (62..68, -156..-144), east landing (74..84),
+  // with a sunken abyss chasm in between bridged by magnetic span decks.
+  if (x > 46.0 && x <= 84.0 && z >= -166.0 && z <= -136.0) {
+    if (x <= 56.0 || x >= 74.0) {
+      return 2.65;
+    }
+    if (x >= 62.0 && x <= 68.0 && z >= -156.0 && z <= -144.0) {
+      return 2.65;
+    }
+    return -11.0;
+  }
+
+  // Area C: The Temporal Observatory (x = 60.0..92.0, z = -194.0..-166.0, y = 2.65)
+  if (x >= 60.0 && x <= 92.0 && z >= -194.0 && z < -166.0) {
+    return 2.65;
+  }
+
+  // Area D: The Fracture Core (x = 22.0..50.0, z = -204.0..-168.0, y = 2.65)
+  if (x >= 22.0 && x <= 50.0 && z >= -204.0 && z <= -168.0) {
+    return 2.65;
+  }
+
+  // Area E: The Stabilization Control (x = 22.0..46.0, z = -228.0..-204.0, y = 2.65)
+  if (x >= 22.0 && x <= 46.0 && z >= -228.0 && z < -204.0) {
+    return 2.65;
+  }
+
+  // Level 8 Threshold Vestibule: BEYOND THE WALLS (x = 29.5..38.5, z = -238.0..-228.0, y = 2.65)
+  if (x >= 29.5 && x <= 38.5 && z >= -238.0 && z < -228.0) {
+    return 2.65;
+  }
+
+  // West Stabilization Return Skywalk connecting Area E (x = 22.0, z = -212..-206) down to Origin Plaza
+  if (x >= 16.6 && x < 22.0 && z >= -212.5 && z <= -205.5) {
+    return 2.65;
+  }
+  if (x >= 16.6 && x <= 19.8 && z >= -205.5 && z < -72.0) {
+    return 2.65;
+  }
+  if (x >= 16.6 && x <= 19.8 && z >= -72.0 && z <= -60.0) {
+    const t = THREE.MathUtils.clamp((z - -72.0) / 12.0, 0, 1);
+    return THREE.MathUtils.lerp(2.65, 0.25, t);
+  }
+  if (x >= 14.0 && x <= 20.2 && z > -60.0 && z <= -51.0) {
+    return 0.25;
+  }
+
+  return null;
+}
+
+/**
  * Deterministic ground height function shared by terrain mesh, prop placement,
  * player ground collision, and camera anti-clipping.
  */
@@ -232,6 +293,11 @@ export function groundHeightAt(x: number, z: number): number {
   const livingArchiveH = livingArchiveFloorHeight(x, z);
   if (livingArchiveH !== null) {
     return livingArchiveH;
+  }
+
+  const fracturedRealityH = fracturedRealityFloorHeight(x, z);
+  if (fracturedRealityH !== null) {
+    return fracturedRealityH;
   }
 
   // Check if outside the main industrial plateau shelf -> drops into the chasm
