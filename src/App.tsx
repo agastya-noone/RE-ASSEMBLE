@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { AreaDiscoveryOverlay } from './components/AreaDiscoveryOverlay';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import { LandscapePrompt } from './components/LandscapePrompt';
 import { LoadingOverlay } from './components/LoadingOverlay';
@@ -13,6 +14,7 @@ import {
 } from './components/PauseAndEndingOverlays';
 import { HowToPlayModal, SettingsModal } from './components/SettingsAndHelpModals';
 import { MobileTouchControls } from './components/MobileTouchControls';
+import { StartupSplashOverlay } from './components/StartupSplashOverlay';
 import { StoryIntroOverlay } from './components/StoryIntroOverlay';
 import { WorldMapOverlay } from './components/WorldMapOverlay';
 import { GameEngine } from './game/GameEngine';
@@ -43,7 +45,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   tutorial: null,
   levelId: 'level1',
   levelLabel: 'Level 1 · The Awakening',
-  levelBanner: null,
+  areaDiscovery: null,
   cinematic: null,
   timeState: 'present',
   chronoCooldown: 0,
@@ -106,6 +108,8 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
   const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
+  const [showStartupSplash, setShowStartupSplash] = useState(true);
+  const [startupEngineReady, setStartupEngineReady] = useState(false);
   const [showStartupIntro, setShowStartupIntro] = useState(true);
   const [mobilePortrait, setMobilePortrait] = useState(isMobilePortrait);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -143,6 +147,7 @@ export default function App() {
 
   useEffect(() => {
     const engine = initEngine();
+    setStartupEngineReady(true);
     return () => {
       engine?.dispose();
       engineRef.current = null;
@@ -313,6 +318,10 @@ export default function App() {
     engineRef.current?.completeStartupIntro();
   }, []);
 
+  const handleFinishStartupSplash = useCallback(() => {
+    setShowStartupSplash(false);
+  }, []);
+
   const handleDismissStartupIntro = useCallback(() => {
     setShowStartupIntro(false);
   }, []);
@@ -343,6 +352,14 @@ export default function App() {
 
   const handleSkipTutorial = useCallback(() => {
     engineRef.current?.skipTutorial();
+  }, []);
+
+  const handlePreviousTutorial = useCallback(() => {
+    engineRef.current?.previousTutorialStep();
+  }, []);
+
+  const handleNextTutorial = useCallback(() => {
+    engineRef.current?.nextTutorialStep();
   }, []);
 
   const handlePause = useCallback(() => {
@@ -463,7 +480,7 @@ export default function App() {
         />
       )}
 
-      {showStartupIntro && (
+      {!showStartupSplash && showStartupIntro && (
         <IntroVideoOverlay
           onAttachVideo={handleAttachIntroVideo}
           onDetachVideo={handleDetachIntroVideo}
@@ -495,6 +512,8 @@ export default function App() {
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
           onSkipTutorial={handleSkipTutorial}
+          onPreviousTutorial={handlePreviousTutorial}
+          onNextTutorial={handleNextTutorial}
           onSkipCinematic={handleSkipCinematic}
           onToggleMap={handleToggleMap}
         />
@@ -572,7 +591,11 @@ export default function App() {
 
       {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
 
-      {waitingServiceWorker && (
+      {hud.phase === 'gameplay' && hud.areaDiscovery && (
+        <AreaDiscoveryOverlay discovery={hud.areaDiscovery} />
+      )}
+
+      {waitingServiceWorker && !hud.areaDiscovery && (
         <aside
           role="status"
           aria-live="polite"
@@ -601,6 +624,13 @@ export default function App() {
       )}
 
       {mobilePortrait && <LandscapePrompt />}
+
+      {showStartupSplash && (
+        <StartupSplashOverlay
+          ready={startupEngineReady}
+          onComplete={handleFinishStartupSplash}
+        />
+      )}
     </main>
   );
 }

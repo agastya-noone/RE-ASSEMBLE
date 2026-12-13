@@ -39,6 +39,16 @@
   overflow: hidden;
 }
 
+.startup-splash-art {
+  object-fit: cover;
+}
+
+@media (orientation: portrait) {
+  .startup-splash-art {
+    object-fit: contain;
+  }
+}
+
 .font-display {
   font-family: var(--font-display);
 }
@@ -343,18 +353,13 @@
   }
 
   .game-hud-tutorial {
-    position: fixed;
-    z-index: 15;
-    top: 50%;
-    left: 50%;
-    width: min(50vw, 340px);
-    max-height: 5.5rem;
-    overflow-y: auto;
-    transform: translate(-50%, -50%);
+    width: 100%;
   }
 
-  .game-hud-tutorial > div {
-    padding: 0.45rem 0.65rem;
+  .game-hud-tutorial-panel {
+    width: min(60vw, 34rem);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem);
+    padding: 0.55rem 0.75rem;
   }
 
   .hud-center-stack {

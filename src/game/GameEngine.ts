@@ -19,6 +19,7 @@ import {
 } from './storage';
 import type {
   CheckpointId,
+  AreaDiscoveryHudState,
   EndingChoice,
   GameHudState,
   GamePhase,
@@ -92,12 +93,40 @@ const TUTORIAL_ORDER: TutorialStepId[] = [
   'pause',
 ];
 
-const LEVEL_BANNERS: Record<LevelId, { title: string; subtitle: string }> = {
-  level1: { title: 'LEVEL 1 · THE AWAKENING', subtitle: 'Abandoned Maintenance Facility' },
-  level2: { title: 'LEVEL 2 · THE FORGOTTEN RAILWAY', subtitle: 'Sector 4 Freight Corridor' },
-  level3: { title: 'LEVEL 3 · SUBSTATION 02', subtitle: 'Auxiliary Power Distribution' },
-  level4: { title: 'LEVEL 4 · THE ORIGIN', subtitle: 'Central AI Chamber' },
+const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: string }> = {
+  level1: {
+    id: 'area-awakening-facility',
+    title: 'LEVEL 1 · THE AWAKENING',
+    subtitle: 'Abandoned Maintenance Facility',
+  },
+  level2: {
+    id: 'area-forgotten-railway',
+    title: 'LEVEL 2 · THE FORGOTTEN RAILWAY',
+    subtitle: 'Sector 4 Freight Corridor',
+  },
+  level3: {
+    id: 'area-substation-02',
+    title: 'LEVEL 3 · SUBSTATION 02',
+    subtitle: 'Auxiliary Power Distribution',
+  },
+  level4: {
+    id: 'area-the-origin',
+    title: 'LEVEL 4 · THE ORIGIN',
+    subtitle: 'Central AI Chamber',
+  },
 };
+
+const AREA_FADE_OUT_SECONDS = 0.7;
+const AREA_TITLE_FADE_IN_SECONDS = 0.32;
+const AREA_TITLE_HOLD_SECONDS = 1.65;
+const AREA_TITLE_FADE_OUT_SECONDS = 0.35;
+const AREA_FADE_IN_SECONDS = 0.78;
+const AREA_DISCOVERY_DURATION =
+  AREA_FADE_OUT_SECONDS
+  + AREA_TITLE_FADE_IN_SECONDS
+  + AREA_TITLE_HOLD_SECONDS
+  + AREA_TITLE_FADE_OUT_SECONDS
+  + AREA_FADE_IN_SECONDS;
 
 const CHECKPOINT_SPAWNS: Record<
   CheckpointId,
@@ -251,8 +280,11 @@ export class GameEngine {
 
   // Level & Cinematic progression
   private currentLevelId: LevelId = 'level1';
-  private levelBanner: { title: string; subtitle: string } | null = null;
-  private levelBannerTimer = 0;
+  private readonly discoveredAreaIds = new Set<string>();
+  private readonly queuedAreaIds = new Set<string>();
+  private readonly pendingAreaDiscoveries: LevelId[] = [];
+  private areaTransition: { levelId: LevelId; elapsed: number } | null = null;
+  private areaTransitionCooldown = 0;
   private activeCinematic: {
     title: string;
     subtitle: string;
@@ -672,6 +704,7 @@ export class GameEngine {
   public startNewGame() {
     this.sound.playMenuClick();
     this.sound.startMusic('awakening');
+    this.resetAreaDiscoverySession();
     this.progress = createInitialProgress();
     this.discoveredMapIds.clear();
     this.mapSystem.getInitialDiscoveryIds('level1').forEach((id) => this.discoveredMapIds.add(id));
@@ -682,7 +715,6 @@ export class GameEngine {
     this.chronoCooldown = 0;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
-    this.levelBanner = null;
     this.activeCinematic = null;
     this.endingChoice = null;
     this.endingCompleted = false;
@@ -711,6 +743,7 @@ export class GameEngine {
       return;
     }
     this.sound.playMenuClick();
+    this.resetAreaDiscoverySession();
     this.progress = { ...createInitialProgress(), ...saved.progress };
     this.discoveredMapIds.clear();
     saved.discoveredMapIds.forEach((id) => this.discoveredMapIds.add(id));
@@ -840,7 +873,7 @@ export class GameEngine {
     this.tutPauseTested = false;
     this.currentLevelId = 'level1';
     this.spawnAtCheckpoint('awakening');
-    this.showLevelBanner('level1');
+    this.queueAreaDiscovery('level1');
     this.updateMusicMood();
     this.showLog(
       'Diagnostics Online · Level 1',
@@ -854,6 +887,7 @@ export class GameEngine {
     this.sound.playMenuClick();
     this.progress.tutorialCompleted = true;
     this.progress.chronoUnlocked = true;
+    this.queueAreaDiscovery(this.currentLevelId);
     this.phase = 'gameplay';
     this.previousActivePhase = 'gameplay';
     this.updateMusicMood();
@@ -867,8 +901,26 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
+  public previousTutorialStep() {
+    if (this.phase !== 'tutorial' || this.tutorialStepIndex <= 0) return;
+    this.tutorialStepIndex -= 1;
+    this.sound.playMenuClick();
+    this.pushHudState(true);
+  }
+
+  public nextTutorialStep() {
+    if (
+      this.phase !== 'tutorial' ||
+      this.tutorialStepIndex >= TUTORIAL_ORDER.length - 1 ||
+      !this.isCurrentTutorialStepComplete()
+    ) return;
+    this.tutorialStepIndex += 1;
+    this.sound.playTutorialAdvance();
+    this.pushHudState(true);
+  }
+
   public pauseGame() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     this.previousActivePhase = this.phase;
     if (this.phase === 'tutorial' && this.currentTutorialStep() === 'pause') {
       this.tutPauseTested = true;
@@ -907,6 +959,10 @@ export class GameEngine {
 
   public returnToMainMenu() {
     this.sound.playMenuClick();
+    this.areaTransition = null;
+    this.areaTransitionCooldown = 0;
+    this.pendingAreaDiscoveries.length = 0;
+    this.queuedAreaIds.clear();
     this.exitPointerLock();
     this.mapOpen = false;
     this.clearKeys();
@@ -946,6 +1002,7 @@ export class GameEngine {
     this.chronoCooldown = 0;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
+    this.queueAreaDiscovery('level1');
     this.activeCinematic = null;
     this.endingChoice = null;
     this.endingCompleted = false;
@@ -960,7 +1017,6 @@ export class GameEngine {
     this.triggerRobotAnimation('awakening');
     this.phase = 'gameplay';
     this.previousActivePhase = 'gameplay';
-    this.showLevelBanner('level1');
     this.updateMusicMood();
     this.saveCurrentGame();
     this.showLog(
@@ -1054,7 +1110,7 @@ export class GameEngine {
   }
 
   public toggleMap() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     this.mapOpen = !this.mapOpen;
     if (this.mapOpen) {
       this.exitPointerLock();
@@ -1070,7 +1126,7 @@ export class GameEngine {
   }
 
   public requestPointerLock() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     this.hasInteractedOnce = true;
     try {
       const res = this.renderer.domElement.requestPointerLock?.() as unknown as Promise<void> | undefined;
@@ -1090,7 +1146,7 @@ export class GameEngine {
   }
 
   public activateChronoAnchor() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (!this.progress.chronoUnlocked) {
       this.showLog(
         'Chrono-Anchor Locked',
@@ -1161,7 +1217,7 @@ export class GameEngine {
   }
 
   public triggerMagneticArm() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (!this.progress.magneticArmUnlocked) return;
 
     if (this.carriedMagnetObj) {
@@ -1179,6 +1235,11 @@ export class GameEngine {
   }
 
   public setTouchMove(right: number, forward: number) {
+    if (this.areaTransition) {
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      return;
+    }
     this.touchMoveX = THREE.MathUtils.clamp(right, -1, 1);
     this.touchMoveY = THREE.MathUtils.clamp(forward, -1, 1);
   }
@@ -1193,7 +1254,7 @@ export class GameEngine {
   }
 
   public triggerJump() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (this.activeCinematic) {
       this.skipCinematicShot();
       return;
@@ -1202,7 +1263,7 @@ export class GameEngine {
   }
 
   public triggerTouchInteract() {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (this.activeCinematic) {
       this.skipCinematicShot();
       return;
@@ -1211,7 +1272,7 @@ export class GameEngine {
   }
 
   public rotateCameraBy(dx: number, dy: number) {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     this.hasInteractedOnce = true;
     const sensitivity = 0.0038 * this.settings.mouseSensitivity;
     const ySign = this.settings.invertY ? -1 : 1;
@@ -1316,6 +1377,23 @@ export class GameEngine {
     return TUTORIAL_ORDER[Math.min(this.tutorialStepIndex, TUTORIAL_ORDER.length - 1)];
   }
 
+  private isCurrentTutorialStepComplete(): boolean {
+    switch (this.currentTutorialStep()) {
+      case 'look':
+        return this.tutLookAccum >= 0.42;
+      case 'move':
+        return this.tutMoveAccum >= 2.6;
+      case 'jump':
+        return this.tutJumped;
+      case 'interact':
+        return this.tutInteracted;
+      case 'chrono':
+        return this.tutChronoUsed;
+      case 'pause':
+        return this.tutPauseTested;
+    }
+  }
+
   private isTouchUiActive(): boolean {
     if (this.settings.touchControls === 'on') return true;
     if (this.settings.touchControls === 'off') return false;
@@ -1389,23 +1467,6 @@ export class GameEngine {
       totalSteps,
       ...meta,
     };
-  }
-
-  private advanceTutorialIfReady() {
-    if (this.phase !== 'tutorial') return;
-    const step = this.currentTutorialStep();
-    let complete = false;
-    if (step === 'look' && this.tutLookAccum >= 0.42) complete = true;
-    if (step === 'move' && this.tutMoveAccum >= 2.6) complete = true;
-    if (step === 'jump' && this.tutJumped) complete = true;
-    if (step === 'interact' && this.tutInteracted) complete = true;
-    if (step === 'chrono' && this.tutChronoUsed) complete = true;
-
-    if (complete && this.tutorialStepIndex < TUTORIAL_ORDER.length - 1) {
-      this.tutorialStepIndex += 1;
-      this.sound.playTutorialAdvance();
-      this.pushHudState(true);
-    }
   }
 
   private dropCarriedObject(resetHome: boolean) {
@@ -1519,7 +1580,7 @@ export class GameEngine {
 
   private handleCanvasTouchStart = (e: TouchEvent) => {
     this.handleGlobalFirstTouch();
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (e.cancelable) e.preventDefault();
     if (this.cameraTouchId === null && e.changedTouches.length > 0) {
       const touch = e.changedTouches[0];
@@ -1531,7 +1592,7 @@ export class GameEngine {
   };
 
   private handleCanvasTouchMove = (e: TouchEvent) => {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     if (this.cameraTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const touch = e.changedTouches[i];
@@ -1559,7 +1620,7 @@ export class GameEngine {
 
   private handleCanvasMouseDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
 
     if (this.pointerLocked && this.progress.magneticArmUnlocked) {
       this.triggerMagneticArm();
@@ -1589,7 +1650,7 @@ export class GameEngine {
   };
 
   private handleMouseMove = (e: MouseEvent) => {
-    if (this.phase !== 'tutorial' && this.phase !== 'gameplay') return;
+    if (this.areaTransition || (this.phase !== 'tutorial' && this.phase !== 'gameplay')) return;
     let dx = 0;
     let dy = 0;
     if (this.pointerLocked) {
@@ -1621,6 +1682,10 @@ export class GameEngine {
       (target.isContentEditable ||
         ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) ||
         target.closest('[role="slider"], [contenteditable="true"]') !== null);
+    const isTutorialControl =
+      this.phase === 'tutorial' &&
+      target instanceof HTMLElement &&
+      target.closest('.game-hud-tutorial-panel') !== null;
     if (
       e.code === 'KeyM' &&
       target instanceof HTMLElement &&
@@ -1639,6 +1704,8 @@ export class GameEngine {
       e.preventDefault();
     }
 
+    if (this.areaTransition) return;
+
     if (!this.keys[e.code]) {
       if (e.code === 'Escape') {
         if (this.mapOpen) {
@@ -1650,7 +1717,11 @@ export class GameEngine {
         } else if (this.phase === 'paused') {
           this.resumeGame();
         }
-      } else if (e.code === 'KeyM' && (this.phase === 'tutorial' || this.phase === 'gameplay')) {
+      } else if (
+        !isTutorialControl &&
+        e.code === 'KeyM' &&
+        (this.phase === 'tutorial' || this.phase === 'gameplay')
+      ) {
         e.preventDefault();
         e.stopImmediatePropagation();
         this.toggleMap();
@@ -1659,7 +1730,10 @@ export class GameEngine {
           e.preventDefault();
           e.stopImmediatePropagation();
         }
-      } else if (this.phase === 'tutorial' || this.phase === 'gameplay') {
+      } else if (
+        !isTutorialControl &&
+        (this.phase === 'tutorial' || this.phase === 'gameplay')
+      ) {
         if (this.activeCinematic && (e.code === 'Space' || e.code === 'KeyE')) {
           this.skipCinematicShot();
         } else if (e.code === 'Space') {
@@ -1674,7 +1748,7 @@ export class GameEngine {
       }
     }
 
-    this.keys[e.code] = true;
+    if (!isTutorialControl) this.keys[e.code] = true;
   };
 
   private handleKeyUp = (e: KeyboardEvent) => {
@@ -1697,6 +1771,7 @@ export class GameEngine {
   }
 
   private triggerInteraction() {
+    if (this.areaTransition) return;
     // Allow E to snap a carried Power Core cleanly when near a matching socket
     if (this.carriedMagnetObj && this.carriedMagnetObj.kind === 'core') {
       const snapped = this.storySystem.checkSocketSnap(this.carriedMagnetObj);
@@ -1796,10 +1871,115 @@ export class GameEngine {
     return this.currentLevelId;
   }
 
-  private showLevelBanner(levelId: LevelId) {
-    this.levelBanner = LEVEL_BANNERS[levelId];
-    this.levelBannerTimer = 3.8;
-    this.pushHudState(true);
+  private resetAreaDiscoverySession() {
+    this.discoveredAreaIds.clear();
+    this.queuedAreaIds.clear();
+    this.pendingAreaDiscoveries.length = 0;
+    this.areaTransition = null;
+    this.areaTransitionCooldown = 0;
+  }
+
+  private queueAreaDiscovery(levelId: LevelId) {
+    const discovery = AREA_DISCOVERIES[levelId];
+    if (
+      this.discoveredAreaIds.has(discovery.id) ||
+      this.queuedAreaIds.has(discovery.id) ||
+      this.areaTransition?.levelId === levelId
+    ) return;
+
+    this.queuedAreaIds.add(discovery.id);
+    this.pendingAreaDiscoveries.push(levelId);
+  }
+
+  private tryStartAreaDiscovery() {
+    if (
+      this.phase !== 'gameplay' ||
+      this.areaTransition ||
+      this.activeCinematic ||
+      this.mapOpen ||
+      this.outOfBounds ||
+      this.mobilePortraitBlocked ||
+      this.areaTransitionCooldown > 0
+    ) return;
+
+    while (this.pendingAreaDiscoveries.length > 0) {
+      const levelId = this.pendingAreaDiscoveries.shift()!;
+      const discovery = AREA_DISCOVERIES[levelId];
+      this.queuedAreaIds.delete(discovery.id);
+      if (this.discoveredAreaIds.has(discovery.id)) continue;
+
+      this.discoveredAreaIds.add(discovery.id);
+      this.areaTransition = { levelId, elapsed: 0 };
+      this.exitPointerLock();
+      this.clearKeys();
+      this.isDragging = false;
+      this.playerVel.set(0, 0, 0);
+      this.pushHudState(true);
+      return;
+    }
+  }
+
+  private getAreaDiscoveryHud(): AreaDiscoveryHudState | null {
+    if (!this.areaTransition) return null;
+
+    const { levelId, elapsed } = this.areaTransition;
+    const fadeOutEnd = AREA_FADE_OUT_SECONDS;
+    const titleFadeInEnd = fadeOutEnd + AREA_TITLE_FADE_IN_SECONDS;
+    const titleHoldEnd = titleFadeInEnd + AREA_TITLE_HOLD_SECONDS;
+    const titleFadeOutEnd = titleHoldEnd + AREA_TITLE_FADE_OUT_SECONDS;
+    const smooth = (value: number) => {
+      const t = THREE.MathUtils.clamp(value, 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+
+    let screenOpacity = 1;
+    let titleOpacity = 0;
+    if (elapsed < fadeOutEnd) {
+      screenOpacity = smooth(elapsed / AREA_FADE_OUT_SECONDS);
+    } else if (elapsed < titleFadeInEnd) {
+      titleOpacity = smooth((elapsed - fadeOutEnd) / AREA_TITLE_FADE_IN_SECONDS);
+    } else if (elapsed < titleHoldEnd) {
+      titleOpacity = 1;
+    } else if (elapsed < titleFadeOutEnd) {
+      titleOpacity = 1 - smooth((elapsed - titleHoldEnd) / AREA_TITLE_FADE_OUT_SECONDS);
+    } else {
+      screenOpacity = 1 - smooth((elapsed - titleFadeOutEnd) / AREA_FADE_IN_SECONDS);
+    }
+
+    const discovery = AREA_DISCOVERIES[levelId];
+    return {
+      id: discovery.id,
+      title: discovery.title,
+      subtitle: discovery.subtitle,
+      screenOpacity,
+      titleOpacity,
+    };
+  }
+
+  private stepAreaDiscoveryTransition(dt: number, elapsed: number) {
+    if (!this.areaTransition) return;
+
+    this.areaTransition.elapsed += dt;
+    this.playTimeSeconds += dt;
+    this.updateAtmosphere(dt);
+    this.world.update(elapsed, dt);
+    this.storySystem.update(elapsed, dt, false, this.playerPos, this.carriedMagnetObj?.id ?? null);
+    this.robot.update(dt, elapsed, 0, 0, this.isGrounded, 0);
+    const supportY = this.collisions.getSupportHeight(
+      this.playerPos.x,
+      this.playerPos.z,
+      this.playerPos.y,
+      0.42
+    );
+    this.robot.updateContactShadow(Math.max(0, this.playerPos.y - supportY));
+
+    if (this.areaTransition.elapsed >= AREA_DISCOVERY_DURATION) {
+      this.areaTransition = null;
+      this.areaTransitionCooldown = 0.3;
+      this.pushHudState(true);
+    } else {
+      this.pushHudState(false);
+    }
   }
 
   private triggerCinematicShot(
@@ -1811,6 +1991,7 @@ export class GameEngine {
     toLook: THREE.Vector3,
     duration = 2.6
   ) {
+    if (this.areaTransition) return;
     this.clearKeys();
     this.activeCinematic = {
       title,
@@ -1903,7 +2084,7 @@ export class GameEngine {
             this.enterTutorial();
           } else {
             this.updateMusicMood();
-            this.showLevelBanner(this.currentLevelId);
+            this.queueAreaDiscovery(this.currentLevelId);
             const obj = this.storySystem.getCurrentObjective(this.carriedMagnetObj?.id ?? null);
             this.showLog(`Resumed · ${CHECKPOINT_LABELS[this.checkpoint]}`, obj.detail, 6.5);
           }
@@ -1996,6 +2177,15 @@ export class GameEngine {
       }
       this.pushHudState(false);
       return;
+    }
+
+    if (this.areaTransition) {
+      this.stepAreaDiscoveryTransition(dt, elapsed);
+      return;
+    }
+
+    if (this.areaTransitionCooldown > 0) {
+      this.areaTransitionCooldown = Math.max(0, this.areaTransitionCooldown - dt);
     }
 
     this.playTimeSeconds += dt;
@@ -2202,7 +2392,7 @@ export class GameEngine {
     if (detectedLevel !== this.currentLevelId) {
       this.currentLevelId = detectedLevel;
       this.updateMusicMood();
-      this.showLevelBanner(detectedLevel);
+      this.queueAreaDiscovery(detectedLevel);
       if (detectedLevel === 'level3') {
         this.checkpoint = 'substation';
         this.saveCurrentGame();
@@ -2309,18 +2499,6 @@ export class GameEngine {
       }
     }
 
-    if (this.levelBanner && this.levelBannerTimer > 0) {
-      this.levelBannerTimer -= dt;
-      if (this.levelBannerTimer <= 0) {
-        this.levelBanner = null;
-        this.pushHudState(true);
-      }
-    }
-
-    if (this.phase === 'tutorial') {
-      this.advanceTutorialIfReady();
-    }
-
     if (this.activeLog && this.logTimer > 0) {
       this.logTimer -= dt;
       if (this.logTimer <= 0) {
@@ -2335,6 +2513,8 @@ export class GameEngine {
         this.pushHudState(true);
       }
     }
+
+    this.tryStartAreaDiscovery();
 
     const nearby = this.getNearestInteractable();
     const nearbyId = nearby?.id ?? null;
@@ -2451,7 +2631,7 @@ export class GameEngine {
 
       levelId: this.currentLevelId,
       levelLabel: LEVEL_LABELS[this.currentLevelId],
-      levelBanner: this.levelBanner,
+      areaDiscovery: this.getAreaDiscoveryHud(),
       cinematic: this.activeCinematic
         ? {
             active: true,

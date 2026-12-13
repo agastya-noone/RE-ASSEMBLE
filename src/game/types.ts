@@ -134,6 +134,14 @@ export interface TutorialHudState {
   progressRatio: number; // 0..1
 }
 
+export interface AreaDiscoveryHudState {
+  id: string;
+  title: string;
+  subtitle: string;
+  screenOpacity: number;
+  titleOpacity: number;
+}
+
 export interface IntroSubtitle {
   speaker: string;
   heading: string;
@@ -176,7 +184,7 @@ export interface GameHudState {
 
   levelId: LevelId;
   levelLabel: string;
-  levelBanner: { title: string; subtitle: string } | null;
+  areaDiscovery: AreaDiscoveryHudState | null;
   cinematic: CinematicHudState | null;
 
   timeState: TimeState;
