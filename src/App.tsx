@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { AreaDiscoveryOverlay } from './components/AreaDiscoveryOverlay';
+import { CreditsOverlay } from './components/CreditsOverlay';
 import { IntroVideoOverlay } from './components/IntroVideoOverlay';
 import { LandscapePrompt } from './components/LandscapePrompt';
 import { LoadingOverlay } from './components/LoadingOverlay';
@@ -106,7 +107,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
-  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay'>('none');
+  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
   const [showStartupSplash, setShowStartupSplash] = useState(true);
   const [startupEngineReady, setStartupEngineReady] = useState(false);
   const [showStartupIntro, setShowStartupIntro] = useState(true);
@@ -471,6 +472,7 @@ export default function App() {
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
+          onOpenCredits={() => setModal('credits')}
           isInstalled={isInstalled}
           canInstall={Boolean(installPrompt)}
           installMessage={installMessage}
@@ -585,6 +587,8 @@ export default function App() {
       {modal === 'howtoplay' && (
         <HowToPlayModal touchActive={touchActive} onClose={() => setModal('none')} />
       )}
+
+      {modal === 'credits' && <CreditsOverlay onBackToMenu={() => setModal('none')} />}
 
       {hud.phase === 'gameplay' && hud.areaDiscovery && (
         <AreaDiscoveryOverlay discovery={hud.areaDiscovery} />

@@ -5,6 +5,7 @@ import {
   RotateCcw,
   HelpCircle,
   Settings,
+  FileText,
   Maximize2,
   Minimize2,
   Download,
@@ -22,6 +23,7 @@ interface MainMenuOverlayProps {
   onContinue: () => void;
   onOpenHowToPlay: () => void;
   onOpenSettings: () => void;
+  onOpenCredits: () => void;
   isInstalled: boolean;
   canInstall: boolean;
   installMessage: string | null;
@@ -39,6 +41,7 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   onContinue,
   onOpenHowToPlay,
   onOpenSettings,
+  onOpenCredits,
   isInstalled,
   canInstall,
   installMessage,
@@ -155,10 +158,20 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
 
             <button
               type="button"
+              onClick={onOpenCredits}
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(13, 21, 30, 0.78)' }}
+            >
+              <FileText className="h-4 w-4 text-cyan-300" />
+              <span>Credits</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
               aria-pressed={isFullscreen}
-              className="col-span-2 mx-auto flex h-11 w-1/2 min-w-fit items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
               style={{ backgroundColor: 'rgba(13, 21, 30, 0.78)' }}
             >
               {isFullscreen ? (
