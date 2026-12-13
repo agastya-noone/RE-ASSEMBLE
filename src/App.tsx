@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { IntroVideoOverlay } from './components/IntroVideoOverlay';
+import { LandscapePrompt } from './components/LandscapePrompt';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { MainMenuOverlay } from './components/MainMenuOverlay';
 import {
@@ -16,6 +18,8 @@ import { WorldMapOverlay } from './components/WorldMapOverlay';
 import { GameEngine } from './game/GameEngine';
 import { DEFAULT_SETTINGS } from './game/storage';
 import type { EndingChoice, GameHudState, GameSettings } from './game/types';
+import { isInstalledApp, registerServiceWorker } from './pwa';
+import type { InstallPromptEvent } from './pwa';
 
 const INITIAL_HUD_STATE: GameHudState = {
   phase: 'menu',
@@ -82,11 +86,36 @@ const INITIAL_HUD_STATE: GameHudState = {
   map: null,
 };
 
+function isTouchDevice(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches === true)
+  );
+}
+
+function isMobilePortrait(): boolean {
+  if (!isTouchDevice()) return false;
+  return window.matchMedia?.('(orientation: portrait)').matches ?? window.innerHeight > window.innerWidth;
+}
+
 export default function App() {
+  const appShellRef = useRef<HTMLElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
   const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
+  const [showStartupIntro, setShowStartupIntro] = useState(true);
+  const [mobilePortrait, setMobilePortrait] = useState(isMobilePortrait);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenSupported, setFullscreenSupported] = useState(false);
+  const [fullscreenMessage, setFullscreenMessage] = useState<string | null>(null);
+  const [isInstalled, setIsInstalled] = useState(isInstalledApp);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+  const [waitingServiceWorker, setWaitingServiceWorker] = useState<ServiceWorker | null>(null);
+  const updateRequestedRef = useRef(false);
 
   const initEngine = useCallback((): GameEngine | null => {
     const mountEl = canvasMountRef.current;
@@ -120,6 +149,84 @@ export default function App() {
     };
   }, [initEngine]);
 
+  useEffect(() => registerServiceWorker(setWaitingServiceWorker), []);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const handleControllerChange = () => {
+      if (updateRequestedRef.current) window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    return () => navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      if (isInstalledApp()) return;
+      event.preventDefault();
+      setInstallMessage(null);
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      setInstallMessage(null);
+    };
+    const displayModeQueries = [
+      window.matchMedia('(display-mode: standalone)'),
+      window.matchMedia('(display-mode: fullscreen)'),
+    ];
+    const handleDisplayModeChange = () => {
+      if (isInstalledApp()) handleAppInstalled();
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    displayModeQueries.forEach((query) => query.addEventListener('change', handleDisplayModeChange));
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      displayModeQueries.forEach((query) => query.removeEventListener('change', handleDisplayModeChange));
+    };
+  }, []);
+
+  useEffect(() => {
+    const updateFullscreenState = () => {
+      setIsFullscreen(document.fullscreenElement === appShellRef.current);
+      setFullscreenSupported(
+        Boolean(document.fullscreenEnabled && appShellRef.current?.requestFullscreen)
+      );
+      setFullscreenMessage(null);
+    };
+    const handleFullscreenError = () => {
+      setFullscreenMessage('Fullscreen could not be opened. Try Chrome’s Add to Home screen option.');
+    };
+
+    updateFullscreenState();
+    document.addEventListener('fullscreenchange', updateFullscreenState);
+    document.addEventListener('fullscreenerror', handleFullscreenError);
+    return () => {
+      document.removeEventListener('fullscreenchange', updateFullscreenState);
+      document.removeEventListener('fullscreenerror', handleFullscreenError);
+    };
+  }, []);
+
+  useEffect(() => {
+    const updateOrientation = () => setMobilePortrait(isMobilePortrait());
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    window.visualViewport?.addEventListener('resize', updateOrientation);
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+      window.visualViewport?.removeEventListener('resize', updateOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setMobilePortraitBlocked(mobilePortrait);
+  }, [mobilePortrait]);
+
   useEffect(() => {
     if (modal === 'none') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -149,6 +256,66 @@ export default function App() {
       }));
     }
   }, [initEngine]);
+
+  const handleMenuInteraction = useCallback(() => {
+    engineRef.current?.unlockAudio();
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+
+      const shell = appShellRef.current;
+      if (!document.fullscreenEnabled || !shell?.requestFullscreen) {
+        setFullscreenMessage('In-page fullscreen is not supported by this browser.');
+        return;
+      }
+
+      await shell.requestFullscreen();
+    } catch {
+      setFullscreenMessage('Fullscreen could not be opened. Try Chrome’s Add to Home screen option.');
+    }
+  }, []);
+
+  const handleInstall = useCallback(async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      setInstallPrompt(null);
+      setInstallMessage(null);
+      if (choice.outcome === 'accepted') setIsInstalled(true);
+    } catch (error) {
+      console.error('[RE:ASSEMBLE] Installation prompt failed:', error);
+      setInstallMessage('The installation prompt could not be opened. Use your browser menu to install the game.');
+      setInstallPrompt(null);
+    }
+  }, [installPrompt]);
+
+  const handleApplyUpdate = useCallback(() => {
+    if (!waitingServiceWorker) return;
+    updateRequestedRef.current = true;
+    waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+  }, [waitingServiceWorker]);
+
+  const handleAttachIntroVideo = useCallback((video: HTMLVideoElement) => {
+    engineRef.current?.attachIntroVideo(video);
+  }, []);
+
+  const handleDetachIntroVideo = useCallback((video: HTMLVideoElement) => {
+    engineRef.current?.detachIntroVideo(video);
+  }, []);
+
+  const handleFinishStartupIntro = useCallback(() => {
+    engineRef.current?.completeStartupIntro();
+  }, []);
+
+  const handleDismissStartupIntro = useCallback(() => {
+    setShowStartupIntro(false);
+  }, []);
 
   const handleContinue = useCallback(() => {
     setModal('none');
@@ -268,7 +435,7 @@ export default function App() {
     (hud.settings.touchControls === 'auto' && hud.touchDeviceDetected);
 
   return (
-    <main className="relative h-[100dvh] w-[100dvw] overflow-hidden bg-[#101820]">
+    <main ref={appShellRef} className="app-shell bg-[#101820]">
       {/* Dedicated WebGL mount container isolated from React HUD overlays */}
       <div
         ref={canvasMountRef}
@@ -279,11 +446,30 @@ export default function App() {
       {hud.phase === 'menu' && (
         <MainMenuOverlay
           hud={hud}
+          onUserInteraction={handleMenuInteraction}
+          isFullscreen={isFullscreen}
+          fullscreenSupported={fullscreenSupported}
+          fullscreenMessage={fullscreenMessage}
+          onToggleFullscreen={handleToggleFullscreen}
           onNewGame={handleNewGame}
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
           onOpenCredits={() => setModal('credits')}
+          isInstalled={isInstalled}
+          canInstall={Boolean(installPrompt)}
+          installMessage={installMessage}
+          onInstall={handleInstall}
+        />
+      )}
+
+      {showStartupIntro && (
+        <IntroVideoOverlay
+          onAttachVideo={handleAttachIntroVideo}
+          onDetachVideo={handleDetachIntroVideo}
+          onUserInteraction={handleMenuInteraction}
+          onIntroFinished={handleFinishStartupIntro}
+          onDismiss={handleDismissStartupIntro}
         />
       )}
 
@@ -314,7 +500,7 @@ export default function App() {
         />
       )}
 
-      {showGameplayHud && touchActive && !hud.outOfBounds && !hud.cinematic?.active && !hud.mapOpen && (
+      {showGameplayHud && touchActive && !mobilePortrait && !hud.outOfBounds && !hud.cinematic?.active && !hud.mapOpen && (
         <MobileTouchControls
           hud={hud}
           onMoveStick={handleTouchMove}
@@ -338,6 +524,9 @@ export default function App() {
           onOpenSettings={() => setModal('settings')}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onMainMenu={handleMainMenu}
+          isFullscreen={isFullscreen}
+          fullscreenMessage={fullscreenMessage}
+          onToggleFullscreen={handleToggleFullscreen}
         />
       )}
 
@@ -382,6 +571,36 @@ export default function App() {
       )}
 
       {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
+
+      {waitingServiceWorker && (
+        <aside
+          role="status"
+          aria-live="polite"
+          className="fixed z-[80] flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-3 rounded-xl border border-cyan-300/30 bg-slate-950/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur"
+          style={{
+            right: 'max(1rem, env(safe-area-inset-right))',
+            bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <span className="mr-auto">A RE:ASSEMBLE update is ready.</span>
+          <button
+            type="button"
+            onClick={handleApplyUpdate}
+            className="rounded-md bg-cyan-300 px-3 py-2 font-semibold text-slate-950 hover:bg-cyan-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+          >
+            Reload to update
+          </button>
+          <button
+            type="button"
+            onClick={() => setWaitingServiceWorker(null)}
+            className="rounded-md px-2 py-2 text-slate-300 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+          >
+            Later
+          </button>
+        </aside>
+      )}
+
+      {mobilePortrait && <LandscapePrompt />}
     </main>
   );
 }

@@ -9,6 +9,8 @@ import {
   ShieldCheck,
   Zap,
   X,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import type { EndingChoice, GameHudState } from '../game/types';
 
@@ -43,6 +45,9 @@ interface PauseMenuOverlayProps {
   onOpenSettings: () => void;
   onOpenHowToPlay: () => void;
   onMainMenu: () => void;
+  isFullscreen: boolean;
+  fullscreenMessage: string | null;
+  onToggleFullscreen: () => void;
 }
 
 export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
@@ -53,11 +58,17 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
   onOpenSettings,
   onOpenHowToPlay,
   onMainMenu,
+  isFullscreen,
+  fullscreenMessage,
+  onToggleFullscreen,
 }) => {
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
-      style={{ backgroundColor: 'rgba(7, 12, 18, 0.78)' }}
+      style={{
+        backgroundColor: 'rgba(7, 12, 18, 0.78)',
+        padding: 'max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-heading"
@@ -105,6 +116,25 @@ export const PauseMenuOverlay: React.FC<PauseMenuOverlayProps> = ({
             <RotateCcw className="h-3.5 w-3.5 text-cyan-300" />
             <span>Restart Campaign</span>
           </button>
+
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            aria-pressed={isFullscreen}
+            className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-4 text-xs font-medium text-slate-100 transition-colors hover:border-cyan-400/50 hover:bg-white/6 cursor-pointer"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5 text-cyan-300" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5 text-cyan-300" />
+            )}
+            <span>{isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}</span>
+          </button>
+          {fullscreenMessage && (
+            <p role="status" className="text-center text-xs leading-relaxed text-amber-200">
+              {fullscreenMessage}
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <button

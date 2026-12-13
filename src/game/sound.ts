@@ -22,6 +22,8 @@ export class SoundEffects {
   private musicPlayPending = false;
   private musicRetryListening = false;
   private musicMood: MusicMood = 'menu';
+  private introVideo: HTMLVideoElement | null = null;
+  private musicRequested = false;
   private lastVibrationAt = 0;
   private readonly retryMusicPlayback = () => {
     if (this.shouldRunMusic()) this.tryPlayMusic();
@@ -84,6 +86,7 @@ export class SoundEffects {
 
   private applyLevels() {
     this.updateMusicVolume();
+    this.updateIntroVideoVolume();
     try {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
@@ -113,6 +116,11 @@ export class SoundEffects {
       this.settings.soundEnabled && this.settings.musicEnabled
         ? Math.max(0, Math.min(1, this.settings.soundVolume * this.settings.musicVolume))
         : 0;
+  }
+
+  private updateIntroVideoVolume() {
+    if (!this.introVideo) return;
+    this.introVideo.volume = this.settings.soundEnabled ? this.settings.soundVolume : 0;
   }
 
   private ensureMusicElement(): HTMLAudioElement | null {
@@ -210,17 +218,39 @@ export class SoundEffects {
       vibrationEnabled: settings.vibrationEnabled,
     };
     this.applyLevels();
-    if (this.shouldRunMusic()) this.startMusic(this.musicMood);
-    else this.stopAmbience();
+    if (!this.shouldRunMusic()) {
+      this.stopAmbience();
+    } else if (this.musicRequested) {
+      this.tryPlayMusic();
+    }
   }
 
   public startMusic(mood: MusicMood) {
     this.musicMood = mood;
+    this.musicRequested = true;
     if (!this.shouldRunMusic()) {
       this.stopAmbience();
       return;
     }
     this.tryPlayMusic();
+  }
+
+  public attachIntroVideo(video: HTMLVideoElement) {
+    this.introVideo = video;
+    this.updateIntroVideoVolume();
+  }
+
+  public detachIntroVideo(video: HTMLVideoElement) {
+    if (this.introVideo === video) this.introVideo = null;
+  }
+
+  public finishIntroVideo() {
+    this.introVideo = null;
+  }
+
+  public unlockAudio() {
+    this.ensureContext();
+    if (this.musicRequested && this.shouldRunMusic()) this.tryPlayMusic();
   }
 
   public startAmbience(mood: 'present' | 'past' | 'origin' = 'present') {
@@ -556,9 +586,13 @@ export class SoundEffects {
       this.musicElement.load();
       this.musicElement = null;
     }
+    this.introVideo = null;
+    this.musicPlayPending = false;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
     }
+    this.masterGain = null;
+    this.effectsBus = null;
   }
 }

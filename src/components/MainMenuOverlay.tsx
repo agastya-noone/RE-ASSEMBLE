@@ -1,30 +1,61 @@
 import React from 'react';
-import { AlertTriangle, Play, RotateCcw, HelpCircle, Settings, FileText } from 'lucide-react';
+import {
+  AlertTriangle,
+  Play,
+  RotateCcw,
+  HelpCircle,
+  Settings,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Download,
+} from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MainMenuOverlayProps {
   hud: GameHudState;
+  onUserInteraction: () => void;
+  isFullscreen: boolean;
+  fullscreenSupported: boolean;
+  fullscreenMessage: string | null;
+  onToggleFullscreen: () => void;
   onNewGame: () => void;
   onContinue: () => void;
   onOpenHowToPlay: () => void;
   onOpenSettings: () => void;
   onOpenCredits: () => void;
+  isInstalled: boolean;
+  canInstall: boolean;
+  installMessage: string | null;
+  onInstall: () => void;
 }
 
 export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
   hud,
+  onUserInteraction,
+  isFullscreen,
+  fullscreenSupported,
+  fullscreenMessage,
+  onToggleFullscreen,
   onNewGame,
   onContinue,
   onOpenHowToPlay,
   onOpenSettings,
   onOpenCredits,
+  isInstalled,
+  canInstall,
+  installMessage,
+  onInstall,
 }) => {
   return (
     <div
+      onPointerDown={onUserInteraction}
       className="main-menu-overlay touch-scroll-panel fixed inset-0 z-20 flex items-center overflow-y-auto bg-gradient-to-r from-[#091119]/92 via-[#0b151f]/75 to-transparent px-5 py-8 sm:px-14 lg:px-24"
       style={{
         paddingTop: 'max(2rem, env(safe-area-inset-top))',
         paddingBottom: 'max(2rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(1.25rem, env(safe-area-inset-left))',
+        paddingRight: 'max(1.25rem, env(safe-area-inset-right))',
       }}
     >
       <div className="main-menu-content relative my-auto w-full max-w-xl">
@@ -93,6 +124,17 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
             </button>
           )}
 
+          {canInstall && !isInstalled && (
+            <button
+              type="button"
+              onClick={onInstall}
+              className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-cyan-300/50 bg-cyan-950/50 px-5 py-2 text-sm font-semibold text-cyan-100 transition-colors hover:border-cyan-200 hover:bg-cyan-900/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Install RE:ASSEMBLE</span>
+            </button>
+          )}
+
           <div className="mt-1 grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -123,8 +165,62 @@ export const MainMenuOverlay: React.FC<MainMenuOverlayProps> = ({
               <FileText className="h-4 w-4 text-cyan-300" />
               <span>Credits</span>
             </button>
+
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-pressed={isFullscreen}
+              className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(13, 21, 30, 0.78)' }}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-4 w-4 text-cyan-300" />
+              ) : (
+                <Maximize2 className="h-4 w-4 text-cyan-300" />
+              )}
+              <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+            </button>
           </div>
         </div>
+
+        {fullscreenMessage && (
+          <p role="status" className="mt-4 max-w-md text-xs leading-relaxed text-amber-200">
+            {fullscreenMessage}
+          </p>
+        )}
+        {!fullscreenSupported && (
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-slate-400">
+            In-page fullscreen is not available in this browser.
+          </p>
+        )}
+
+        {isInstalled && (
+          <p className="mt-3 max-w-md text-xs font-medium text-cyan-200">
+            RE:ASSEMBLE is installed on this device.
+          </p>
+        )}
+
+        {installMessage && (
+          <p role="status" className="mt-3 max-w-md text-xs leading-relaxed text-amber-200">
+            {installMessage}
+          </p>
+        )}
+
+        {!isInstalled && !canInstall && (
+          <p className="mt-3 max-w-md text-xs leading-relaxed text-slate-400">
+            {hud.touchDeviceDetected ? (
+              <>
+                Install from your browser menu for an app-like launch: Chrome on Android: menu →{' '}
+                <span className="text-slate-200">Install app</span> or{' '}
+                <span className="text-slate-200">Add to Home screen</span>; Safari on iPhone: Share →{' '}
+                <span className="text-slate-200">Add to Home Screen</span>.
+              </>
+            ) : (
+              <>If your browser supports installation, choose Install or Add to Home screen from its menu.</>
+            )}
+          </p>
+        )}
 
         <p className="mt-8 text-xs text-slate-400">
           Touch controls &amp; keyboard/mouse supported · Progress saves at checkpoints
