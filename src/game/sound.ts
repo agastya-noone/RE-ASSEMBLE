@@ -277,7 +277,9 @@ export class SoundEffects {
     this.musicElement?.pause();
   }
 
-  public vibrate(kind: 'interaction' | 'pickup' | 'magnet' | 'chrono' | 'puzzle' | 'checkpoint' | 'story') {
+  public vibrate(
+    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
+  ) {
     if (!this.settings.vibrationEnabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
       return;
     }
@@ -287,6 +289,7 @@ export class SoundEffects {
       interaction: 12,
       pickup: 22,
       magnet: 14,
+      pulse: [16, 20, 28],
       chrono: [12, 24, 12],
       puzzle: [18, 30, 22],
       checkpoint: [24, 35, 24],
@@ -490,6 +493,56 @@ export class SoundEffects {
         osc.start(t);
         osc.stop(t + 0.18);
       });
+    });
+  }
+
+  public playEnergyPulse() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const bass = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const gain = ctx.createGain();
+      bass.type = 'sine';
+      harmonic.type = 'triangle';
+      bass.frequency.setValueAtTime(280, now);
+      bass.frequency.exponentialRampToValueAtTime(58, now + 0.42);
+      harmonic.frequency.setValueAtTime(620, now);
+      harmonic.frequency.exponentialRampToValueAtTime(1240, now + 0.18);
+      harmonic.frequency.exponentialRampToValueAtTime(340, now + 0.44);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(this.gainLevel(0.11), now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+
+      bass.connect(gain);
+      harmonic.connect(gain);
+      gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([bass, harmonic], [gain]);
+      bass.start(now);
+      harmonic.start(now);
+      bass.stop(now + 0.5);
+      harmonic.stop(now + 0.5);
+    });
+  }
+
+  public playEnergyPulseUnlock() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const shimmer = ctx.createOscillator();
+      const shimmerGain = ctx.createGain();
+      shimmer.type = 'sine';
+      shimmer.frequency.setValueAtTime(180, now);
+      shimmer.frequency.exponentialRampToValueAtTime(680, now + 2.5);
+      shimmer.frequency.exponentialRampToValueAtTime(210, now + 4.4);
+      shimmerGain.gain.setValueAtTime(0.0001, now);
+      shimmerGain.gain.linearRampToValueAtTime(this.gainLevel(0.075), now + 1.8);
+      shimmerGain.gain.linearRampToValueAtTime(this.gainLevel(0.11), now + 2.65);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + 4.8);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([shimmer], [shimmerGain]);
+      shimmer.start(now);
+      shimmer.stop(now + 4.85);
     });
   }
 

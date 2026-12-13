@@ -35,6 +35,14 @@ export interface MapSnapshot {
     powerTransferred: boolean;
     terminalActivated: boolean;
   };
+  powerSurge: {
+    turbineRestored: boolean;
+    networkRestored: boolean;
+    reactorStabilized: boolean;
+    reactorDoorPulsed: boolean;
+    observatoryMagnetPlaced: boolean;
+    observatoryPowered: boolean;
+  };
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -83,11 +91,32 @@ const locations: MapLocation[] = [
   { id: 'socket-fs-relay-2', level: 'level4', name: 'Network Transfer Socket B', description: 'Step 2 of the Power Transfer sequence; unlocks The Forgotten Terminal.', x: -54.2, z: -43.0, kind: 'puzzle', timeline: 'both', available: (p) => p.fsTransferStep1, completed: (p) => p.fsPowerTransferred },
   { id: 'forgotten-terminal-checkpoint', level: 'level4', name: 'Checkpoint', description: 'Checkpoint saved upon completing Power Transfer.', x: -49.2, z: -41.0, kind: 'checkpoint', timeline: 'both', available: (p) => p.fsPowerTransferred, completed: (p) => p.fsPowerTransferred },
   { id: 'fs-forgotten-terminal', level: 'level4', name: 'The Forgotten Terminal', description: 'Research console that reconnects Sector 04 power to The Origin Gate.', x: -37.5, z: -40.5, kind: 'story', timeline: 'both', available: (p) => p.fsPowerTransferred, completed: (p) => p.fsTerminalActivated },
-  { id: 'fs-ascent-exit', level: 'level4', name: 'Surface Ascent Exit', description: 'East ramp returning to Origin Plaza and Level 5.', x: -22.5, z: -40.5, kind: 'exit', timeline: 'both', available: (p) => p.fsTerminalActivated, completed: (p) => p.originGateOpened },
+  { id: 'fs-ascent-exit', level: 'level4', name: 'Surface Ascent Exit', description: 'East ramp returning toward the Central Power Facility.', x: -22.5, z: -40.5, kind: 'exit', timeline: 'both', available: (p) => p.fsTerminalActivated, completed: (p) => p.psApproachUnlocked },
 
-  { id: 'origin-access-gate', level: 'level5', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Forgotten Terminal.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
-  { id: 'origin-archive', level: 'level5', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
-  { id: 'origin-interaction', level: 'level5', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'ps-approach-corridor', level: 'level5', name: 'The Industrial Approach', description: 'Damaged main conduit corridor into the Central Power Facility.', x: 24.0, z: -43.5, kind: 'landmark', timeline: 'both', available: always },
+  { id: 'ps-approach-log', level: 'level5', name: 'Grid Telemetry Log', description: 'Record detailing the cascading shutdown of the central reactor.', x: 25.0, z: -40.5, kind: 'story', timeline: 'both', available: always, completed: (p) => p.readPowerSurgeLog },
+  { id: 'ps-turbine-hall', level: 'level5', name: 'The Turbine Hall', description: 'Twin industrial turbines disconnected from the main drive rail.', x: 62.0, z: -43.0, kind: 'landmark', timeline: 'both', available: always },
+  { id: 'ps-turbine-linkage', level: 'level5', name: 'Magnetic Turbine Linkage', description: 'Heavy mechanical coupling beside the west generator bay.', x: 56.5, z: -45.2, kind: 'collectible', timeline: 'both', available: (p) => !p.psTurbineRestored },
+  { id: 'socket-ps-turbine', level: 'level5', name: 'Turbine Drive Socket', description: 'Reconnect the turbine linkage using the Magnetic Arm.', x: 61.5, z: -40.8, kind: 'puzzle', timeline: 'both', available: always, completed: (p) => p.psTurbineRestored },
+  { id: 'ps-electrical-network', level: 'level5', name: 'The Electrical Network', description: 'Transformer switching deck requiring two bus shunt connectors.', x: 80.0, z: -39.0, kind: 'landmark', timeline: 'both', available: (p) => p.psTurbineRestored },
+  { id: 'ps-connector-a', level: 'level5', name: 'Bus Shunt Connector A', description: 'Metallic bus connector near the south transformer wall.', x: 75.0, z: -28.0, kind: 'collectible', timeline: 'both', available: (p) => p.psTurbineRestored && !p.psNetworkStep1 },
+  { id: 'socket-ps-conn-a', level: 'level5', name: 'Grid Junction Socket A', description: 'First electrical bridge socket.', x: 78.0, z: -34.5, kind: 'puzzle', timeline: 'both', available: (p) => p.psTurbineRestored, completed: (p) => p.psNetworkStep1 },
+  { id: 'ps-connector-b', level: 'level5', name: 'Bus Shunt Connector B', description: 'Metallic bus connector near the southeast cabinet.', x: 85.0, z: -29.5, kind: 'collectible', timeline: 'both', available: (p) => p.psTurbineRestored && !p.psNetworkRestored },
+  { id: 'socket-ps-conn-b', level: 'level5', name: 'Grid Junction Socket B', description: 'Second electrical bridge socket; unseals Reactor Chamber.', x: 82.0, z: -42.5, kind: 'puzzle', timeline: 'both', available: (p) => p.psTurbineRestored, completed: (p) => p.psNetworkRestored },
+  { id: 'ps-reactor-checkpoint', level: 'level5', name: 'Reactor Checkpoint', description: 'Checkpoint saved upon entering the Reactor Chamber.', x: 78.5, z: -55.0, kind: 'checkpoint', timeline: 'both', available: (p) => p.psNetworkRestored, completed: (p) => p.psNetworkRestored },
+  { id: 'ps-reactor-chamber', level: 'level5', name: 'The Reactor Chamber', description: 'Central containment ring housing the dormant fusion core.', x: 69.5, z: -64.0, kind: 'landmark', timeline: 'both', available: (p) => p.psNetworkRestored },
+  { id: 'ps-reactor-stabilizer', level: 'level5', name: 'Reactor Stabilizer Actuator', description: 'Heavy actuator needed to stabilize the reactor containment ring.', x: 78.5, z: -60.0, kind: 'collectible', timeline: 'both', available: (p) => p.psNetworkRestored && !p.psReactorStabilized },
+  { id: 'socket-ps-reactor', level: 'level5', name: 'Reactor Containment Socket', description: 'Restore mechanical containment to stabilize the reactor.', x: 65.0, z: -60.8, kind: 'puzzle', timeline: 'both', available: (p) => p.psNetworkRestored, completed: (p) => p.psReactorStabilized },
+  { id: 'pulse-reactor-exit', level: 'level5', name: 'Reactor Exit Pulse Relay', description: 'Discharge Energy Pulse near this receiver to open The Control Observatory.', x: 57.2, z: -61.5, kind: 'puzzle', timeline: 'both', available: (p) => p.psReactorStabilized, completed: (p) => p.psReactorDoorPulsed },
+  { id: 'ps-control-observatory', level: 'level5', name: 'The Control Observatory', description: 'Elevated command deck overlooking Origin Plaza.', x: 34.0, z: -64.0, kind: 'landmark', timeline: 'both', available: (p) => p.psReactorDoorPulsed },
+  { id: 'ps-obs-breaker', level: 'level5', name: 'Observatory Breaker Module', description: 'Metallic breaker module for the Central Control Core.', x: 40.5, z: -60.5, kind: 'collectible', timeline: 'both', available: (p) => p.psReactorDoorPulsed && !p.psObservatoryMagnetPlaced },
+  { id: 'socket-ps-obs-breaker', level: 'level5', name: 'Observatory Breaker Socket', description: 'Slot the Breaker Module via Magnetic Arm before pulsing the core.', x: 35.2, z: -64.0, kind: 'puzzle', timeline: 'both', available: (p) => p.psReactorDoorPulsed, completed: (p) => p.psObservatoryMagnetPlaced },
+  { id: 'pulse-observatory-core', level: 'level5', name: 'Central Control Pulse Receiver', description: 'Discharge Energy Pulse once the breaker is seated to unlock The Origin.', x: 31.5, z: -64.0, kind: 'puzzle', timeline: 'both', available: (p) => p.psObservatoryMagnetPlaced, completed: (p) => p.psObservatoryPowered },
+  { id: 'ps-origin-link', level: 'level5', name: 'Origin Plaza Return Ramp', description: 'West descent back to Origin Plaza and The Origin Access Gate.', x: 11.5, z: -52.0, kind: 'exit', timeline: 'both', available: (p) => p.psObservatoryPowered, completed: (p) => p.originGateOpened },
+
+  { id: 'origin-access-gate', level: 'level6', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Control Observatory.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
+  { id: 'origin-archive', level: 'level6', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'origin-interaction', level: 'level6', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
 ];
 
 const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ: number; maxZ: number }> = {
@@ -95,7 +124,8 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level2: { name: 'THE FORGOTTEN RAILWAY', minX: -43, maxX: 16, minZ: -18, maxZ: 12 },
   level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -32, maxZ: -7 },
   level4: { name: 'THE FORGOTTEN SECTOR', minX: -78, maxX: -16, minZ: -52, maxZ: -19 },
-  level5: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
+  level5: { name: 'POWER SURGE', minX: 7, maxX: 90, minZ: -78, maxZ: -24 },
+  level6: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
 export class MapSystem {
@@ -194,6 +224,14 @@ export class MapSystem {
         machineRestored: input.progress.fsMachineRestored,
         powerTransferred: input.progress.fsPowerTransferred,
         terminalActivated: input.progress.fsTerminalActivated,
+      },
+      powerSurge: {
+        turbineRestored: input.progress.psTurbineRestored,
+        networkRestored: input.progress.psNetworkRestored,
+        reactorStabilized: input.progress.psReactorStabilized,
+        reactorDoorPulsed: input.progress.psReactorDoorPulsed,
+        observatoryMagnetPlaced: input.progress.psObservatoryMagnetPlaced,
+        observatoryPowered: input.progress.psObservatoryPowered,
       },
     };
   }

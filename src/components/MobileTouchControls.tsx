@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Clock, Hand, Magnet } from 'lucide-react';
+import { ArrowUp, Clock, Hand, Magnet, Zap } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MobileTouchControlsProps {
@@ -9,6 +9,7 @@ interface MobileTouchControlsProps {
   onInteract: () => void;
   onActivateChrono: () => void;
   onTriggerMagnet: () => void;
+  onActivatePulse: () => void;
 }
 
 const STICK_RADIUS = 42;
@@ -20,6 +21,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onInteract,
   onActivateChrono,
   onTriggerMagnet,
+  onActivatePulse,
 }) => {
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
@@ -172,9 +174,33 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         )}
 
         <div className="flex items-end gap-2.5">
-          {/* Secondary abilities column (Chrono-Anchor + Magnetic Arm) */}
-          {(hud.chronoUnlocked || hud.magneticArmUnlocked) && (
-            <div className="mobile-controls-abilities flex flex-col items-end gap-2.5">
+          {/* Secondary abilities column (Energy Pulse + Magnetic Arm + Chrono-Anchor) */}
+          {(hud.chronoUnlocked || hud.magneticArmUnlocked || hud.energyPulseUnlocked) && (
+            <div className="mobile-controls-abilities flex flex-col items-end gap-2">
+              {hud.energyPulseUnlocked && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onActivatePulse();
+                  }}
+                  aria-label="Emit Energy Pulse"
+                  className={`flex h-12 w-12 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
+                    hud.energyPulseCooldown > 0
+                      ? 'border-cyan-400/30 bg-[#0b151f]/70 text-cyan-300/65'
+                      : 'border-cyan-300 bg-cyan-400/28 text-cyan-100 shadow-lg'
+                  }`}
+                >
+                  <Zap className="h-4 w-4" />
+                  <span className="mt-0.5 leading-none">
+                    {hud.energyPulseCooldown > 0
+                      ? `${hud.energyPulseCooldown.toFixed(1)}s`
+                      : 'Pulse'}
+                  </span>
+                </button>
+              )}
+
               {hud.magneticArmUnlocked && (
                 <button
                   type="button"
@@ -184,7 +210,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                     onTriggerMagnet();
                   }}
                   aria-label={hud.carryingMagnetObject ? 'Release magnetized object' : 'Use Magnetic Arm'}
-                  className={`flex h-13 w-13 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
+                  className={`flex h-12 w-12 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
                     canMagnet
                       ? 'border-cyan-300 bg-cyan-400/30 text-cyan-100 shadow-lg'
                       : 'border-white/20 bg-[#0b151f]/75 text-slate-300'
@@ -206,7 +232,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                     onActivateChrono();
                   }}
                   aria-label="Toggle Chrono-Anchor timeline"
-                  className={`flex h-13 w-13 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
+                  className={`flex h-12 w-12 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
                     isPast
                       ? 'border-amber-300 bg-amber-400/30 text-amber-100 shadow-lg'
                       : 'border-cyan-400/55 bg-[#0b151f]/80 text-cyan-200'

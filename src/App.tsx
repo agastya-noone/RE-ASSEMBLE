@@ -51,6 +51,8 @@ const INITIAL_HUD_STATE: GameHudState = {
   chronoCooldown: 0,
   chronoUnlocked: false,
   magneticArmUnlocked: false,
+  energyPulseUnlocked: false,
+  energyPulseCooldown: 0,
   carryingMagnetObject: null,
   nearbyMagnetTarget: null,
   checkpoint: 'awakening',
@@ -60,7 +62,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   objectiveDetail: 'Explore the forgotten world.',
   objectiveDirectionDegrees: null,
   puzzlesSolved: 0,
-  totalPuzzles: 8,
+  totalPuzzles: 12,
   pointerLocked: false,
   hasInteractedOnce: false,
   outOfBounds: false,
@@ -422,6 +424,10 @@ export default function App() {
     engineRef.current?.triggerMagneticArm();
   }, []);
 
+  const handleActivatePulse = useCallback(() => {
+    engineRef.current?.activateEnergyPulse();
+  }, []);
+
   const handleChooseEnding = useCallback((choice: EndingChoice) => {
     engineRef.current?.chooseEnding(choice);
   }, []);
@@ -511,6 +517,7 @@ export default function App() {
           onLockPointer={handleLockPointer}
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
+          onActivatePulse={handleActivatePulse}
           onSkipTutorial={handleSkipTutorial}
           onPreviousTutorial={handlePreviousTutorial}
           onNextTutorial={handleNextTutorial}
@@ -527,6 +534,7 @@ export default function App() {
           onInteract={handleTouchInteract}
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
+          onActivatePulse={handleActivatePulse}
         />
       )}
 

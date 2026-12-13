@@ -96,7 +96,15 @@ const ABILITY_UNLOCK_CINEMATICS = {
     announcementSubtitle: 'MAGNETIC MANIPULATION',
     announcementBody: 'Your magnetic systems are now operational.',
   },
+  pulse: {
+    duration: 5.4,
+    announcementDuration: 3.0,
+    announcementTitle: 'NEW ABILITY UNLOCKED',
+    announcementSubtitle: 'ENERGY PULSE',
+    announcementBody: 'Your systems have evolved.',
+  },
 } as const;
+type AbilityUnlockKey = keyof typeof ABILITY_UNLOCK_CINEMATICS;
 const MODEL_ASSET_TOTAL = Object.keys(MODEL_ASSET_MANIFEST).length;
 
 const INTRO_SLIDES: Omit<IntroSubtitle, 'index' | 'total'>[] = [
@@ -148,8 +156,13 @@ const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: s
     subtitle: 'Subterranean Maintenance & Power Grid',
   },
   level5: {
+    id: 'area-power-surge',
+    title: 'LEVEL 5 · POWER SURGE',
+    subtitle: 'Central Power Generation Facility',
+  },
+  level6: {
     id: 'area-the-origin',
-    title: 'LEVEL 5 · THE ORIGIN',
+    title: 'LEVEL 6 · THE ORIGIN',
     subtitle: 'Central AI Chamber',
   },
 };
@@ -175,6 +188,8 @@ const CHECKPOINT_SPAWNS: Record<
   substation: { x: -15.2, z: -15.5, yaw: Math.PI * 0.5, camYaw: Math.PI * 0.5 },
   forgotten_sector: { x: -20.5, z: -27.5, yaw: -Math.PI * 0.5, camYaw: Math.PI * 0.5 },
   forgotten_terminal: { x: -49.2, z: -41.0, yaw: Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
+  power_surge: { x: 18.5, z: -43.5, yaw: Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
+  reactor_chamber: { x: 78.5, z: -55.0, yaw: Math.PI, camYaw: 0 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -276,6 +291,7 @@ export class GameEngine {
   private timeState: TimeState = 'present';
   private chronoBlend = 0; // 0 = present, 1 = past
   private chronoCooldown = 0;
+  private energyPulseCooldown = 0;
   private checkpoint: CheckpointId = 'awakening';
   private completedEndings: EndingChoice[] = [];
   private endingChoice: EndingChoice | null = null;
@@ -328,6 +344,7 @@ export class GameEngine {
   private areaTransitionCooldown = 0;
   private activeCinematic: {
     kind: CinematicKind;
+    ability?: AbilityUnlockKey;
     abilityPhase?: AbilityUnlockPhase;
     title: string;
     subtitle: string;
@@ -342,6 +359,15 @@ export class GameEngine {
   private readonly pendingCinematicShots: CinematicShot[] = [];
   private magnetAwakeningEffect: MagnetAwakeningEffect | null = null;
   private magnetUnlockDimFactor = 1;
+  private pulseUnlockBurstFired = false;
+  private pulseVfxGroup: THREE.Group | null = null;
+  private pulsePrimaryRing: THREE.Mesh | null = null;
+  private pulseSecondaryRing: THREE.Mesh | null = null;
+  private pulseBurstPoints: THREE.Points | null = null;
+  private pulseBurstPositions: Float32Array | null = null;
+  private pulseVfxTimer = 0;
+  private readonly pulseVfxDuration = 0.78;
+  private readonly pulseVfxOrigin = new THREE.Vector3();
   private endingCinematicTimer = 0;
 
   // Interaction & UI state
@@ -440,6 +466,10 @@ export class GameEngine {
           } else if (ability === 'magnetic') {
             this.progress.magneticArmUnlocked = true;
             this.triggerAbilityUnlockCinematic('magnetic');
+          } else if (ability === 'pulse') {
+            this.progress.energyPulseUnlocked = true;
+            this.sound.playEnergyPulseUnlock();
+            this.triggerAbilityUnlockCinematic('pulse');
           }
           this.saveCurrentGame();
           this.pushHudState(true);
@@ -459,6 +489,11 @@ export class GameEngine {
             cue === 'railway_restored' ||
             cue === 'power_station_active' ||
             cue === 'forgotten_sector_open' ||
+            cue === 'power_surge_open' ||
+            cue === 'ps_turbine_restored' ||
+            cue === 'ps_network_restored' ||
+            cue === 'ps_reactor_stabilized' ||
+            cue === 'ps_observatory_powered' ||
             cue === 'origin_gate_open'
           ) {
             this.triggerRobotAnimation('victory');
@@ -467,7 +502,12 @@ export class GameEngine {
             cue === 'railway_restored' ||
             cue === 'core1' ||
             cue === 'power_station_active' ||
-            cue === 'forgotten_sector_open'
+            cue === 'forgotten_sector_open' ||
+            cue === 'power_surge_open' ||
+            cue === 'ps_turbine_restored' ||
+            cue === 'ps_network_restored' ||
+            cue === 'ps_reactor_stabilized' ||
+            cue === 'ps_observatory_powered'
           ) {
             this.updateMusicMood();
           }
@@ -512,16 +552,57 @@ export class GameEngine {
               new THREE.Vector3(-24.0, 1.8, -27.5),
               3.0
             );
-          } else if (cue === 'origin_gate_open') {
+          } else if (cue === 'power_surge_open') {
+            this.triggerCinematicShot(
+              'Subterranean Relay Reconnected · Power Surge Unlocked',
+              'Power flows east toward the Central Power Generation Facility',
+              new THREE.Vector3(-34.0, -0.4, -40.5),
+              new THREE.Vector3(-18.0, 3.0, -42.0),
+              new THREE.Vector3(-23.0, -0.5, -40.5),
+              new THREE.Vector3(14.5, 1.6, -43.5),
+              2.9
+            );
+          } else if (cue === 'ps_turbine_restored') {
+            this.triggerCinematicShot(
+              'Turbine Hall Restored',
+              'Primary generators spin back online — East Electrical Network unsealed',
+              new THREE.Vector3(56.5, 4.2, -45.0),
+              new THREE.Vector3(66.5, 4.6, -42.5),
+              new THREE.Vector3(63.0, 2.2, -47.0),
+              new THREE.Vector3(72.0, 1.8, -43.0),
+              2.6
+            );
+          } else if (cue === 'ps_network_restored') {
+            this.triggerCinematicShot(
+              'Electrical Network Synchronized',
+              'High-voltage busbars energize the North Reactor Chamber',
+              new THREE.Vector3(76.0, 4.2, -31.5),
+              new THREE.Vector3(79.5, 4.8, -45.5),
+              new THREE.Vector3(80.0, 1.8, -42.5),
+              new THREE.Vector3(79.0, 2.2, -52.0),
+              2.6
+            );
+          } else if (cue === 'ps_reactor_stabilized') {
             this.progress.seenPowerActivation = true;
             this.triggerCinematicShot(
-              'Subterranean Grid Restored · Origin Gate Unlocked',
-              'Full harmonic output surges from The Forgotten Sector into The Origin',
-              new THREE.Vector3(-19.0, 3.8, -41.5),
-              new THREE.Vector3(-5.0, 7.8, -38.0),
-              new THREE.Vector3(-12.0, 2.5, -43.0),
+              'Central Reactor Stabilized · Exit Relay Primed',
+              'Use Energy Pulse near the West Exit Relay to unseal The Control Observatory',
+              new THREE.Vector3(72.5, 4.4, -56.5),
+              new THREE.Vector3(62.5, 4.2, -59.5),
+              new THREE.Vector3(69.5, 2.4, -64.0),
+              new THREE.Vector3(57.2, 1.6, -61.5),
+              2.8
+            );
+          } else if (cue === 'ps_observatory_powered' || cue === 'origin_gate_open') {
+            this.progress.seenPowerActivation = true;
+            this.triggerCinematicShot(
+              'Central Power Restored · Origin Gate Unlocked',
+              'Full harmonic output surges from The Control Observatory into The Origin',
+              new THREE.Vector3(36.0, 5.2, -64.0),
+              new THREE.Vector3(15.0, 7.4, -55.0),
+              new THREE.Vector3(31.5, 3.8, -64.0),
               new THREE.Vector3(0, 5.5, -55.0),
-              3.3
+              3.2
             );
           }
         },
@@ -628,6 +709,7 @@ export class GameEngine {
     this.robot.root.position.copy(this.playerPos);
     this.robot.root.rotation.y = this.playerYaw;
     this.scene.add(this.robot.root);
+    this.initEnergyPulseVfx();
 
     this.computeDesiredCamera(_currentLookTarget, _currentCamPos);
     this.camera.position.copy(_currentCamPos);
@@ -784,6 +866,9 @@ export class GameEngine {
     this.world.setTimeState(this.timeState);
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
+    this.energyPulseCooldown = 0;
+    this.pulseVfxTimer = 0;
+    if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
     this.activeCinematic = null;
@@ -828,13 +913,15 @@ export class GameEngine {
             ? 'level3'
             : saved.checkpoint === 'forgotten_sector' || saved.checkpoint === 'forgotten_terminal'
               ? 'level4'
-              : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+              : saved.checkpoint === 'power_surge' || saved.checkpoint === 'reactor_chamber'
                 ? 'level5'
-                : 'level1';
+                : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                  ? 'level6'
+                  : 'level1';
       this.mapSystem.getInitialDiscoveryIds(initialLevel).forEach((id) => this.discoveredMapIds.add(id));
     }
     this.mapOpen = false;
-    // Ensure saves created prior to Level 1 exit / Level 4 Forgotten Sector expansion migrate safely
+    // Ensure saves created prior to Level 4/5 expansions migrate safely
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
       this.progress.seenRailwayView = true;
@@ -845,21 +932,40 @@ export class GameEngine {
     if (this.progress.core2Placed) {
       this.progress.forgottenSectorUnlocked = true;
     }
+    if (this.progress.fsTerminalActivated) {
+      this.progress.forgottenSectorCompleted = true;
+      this.progress.psApproachUnlocked = true;
+    }
+    if (this.progress.psReactorStabilized) {
+      this.progress.energyPulseUnlocked = true;
+    }
     if (this.progress.enteredOriginChamber) {
       this.progress.forgottenSectorCompleted = true;
       this.progress.fsTerminalActivated = true;
+      this.progress.psApproachUnlocked = true;
+      this.progress.psReactorStabilized = true;
+      this.progress.energyPulseUnlocked = true;
+      this.progress.psObservatoryPowered = true;
+      this.progress.powerSurgeCompleted = true;
       this.progress.originGateOpened = true;
       this.progress.seenOriginGateView = true;
-    } else if (!this.progress.forgottenSectorCompleted) {
+    } else if (!this.progress.powerSurgeCompleted) {
       this.progress.originGateOpened = false;
       if (saved.checkpoint === 'origin_gate') {
-        saved.checkpoint = this.progress.core2Placed ? 'forgotten_sector' : 'substation';
+        saved.checkpoint = this.progress.psApproachUnlocked
+          ? 'power_surge'
+          : this.progress.core2Placed
+            ? 'forgotten_sector'
+            : 'substation';
       }
     }
     this.timeState = saved.timeState;
     this.world.setTimeState(this.timeState);
     this.chronoBlend = this.timeState === 'past' ? 1 : 0;
     this.chronoCooldown = 0;
+    this.energyPulseCooldown = 0;
+    this.pulseVfxTimer = 0;
+    if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.checkpoint = saved.checkpoint;
     this.completedEndings = saved.completedEndings;
     this.playTimeSeconds = saved.playTimeSeconds;
@@ -1099,6 +1205,9 @@ export class GameEngine {
     this.world.setTimeState(this.timeState);
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
+    this.energyPulseCooldown = 0;
+    this.pulseVfxTimer = 0;
+    if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
     this.queueAreaDiscovery('level1');
@@ -1347,6 +1456,25 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
+  public activateEnergyPulse() {
+    if (
+      this.areaTransition ||
+      this.activeCinematic?.kind === 'abilityUnlock' ||
+      this.mapOpen ||
+      (this.phase !== 'tutorial' && this.phase !== 'gameplay')
+    ) return;
+    if (!this.progress.energyPulseUnlocked || this.energyPulseCooldown > 0) return;
+
+    this.energyPulseCooldown = 1.6;
+    this.triggerRobotAnimation('pulse');
+    this.sound.playEnergyPulse();
+    this.sound.vibrate('pulse');
+    this.triggerEnergyPulseVfx(this.playerPos);
+    this.storySystem.triggerEnergyPulse(this.playerPos);
+    this.saveCurrentGame();
+    this.pushHudState(true);
+  }
+
   public setTouchMove(right: number, forward: number) {
     if (this.areaTransition || this.activeCinematic?.kind === 'abilityUnlock') {
       this.touchMoveX = 0;
@@ -1428,8 +1556,16 @@ export class GameEngine {
     }
 
     let mood: Parameters<SoundEffects['startMusic']>[0];
-    if (this.currentLevelId === 'level5') {
+    if (this.currentLevelId === 'level6') {
       mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level5') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.psObservatoryPowered
+          ? 'origin'
+          : this.progress.psNetworkRestored
+            ? 'substation-powered'
+            : 'substation';
     } else if (this.currentLevelId === 'level4') {
       mood = this.timeState === 'past'
         ? 'past'
@@ -1910,6 +2046,8 @@ export class GameEngine {
           this.activateChronoAnchor();
         } else if (e.code === 'KeyF') {
           this.triggerMagneticArm();
+        } else if (e.code === 'KeyQ') {
+          this.activateEnergyPulse();
         }
       }
     }
@@ -2034,13 +2172,24 @@ export class GameEngine {
     return false;
   }
 
+  private isInPowerSurgeBounds(): boolean {
+    const { x, z } = this.playerPos;
+    if (x >= 13.5 && z >= -77.0 && z <= -25.0) return true;
+    if (x >= 9.0 && x < 13.5 && z >= -67.5 && z <= -39.5) return true;
+    return false;
+  }
+
   private computeLevelId(): LevelId {
     if (this.isInForgottenSectorBounds()) return 'level4';
+    if (this.isInPowerSurgeBounds()) return 'level5';
     if (
       this.playerPos.z < -55.5 ||
-      (this.progress.originGateOpened && this.playerPos.z < -43.5 && this.playerPos.x > -17.0)
+      (this.progress.originGateOpened &&
+        this.playerPos.z < -43.5 &&
+        this.playerPos.x > -17.0 &&
+        this.playerPos.x < 9.0)
     ) {
-      return 'level5';
+      return 'level6';
     }
     if (this.playerPos.x < -15.5 && this.playerPos.z < -10.5 && this.playerPos.z > -24.5) {
       return 'level3';
@@ -2055,8 +2204,11 @@ export class GameEngine {
     if (this.isInForgottenSectorBounds()) {
       return 'level4';
     }
-    if (this.playerPos.z < -43.5 && this.playerPos.x > -17.5) {
+    if (this.isInPowerSurgeBounds()) {
       return 'level5';
+    }
+    if (this.playerPos.z < -43.5 && this.playerPos.x > -17.5 && this.playerPos.x < 9.0) {
+      return 'level6';
     }
     if (this.playerPos.x < -10 && this.playerPos.z > -26 && this.playerPos.z < -7.5) {
       return 'level3';
@@ -2215,7 +2367,7 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
-  private triggerAbilityUnlockCinematic(ability: keyof typeof ABILITY_UNLOCK_CINEMATICS) {
+  private triggerAbilityUnlockCinematic(ability: AbilityUnlockKey) {
     if (this.areaTransition || this.activeCinematic?.kind === 'abilityUnlock') return;
     if (this.activeCinematic) {
       this.pendingCinematicShots.push({
@@ -2236,8 +2388,8 @@ export class GameEngine {
     const toPos = fromPos
       .clone()
       .sub(focus)
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.16)
-      .multiplyScalar(0.62)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), ability === 'pulse' ? -0.18 : 0.16)
+      .multiplyScalar(ability === 'pulse' ? 0.56 : 0.62)
       .add(focus);
     toPos.y = Math.max(toPos.y, focus.y + 0.45);
 
@@ -2245,11 +2397,16 @@ export class GameEngine {
     this.exitPointerLock();
     this.playerVel.set(0, 0, 0);
     this.magnetUnlockDimFactor = 1;
-    this.magnetAwakeningEffect = this.createMagnetAwakeningEffect();
-    if (this.robot instanceof RobotCharacter) this.robot.triggerInteractPulse();
-    this.triggerRobotAnimation('magnet');
+    this.pulseUnlockBurstFired = false;
+    this.magnetAwakeningEffect = this.createMagnetAwakeningEffect(ability);
+    if (this.robot instanceof RobotCharacter) {
+      this.robot.triggerInteractPulse();
+      this.robot.setUnlockChargeBoost(0);
+    }
+    this.triggerRobotAnimation(ability === 'pulse' ? 'interaction' : 'magnet');
     this.activeCinematic = {
       kind: 'abilityUnlock',
+      ability,
       abilityPhase: 'animation',
       title: '',
       subtitle: '',
@@ -2263,19 +2420,19 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
-  private createMagnetAwakeningEffect(): MagnetAwakeningEffect {
+  private createMagnetAwakeningEffect(ability: AbilityUnlockKey): MagnetAwakeningEffect {
     const group = new THREE.Group();
-    group.name = 'MagneticAbilityAwakeningEffect';
+    group.name = ability === 'pulse' ? 'EnergyPulseAwakeningEffect' : 'MagneticAbilityAwakeningEffect';
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const rings: THREE.Mesh[] = [];
 
     for (let i = 0; i < 2; i++) {
-      const geometry = new THREE.TorusGeometry(0.72, 0.018, 8, 48);
-      if (i === 0) geometry.rotateX(-Math.PI / 2);
+      const geometry = new THREE.TorusGeometry(ability === 'pulse' ? 0.85 : 0.72, ability === 'pulse' ? 0.028 : 0.018, 8, 48);
+      if (i === 0 || ability === 'pulse') geometry.rotateX(-Math.PI / 2);
       geometries.push(geometry);
       const material = new THREE.MeshBasicMaterial({
-        color: i === 0 ? 0x37e9ff : 0x258bff,
+        color: i === 0 ? 0x5df4ff : 0x258bff,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -2283,13 +2440,13 @@ export class GameEngine {
       });
       materials.push(material);
       const ring = new THREE.Mesh(geometry, material);
-      ring.position.y = i === 0 ? 0.06 : 0.9;
+      ring.position.y = ability === 'pulse' ? 0.48 + i * 0.35 : i === 0 ? 0.06 : 0.9;
       ring.rotation.y = i * 0.45;
       group.add(ring);
       rings.push(ring);
     }
 
-    const particleCount = 18;
+    const particleCount = ability === 'pulse' ? 28 : 18;
     const pointPositions = new Float32Array(particleCount * 3);
     const pointGeometry = new THREE.BufferGeometry();
     pointGeometry.setAttribute(
@@ -2300,7 +2457,7 @@ export class GameEngine {
     geometries.push(pointGeometry);
     const pointMaterial = new THREE.PointsMaterial({
       color: 0xc3fbff,
-      size: 0.045,
+      size: ability === 'pulse' ? 0.062 : 0.045,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -2324,6 +2481,7 @@ export class GameEngine {
     materials.push(shardMaterial);
     const shards = new THREE.InstancedMesh(shardGeometry, shardMaterial, 8);
     shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shards.visible = ability === 'magnetic';
     group.add(shards);
 
     this.robot.root.add(group);
@@ -2335,6 +2493,7 @@ export class GameEngine {
     const cinematic = this.activeCinematic;
     if (!cinematic || cinematic.kind !== 'abilityUnlock') return;
 
+    const ability: AbilityUnlockKey = cinematic.ability ?? 'magnetic';
     cinematic.elapsed += dt;
     this.playTimeSeconds += dt;
     this.playerVel.set(0, 0, 0);
@@ -2342,6 +2501,7 @@ export class GameEngine {
 
     if (cinematic.abilityPhase === 'announcement') {
       this.magnetUnlockDimFactor = 1;
+      if (this.robot instanceof RobotCharacter) this.robot.setUnlockChargeBoost(0);
       this.updateAtmosphere(dt);
       this.world.update(elapsed, dt);
       this.storySystem.update(elapsed, dt, false, this.playerPos, null);
@@ -2363,12 +2523,13 @@ export class GameEngine {
       0,
       1
     );
-    this.magnetUnlockDimFactor = 1 - 0.28 * fadeIn * (1 - fadeOut);
+    const dimStrength = ability === 'pulse' ? 0.42 : 0.28;
+    this.magnetUnlockDimFactor = 1 - dimStrength * fadeIn * (1 - fadeOut);
     this.updateAtmosphere(dt);
     this.world.update(elapsed, dt);
     this.storySystem.update(elapsed, dt, false, this.playerPos, null);
     this.robot.update(dt, elapsed, 0, 0, this.isGrounded, 0);
-    this.updateMagnetAwakeningEffect(cinematic.elapsed, dt);
+    this.updateMagnetAwakeningEffect(ability, cinematic.elapsed, dt);
 
     const progress = THREE.MathUtils.clamp(cinematic.elapsed / cinematic.duration, 0, 1);
     if (progress < 0.28) {
@@ -2392,9 +2553,59 @@ export class GameEngine {
     }
   }
 
-  private updateMagnetAwakeningEffect(elapsed: number, dt: number) {
+  private updateMagnetAwakeningEffect(ability: AbilityUnlockKey, elapsed: number, dt: number) {
     const effect = this.magnetAwakeningEffect;
     if (!effect) return;
+
+    if (ability === 'pulse') {
+      const chargePhase = THREE.MathUtils.clamp(elapsed / 2.65, 0, 1);
+      const burstElapsed = Math.max(0, elapsed - 2.65);
+      const burstProgress = THREE.MathUtils.clamp(burstElapsed / 2.45, 0, 1);
+      if (this.robot instanceof RobotCharacter) {
+        const glowRamp =
+          elapsed < 2.65
+            ? THREE.MathUtils.smoothstep(chargePhase, 0, 1)
+            : 1 - THREE.MathUtils.smoothstep(burstProgress, 0.15, 1) * 0.85;
+        this.robot.setUnlockChargeBoost(glowRamp);
+      }
+
+      if (elapsed >= 2.65 && !this.pulseUnlockBurstFired) {
+        this.pulseUnlockBurstFired = true;
+        this.triggerRobotAnimation('pulse');
+        this.sound.playEnergyPulse();
+        this.sound.vibrate('pulse');
+      }
+
+      effect.rings.forEach((ring, index) => {
+        const ringU = THREE.MathUtils.clamp((burstElapsed - index * 0.22) / 1.85, 0, 1);
+        const material = ring.material as THREE.MeshBasicMaterial;
+        material.opacity = elapsed >= 2.65 ? Math.sin(ringU * Math.PI) * (index === 0 ? 0.92 : 0.68) : 0;
+        ring.scale.setScalar(0.2 + ringU * (index === 0 ? 6.4 : 4.8));
+      });
+
+      const particleMaterial = effect.points.material as THREE.PointsMaterial;
+      const particleFade =
+        THREE.MathUtils.smoothstep(elapsed / 0.35, 0, 1) *
+        (1 - THREE.MathUtils.smoothstep((elapsed - 4.7) / 0.6, 0, 1));
+      particleMaterial.opacity = particleFade * 0.92;
+      const count = effect.pointPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + elapsed * (elapsed < 2.65 ? 2.2 : 0.8);
+        if (elapsed < 2.65) {
+          const radius = THREE.MathUtils.lerp(1.45, 0.12, THREE.MathUtils.smoothstep(chargePhase, 0, 1));
+          effect.pointPositions[i * 3] = Math.cos(angle) * radius;
+          effect.pointPositions[i * 3 + 1] = 0.88 + Math.sin(angle * 2 + i) * radius * 0.28;
+          effect.pointPositions[i * 3 + 2] = Math.sin(angle) * radius;
+        } else {
+          const expRadius = THREE.MathUtils.lerp(0.18, 5.2, THREE.MathUtils.smoothstep(burstProgress, 0, 1));
+          effect.pointPositions[i * 3] = Math.cos(angle) * expRadius;
+          effect.pointPositions[i * 3 + 1] = 0.72 + (i % 4) * 0.14 - burstProgress * 0.28;
+          effect.pointPositions[i * 3 + 2] = Math.sin(angle) * expRadius;
+        }
+      }
+      (effect.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      return;
+    }
 
     effect.rings.forEach((ring, index) => {
       const localProgress = THREE.MathUtils.clamp((elapsed - index * 0.42) / 2.25, 0, 1);
@@ -2448,9 +2659,12 @@ export class GameEngine {
     this.camera.lookAt(cinematic.fromLook);
     _currentCamPos.copy(cinematic.fromPos);
     _currentLookTarget.copy(cinematic.fromLook);
-    if (this.robot instanceof RobotCharacter) this.robot.triggerInteractPulse();
+    if (this.robot instanceof RobotCharacter) {
+      this.robot.setUnlockChargeBoost(0);
+      this.robot.triggerInteractPulse();
+    }
 
-    const announcement = ABILITY_UNLOCK_CINEMATICS.magnetic;
+    const announcement = ABILITY_UNLOCK_CINEMATICS[cinematic.ability ?? 'magnetic'];
     cinematic.abilityPhase = 'announcement';
     cinematic.elapsed = 0;
     cinematic.duration = announcement.announcementDuration;
@@ -2476,6 +2690,7 @@ export class GameEngine {
     const cinematic = this.activeCinematic;
     this.activeCinematic = null;
     this.disposeMagnetAwakeningEffect();
+    if (this.robot instanceof RobotCharacter) this.robot.setUnlockChargeBoost(0);
     this.magnetUnlockDimFactor = 1;
     this.playerVel.set(0, 0, 0);
     this.clearKeys();
@@ -2489,6 +2704,123 @@ export class GameEngine {
     } else if (notifyHud) {
       this.pushHudState(true);
     }
+  }
+
+  private initEnergyPulseVfx() {
+    const group = new THREE.Group();
+    group.name = 'EnergyPulseLiveVfx';
+    group.visible = false;
+
+    const primaryGeo = new THREE.RingGeometry(0.75, 1.0, 48);
+    primaryGeo.rotateX(-Math.PI / 2);
+    const primaryMat = new THREE.MeshBasicMaterial({
+      color: 0x67f5ff,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const primaryRing = new THREE.Mesh(primaryGeo, primaryMat);
+    primaryRing.position.y = 0.25;
+    group.add(primaryRing);
+
+    const secondaryGeo = new THREE.TorusGeometry(0.92, 0.032, 8, 48);
+    secondaryGeo.rotateX(-Math.PI / 2);
+    const secondaryMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const secondaryRing = new THREE.Mesh(secondaryGeo, secondaryMat);
+    secondaryRing.position.y = 0.75;
+    group.add(secondaryRing);
+
+    const sparkCount = 24;
+    const sparkPositions = new Float32Array(sparkCount * 3);
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(sparkPositions, 3).setUsage(THREE.DynamicDrawUsage)
+    );
+    const sparkMat = new THREE.PointsMaterial({
+      color: 0xcffafe,
+      size: 0.08,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    sparkPoints.frustumCulled = false;
+    group.add(sparkPoints);
+
+    this.scene.add(group);
+    this.pulseVfxGroup = group;
+    this.pulsePrimaryRing = primaryRing;
+    this.pulseSecondaryRing = secondaryRing;
+    this.pulseBurstPoints = sparkPoints;
+    this.pulseBurstPositions = sparkPositions;
+  }
+
+  private triggerEnergyPulseVfx(origin: THREE.Vector3) {
+    if (!this.pulseVfxGroup) return;
+    this.pulseVfxOrigin.copy(origin);
+    this.pulseVfxGroup.position.copy(origin);
+    this.pulseVfxGroup.visible = true;
+    this.pulseVfxTimer = this.pulseVfxDuration;
+  }
+
+  private updateEnergyPulseVfx(dt: number) {
+    if (!this.pulseVfxGroup || this.pulseVfxTimer <= 0) return;
+    this.pulseVfxTimer = Math.max(0, this.pulseVfxTimer - dt);
+    const u = 1 - this.pulseVfxTimer / this.pulseVfxDuration;
+    if (this.pulseVfxTimer <= 0) {
+      this.pulseVfxGroup.visible = false;
+      return;
+    }
+
+    const radius = 0.4 + u * 6.8;
+    const fade = (1 - u) * Math.min(1, u * 6);
+    if (this.pulsePrimaryRing) {
+      this.pulsePrimaryRing.scale.setScalar(radius);
+      (this.pulsePrimaryRing.material as THREE.MeshBasicMaterial).opacity = fade * 0.85;
+    }
+    if (this.pulseSecondaryRing) {
+      this.pulseSecondaryRing.scale.setScalar(0.35 + u * 5.6);
+      (this.pulseSecondaryRing.material as THREE.MeshBasicMaterial).opacity = fade * 0.75;
+    }
+    if (this.pulseBurstPoints && this.pulseBurstPositions) {
+      const count = this.pulseBurstPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + u * 0.8;
+        const r = 0.35 + u * 6.4;
+        this.pulseBurstPositions[i * 3] = Math.cos(ang) * r;
+        this.pulseBurstPositions[i * 3 + 1] = 0.72 + Math.sin(u * Math.PI + i) * 0.25;
+        this.pulseBurstPositions[i * 3 + 2] = Math.sin(ang) * r;
+      }
+      (this.pulseBurstPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.pulseBurstPoints.material as THREE.PointsMaterial).opacity = fade * 0.92;
+    }
+  }
+
+  private disposeEnergyPulseVfx() {
+    if (!this.pulseVfxGroup) return;
+    this.pulseVfxGroup.removeFromParent();
+    this.pulsePrimaryRing?.geometry.dispose();
+    (this.pulsePrimaryRing?.material as THREE.Material | undefined)?.dispose();
+    this.pulseSecondaryRing?.geometry.dispose();
+    (this.pulseSecondaryRing?.material as THREE.Material | undefined)?.dispose();
+    this.pulseBurstPoints?.geometry.dispose();
+    (this.pulseBurstPoints?.material as THREE.Material | undefined)?.dispose();
+    this.pulseVfxGroup = null;
+    this.pulsePrimaryRing = null;
+    this.pulseSecondaryRing = null;
+    this.pulseBurstPoints = null;
+    this.pulseBurstPositions = null;
   }
 
   private startNextQueuedCinematicShot() {
@@ -2545,7 +2877,10 @@ export class GameEngine {
       return;
     }
 
-    const baseSky = this.currentLevelId === 'level5' ? _originSkyColor : _presentSkyColor;
+    const baseSky =
+      this.currentLevelId === 'level6' || this.currentLevelId === 'level5'
+        ? _originSkyColor
+        : _presentSkyColor;
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(baseSky).lerp(_pastSkyColor, this.chronoBlend);
     }
@@ -2707,6 +3042,10 @@ export class GameEngine {
     if (this.chronoCooldown > 0) {
       this.chronoCooldown = Math.max(0, this.chronoCooldown - dt);
     }
+    if (this.energyPulseCooldown > 0) {
+      this.energyPulseCooldown = Math.max(0, this.energyPulseCooldown - dt);
+    }
+    this.updateEnergyPulseVfx(dt);
 
     this.updateAtmosphere(dt);
 
@@ -2931,7 +3270,14 @@ export class GameEngine {
       ) {
         this.checkpoint = 'forgotten_sector';
         this.saveCurrentGame();
-      } else if (detectedLevel === 'level5' && !this.progress.enteredOriginChamber) {
+      } else if (
+        detectedLevel === 'level5' &&
+        !this.progress.psNetworkRestored &&
+        !this.progress.powerSurgeCompleted
+      ) {
+        this.checkpoint = 'power_surge';
+        this.saveCurrentGame();
+      } else if (detectedLevel === 'level6' && !this.progress.enteredOriginChamber) {
         this.checkpoint = 'origin_gate';
         this.saveCurrentGame();
       }
@@ -3062,12 +3408,100 @@ export class GameEngine {
         this.saveCurrentGame();
         this.triggerCinematicShot(
           'The Forgotten Terminal',
-          'An ancient research link connecting Sector 04 back to The Origin',
+          'An ancient research link connecting Sector 04 toward the Central Power Facility',
           new THREE.Vector3(-48.5, -1.2, -41.0),
           new THREE.Vector3(-43.0, -0.6, -40.5),
           new THREE.Vector3(-37.5, -1.8, -40.5),
           new THREE.Vector3(-29.0, -1.4, -40.5),
           2.6
+        );
+      } else if (
+        this.currentLevelId === 'level5' &&
+        !this.progress.seenPsApproachView &&
+        this.playerPos.x >= 18.0 &&
+        this.playerPos.z <= -39.5 &&
+        this.playerPos.z >= -48.0
+      ) {
+        this.progress.seenPsApproachView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Power Surge · Industrial Approach',
+          'Collapsed high-voltage conduits lead east toward the dormant Turbine Hall',
+          new THREE.Vector3(16.0, 2.8, -43.5),
+          new THREE.Vector3(24.0, 4.4, -43.5),
+          new THREE.Vector3(36.0, 1.8, -43.5),
+          new THREE.Vector3(53.0, 2.4, -43.5),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level5' &&
+        !this.progress.seenPsTurbineView &&
+        this.playerPos.x >= 52.0 &&
+        this.playerPos.z <= -34.5 &&
+        this.playerPos.z >= -51.5
+      ) {
+        this.progress.seenPsTurbineView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Turbine Hall',
+          'Twin industrial rotors sit uncoupled above silent generator pits',
+          new THREE.Vector3(52.5, 2.6, -43.5),
+          new THREE.Vector3(56.5, 4.6, -41.5),
+          new THREE.Vector3(62.5, 2.0, -47.0),
+          new THREE.Vector3(66.5, 1.8, -40.5),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level5' &&
+        !this.progress.seenPsNetworkView &&
+        this.playerPos.x >= 72.5 &&
+        this.playerPos.z >= -52.5
+      ) {
+        this.progress.seenPsNetworkView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Electrical Network',
+          'Severed busbars divide the transformer switching floor',
+          new THREE.Vector3(73.2, 3.0, -43.0),
+          new THREE.Vector3(76.0, 4.8, -36.5),
+          new THREE.Vector3(79.0, 1.8, -34.5),
+          new THREE.Vector3(82.0, 2.0, -44.0),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level5' &&
+        !this.progress.seenPsReactorView &&
+        this.playerPos.x >= 55.0 &&
+        this.playerPos.z <= -52.5
+      ) {
+        this.progress.seenPsReactorView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Reactor Chamber',
+          'A dormant fusion containment ring awaits mechanical stabilization',
+          new THREE.Vector3(79.0, 3.2, -53.5),
+          new THREE.Vector3(74.5, 5.2, -57.5),
+          new THREE.Vector3(69.5, 2.8, -64.0),
+          new THREE.Vector3(65.0, 1.8, -61.0),
+          2.8
+        );
+      } else if (
+        this.currentLevelId === 'level5' &&
+        !this.progress.seenPsObservatoryView &&
+        this.playerPos.x >= 22.0 &&
+        this.playerPos.x <= 46.5 &&
+        this.playerPos.z <= -57.5
+      ) {
+        this.progress.seenPsObservatoryView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Control Observatory',
+          'Combine Magnetic Arm and Energy Pulse to restore the Central Grid',
+          new THREE.Vector3(45.5, 5.4, -64.0),
+          new THREE.Vector3(39.0, 6.2, -62.0),
+          new THREE.Vector3(31.5, 4.0, -64.0),
+          new THREE.Vector3(24.0, 4.2, -64.0),
+          2.7
         );
       } else if (
         !this.progress.seenOriginGateView &&
@@ -3088,7 +3522,7 @@ export class GameEngine {
           2.8
         );
       } else if (
-        this.currentLevelId === 'level5' &&
+        this.currentLevelId === 'level6' &&
         !this.progress.enteredOriginChamber &&
         this.playerPos.z < -91.5
       ) {
@@ -3256,6 +3690,8 @@ export class GameEngine {
       chronoCooldown: this.chronoCooldown,
       chronoUnlocked: this.progress.chronoUnlocked,
       magneticArmUnlocked: this.progress.magneticArmUnlocked,
+      energyPulseUnlocked: this.progress.energyPulseUnlocked,
+      energyPulseCooldown: this.energyPulseCooldown,
       carryingMagnetObject: this.carriedMagnetObj?.label ?? null,
       nearbyMagnetTarget: this.nearbyMagnetObj?.label ?? null,
 
@@ -3269,7 +3705,7 @@ export class GameEngine {
           : obj.detail,
       objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
-      totalPuzzles: 8,
+      totalPuzzles: 12,
 
       pointerLocked: this.pointerLocked,
       hasInteractedOnce: this.hasInteractedOnce,
@@ -3388,6 +3824,7 @@ export class GameEngine {
     this.unbindEvents();
     this.timer.dispose();
     this.sound.dispose();
+    this.disposeEnergyPulseVfx();
     this.robot.dispose();
     this.storySystem.dispose();
     this.world.dispose();

@@ -8,6 +8,7 @@ import {
   type AnimatedRingEntry,
 } from './landmarks/EnvironmentBuilder';
 import { buildForgottenSectorArchitecture } from './landmarks/ForgottenSectorBuilder';
+import { buildPowerSurgeArchitecture } from './landmarks/PowerSurgeBuilder';
 import { buildPowerStationLandmark } from './landmarks/PowerStationBuilder';
 import { buildRailwayLandmark } from './landmarks/RailwayBuilder';
 import { type PulsingMeshEntry, seededRandom } from './landmarks/shared';
@@ -83,13 +84,15 @@ export function buildAbandonedWorld(
     const pathAscentExit = Math.max(0, 1 - distToSeg(x, z, -17.5, -40.5, -6.6, -41.4) / 4.2);
     const pathOrigin = Math.max(0, 1 - distToSeg(x, z, -17.5, -24.5, 0, -49.0) / 4.2);
     const pathApproach = Math.max(0, 1 - distToSeg(x, z, 0, -39.0, 0, -52.0) / 5.4);
+    const pathPowerSurge = Math.max(0, 1 - distToSeg(x, z, -17.0, -40.5, 14.0, -43.5) / 4.2);
     const corridorProximity = Math.max(
       pathAwakening,
       pathSubstation,
       pathDescent,
       pathAscentExit,
       pathOrigin,
-      pathApproach
+      pathApproach,
+      pathPowerSurge
     );
     const cliffFactor = y < -0.5 ? THREE.MathUtils.clamp((-y - 0.5) / 4, 0, 1) : 0;
 
@@ -158,6 +161,15 @@ export function buildAbandonedWorld(
   );
   worldGroup.add(
     buildForgottenSectorArchitecture(
+      mats,
+      collisions,
+      trackGeo,
+      localMaterials,
+      pulsingMeshes
+    )
+  );
+  worldGroup.add(
+    buildPowerSurgeArchitecture(
       mats,
       collisions,
       trackGeo,

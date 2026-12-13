@@ -45,6 +45,17 @@ export function createInitialProgress(): QuestProgress {
     fsTerminalActivated: false,
     forgottenSectorCompleted: false,
     readForgottenSectorLog: false,
+    psApproachUnlocked: false,
+    psTurbineRestored: false,
+    psNetworkStep1: false,
+    psNetworkRestored: false,
+    psReactorStabilized: false,
+    energyPulseUnlocked: false,
+    psReactorDoorPulsed: false,
+    psObservatoryMagnetPlaced: false,
+    psObservatoryPowered: false,
+    powerSurgeCompleted: false,
+    readPowerSurgeLog: false,
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
@@ -55,6 +66,11 @@ export function createInitialProgress(): QuestProgress {
     seenMachineHallView: false,
     seenPowerTransferView: false,
     seenForgottenTerminalView: false,
+    seenPsApproachView: false,
+    seenPsTurbineView: false,
+    seenPsNetworkView: false,
+    seenPsReactorView: false,
+    seenPsObservatoryView: false,
     seenOriginGateView: false,
   };
 }
@@ -65,8 +81,10 @@ export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
   substation: 'Level 3 · Substation 02',
   forgotten_sector: 'Level 4 · The Forgotten Sector',
   forgotten_terminal: 'Level 4 · The Forgotten Terminal',
-  origin_gate: 'Level 5 · Origin Viaduct',
-  origin_chamber: 'Level 5 · Central AI Chamber',
+  power_surge: 'Level 5 · Power Surge',
+  reactor_chamber: 'Level 5 · Reactor Chamber',
+  origin_gate: 'Level 6 · Origin Viaduct',
+  origin_chamber: 'Level 6 · Central AI Chamber',
 };
 
 export const LEVEL_LABELS: Record<LevelId, string> = {
@@ -74,7 +92,8 @@ export const LEVEL_LABELS: Record<LevelId, string> = {
   level2: 'Level 2 · The Forgotten Railway',
   level3: 'Level 3 · Substation 02',
   level4: 'Level 4 · The Forgotten Sector',
-  level5: 'Level 5 · The Origin',
+  level5: 'Level 5 · Power Surge',
+  level6: 'Level 6 · The Origin',
 };
 
 const CHECKPOINT_IDS: readonly string[] = [
@@ -83,6 +102,8 @@ const CHECKPOINT_IDS: readonly string[] = [
   'substation',
   'forgotten_sector',
   'forgotten_terminal',
+  'power_surge',
+  'reactor_chamber',
   'origin_gate',
   'origin_chamber',
 ];
@@ -93,7 +114,9 @@ function isCheckpointId(value: unknown): value is CheckpointId {
 
 function inferCheckpoint(progress: QuestProgress): CheckpointId {
   if (progress.enteredOriginChamber) return 'origin_chamber';
-  if (progress.originGateOpened || progress.forgottenSectorCompleted) return 'origin_gate';
+  if (progress.originGateOpened || progress.powerSurgeCompleted) return 'origin_gate';
+  if (progress.psNetworkRestored || progress.psReactorStabilized) return 'reactor_chamber';
+  if (progress.psApproachUnlocked || progress.forgottenSectorCompleted) return 'power_surge';
   if (progress.fsPowerTransferred || progress.fsTerminalActivated) return 'forgotten_terminal';
   if (progress.forgottenSectorUnlocked || progress.core2Placed) return 'forgotten_sector';
   if (progress.core1Placed) return 'substation';

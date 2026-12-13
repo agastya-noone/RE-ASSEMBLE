@@ -3,7 +3,7 @@ import type { BoxCollider, CylinderCollider } from './types';
 
 export const PLAYABLE_BOUNDS = {
   minX: -80,
-  maxX: 52,
+  maxX: 94,
   minZ: -124,
   maxZ: 38,
   abyssY: -9.5,
@@ -121,6 +121,55 @@ function forgottenSectorExcavationMargin(x: number, z: number): number | null {
 }
 
 /**
+ * Computes walkable height inside Level 5 (Power Surge), or null if outside its footprint.
+ */
+function powerSurgeFloorHeight(x: number, z: number): number | null {
+  // Area A: The Industrial Approach (x = 13.5..51.5, z = -47.5..-39.5)
+  if (x >= 13.5 && x <= 51.5 && z >= -47.5 && z <= -39.5) {
+    return 0.25;
+  }
+
+  // Area B: The Turbine Hall (x = 51.5..72.0, z = -51.0..-35.0)
+  if (x > 51.5 && x <= 72.0 && z >= -51.0 && z <= -35.0) {
+    return 0.25;
+  }
+
+  // Area C: The Electrical Network (x = 72.0..88.0, z = -52.0..-26.0)
+  if (x > 72.0 && x <= 88.0 && z >= -52.0 && z <= -26.0) {
+    return 0.25;
+  }
+
+  // Area D: The Reactor Chamber (x = 55.0..84.0, z = -76.0..-52.0)
+  if (x >= 55.0 && x <= 84.0 && z >= -76.0 && z < -52.0) {
+    return 0.25;
+  }
+
+  // Ramp from Reactor West Exit (x = 55.0, y = 0.25) up to Control Observatory (x = 46.0, y = 2.65)
+  if (x >= 46.0 && x < 55.0 && z >= -67.2 && z <= -60.8) {
+    const t = THREE.MathUtils.clamp((55.0 - x) / 9.0, 0, 1);
+    return THREE.MathUtils.lerp(0.25, 2.65, t);
+  }
+
+  // Area E: The Control Observatory (x = 22.0..46.0, z = -74.0..-58.0, y = 2.65)
+  if (x >= 22.0 && x < 46.0 && z >= -74.0 && z <= -58.0) {
+    return 2.65;
+  }
+
+  // Observatory Return Ramp down West (x = 13.5..22.0, z = -66.5..-61.5, y = 2.65 -> 0.25)
+  if (x >= 13.5 && x < 22.0 && z >= -66.5 && z <= -61.5) {
+    const t = THREE.MathUtils.clamp((22.0 - x) / 8.5, 0, 1);
+    return THREE.MathUtils.lerp(2.65, 0.25, t);
+  }
+
+  // Observatory Return Plaza Link heading South to Origin Gate Plaza (x = 9.0..14.5, z = -66.5..-49.5)
+  if (x >= 9.0 && x <= 14.5 && z >= -66.5 && z <= -49.5) {
+    return 0.25;
+  }
+
+  return null;
+}
+
+/**
  * Deterministic ground height function shared by terrain mesh, prop placement,
  * player ground collision, and camera anti-clipping.
  */
@@ -136,6 +185,11 @@ export function groundHeightAt(x: number, z: number): number {
   const sectorH = forgottenSectorFloorHeight(x, z);
   if (sectorH !== null) {
     return sectorH;
+  }
+
+  const powerSurgeH = powerSurgeFloorHeight(x, z);
+  if (powerSurgeH !== null) {
+    return powerSurgeH;
   }
 
   // Check if outside the main industrial plateau shelf -> drops into the chasm

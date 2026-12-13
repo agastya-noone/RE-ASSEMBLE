@@ -367,6 +367,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'E', action: 'Inspect terminals, speak with echoes, pick up items, or slot cores' },
     { key: 'R', action: 'Activate Chrono-Anchor to shift between Present and Past timelines' },
     { key: 'F / Click', action: 'Use Magnetic Arm to grab, carry, and release steel crates or cores' },
+    { key: 'Q', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'ESC', action: 'Release pointer lock and open the Pause Menu' },
   ];
 
@@ -377,6 +378,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'Use / Slot', action: 'Inspect terminals, speak with echoes, pick up & slot cores' },
     { key: 'Chrono', action: 'Shift between Present and Past timelines once unlocked' },
     { key: 'Magnet', action: 'Grab, carry, and drop magnetized steel crates or cores' },
+    { key: 'Pulse', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'Pause', action: 'Open the Pause Menu, Settings, or checkpoint respawn' },
   ];
 
@@ -412,7 +414,8 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           Guide maintenance robot Unit R-07 across the collapsed sector toward{' '}
           <strong className="font-semibold text-cyan-200">The Origin</strong>. Use the{' '}
           <strong className="font-semibold text-amber-200">Chrono-Anchor</strong> to repair pivotal
-          moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>,
+          moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>{' '}
+          and <strong className="font-semibold text-cyan-200">Energy Pulse</strong>,
           and restore power to open the northern gate.
         </p>
 

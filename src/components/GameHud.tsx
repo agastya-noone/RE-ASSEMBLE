@@ -9,6 +9,7 @@ import {
   X,
   Clock,
   Magnet,
+  Zap,
   SkipForward,
   Map as MapIcon,
   CheckCircle2,
@@ -28,6 +29,7 @@ interface GameHudProps {
   onLockPointer: () => void;
   onActivateChrono: () => void;
   onTriggerMagnet: () => void;
+  onActivatePulse: () => void;
   onSkipTutorial: () => void;
   onPreviousTutorial: () => void;
   onNextTutorial: () => void;
@@ -45,6 +47,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onLockPointer,
   onActivateChrono,
   onTriggerMagnet,
+  onActivatePulse,
   onSkipTutorial,
   onPreviousTutorial,
   onNextTutorial,
@@ -499,7 +502,9 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
         {/* Desktop Unlocked Ability Bar */}
-        {!touchActive && (hud.chronoUnlocked || hud.magneticArmUnlocked) && !hud.outOfBounds && (
+        {!touchActive &&
+          (hud.chronoUnlocked || hud.magneticArmUnlocked || hud.energyPulseUnlocked) &&
+          !hud.outOfBounds && (
           <div className="pointer-events-auto flex items-center gap-2">
             {hud.chronoUnlocked && (
               <button
@@ -533,6 +538,28 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <span>{hud.carryingMagnetObject ? 'Carrying Metal' : 'Magnetic Arm'}</span>
                 <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
                   F
+                </kbd>
+              </button>
+            )}
+
+            {hud.energyPulseUnlocked && (
+              <button
+                type="button"
+                onClick={onActivatePulse}
+                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  hud.energyPulseCooldown > 0
+                    ? 'border-cyan-400/25 bg-[#0b1219]/75 text-cyan-300/65'
+                    : 'border-cyan-300/55 bg-[#0b1219]/85 text-cyan-100 hover:border-cyan-200'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-cyan-300" />
+                <span>
+                  {hud.energyPulseCooldown > 0
+                    ? `Energy Pulse (${hud.energyPulseCooldown.toFixed(1)}s)`
+                    : 'Energy Pulse'}
+                </span>
+                <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
+                  Q
                 </kbd>
               </button>
             )}
@@ -605,6 +632,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                       F
                     </kbd>
                     <span>Magnetic Arm</span>
+                  </span>
+                )}
+                {hud.energyPulseUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      Q
+                    </kbd>
+                    <span>Energy Pulse</span>
                   </span>
                 )}
                 <span className="flex items-center gap-1.5 whitespace-nowrap">

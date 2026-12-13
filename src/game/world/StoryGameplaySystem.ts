@@ -30,9 +30,20 @@ export interface MagneticSocketEntry {
   occupiedBy: string | null;
 }
 
+export interface EnergyPulseTarget {
+  id: string;
+  label: string;
+  position: THREE.Vector3;
+  range: number;
+  isCompatible: () => boolean;
+  isActivated: () => boolean;
+  onPulse: () => void;
+  onIncompatibleHint?: () => void;
+}
+
 export interface GameplayCallbacks {
   onStoryEvent: (title: string, description: string) => void;
-  onUnlockAbility: (ability: 'chrono' | 'magnetic') => void;
+  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse') => void;
   onCheckpointReached: (checkpoint: CheckpointId) => void;
   onMilestoneCue: (
     cue:
@@ -41,6 +52,11 @@ export interface GameplayCallbacks {
       | 'core1'
       | 'power_station_active'
       | 'forgotten_sector_open'
+      | 'power_surge_open'
+      | 'ps_turbine_restored'
+      | 'ps_network_restored'
+      | 'ps_reactor_stabilized'
+      | 'ps_observatory_powered'
       | 'origin_gate_open'
   ) => void;
   onTriggerEnding: () => void;
@@ -91,6 +107,7 @@ export class StoryGameplaySystem {
 
   public readonly magneticObjects: MagneticObjectEntry[] = [];
   public readonly magneticSockets: MagneticSocketEntry[] = [];
+  public readonly pulseTargets: EnergyPulseTarget[] = [];
   public readonly interactables: InteractableTarget[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -139,6 +156,30 @@ export class StoryGameplaySystem {
   private readonly fsTerminalHoloGroup = new THREE.Group();
   private readonly fsAscentExitDoorMesh: THREE.Mesh;
 
+  // Level 5: Power Surge dynamic props, doors & independent environmental restoration layers
+  private readonly psLevel4FeederBeam: THREE.Mesh;
+  private readonly psApproachDoorMesh: THREE.Mesh;
+  private readonly psApproachDoorMat: THREE.MeshStandardMaterial;
+  private readonly psTurbineRotor1 = new THREE.Group();
+  private readonly psTurbineRotor2 = new THREE.Group();
+  private readonly psTurbineLightMat: THREE.MeshStandardMaterial;
+  private readonly psTurbineExitDoorMesh: THREE.Mesh;
+  private readonly psNetworkBus1Group = new THREE.Group();
+  private readonly psNetworkBus2Group = new THREE.Group();
+  private readonly psNetworkLightMat: THREE.MeshStandardMaterial;
+  private readonly psNetworkExitDoorMesh: THREE.Mesh;
+  private readonly psReactorCoreOrb: THREE.Mesh;
+  private readonly psReactorRing1: THREE.Mesh;
+  private readonly psReactorRing2: THREE.Mesh;
+  private readonly psReactorLightMat: THREE.MeshStandardMaterial;
+  private readonly psReactorExitDoorMesh: THREE.Mesh;
+  private readonly psReactorPulseReceiverMat: THREE.MeshStandardMaterial;
+  private readonly psObsScreensGroup = new THREE.Group();
+  private readonly psObsScreenMat: THREE.MeshStandardMaterial;
+  private readonly psObsPulseReceiverMat: THREE.MeshStandardMaterial;
+  private readonly psObsExitDoorMesh: THREE.Mesh;
+  private readonly psOriginFeederBeam: THREE.Mesh;
+
   // Dynamic colliders toggled by timeline / puzzles
   private readonly level1ExitCollider: BoxCollider;
   private readonly railBridgeCollider: BoxCollider;
@@ -153,6 +194,11 @@ export class StoryGameplaySystem {
   private readonly fsRelay2CageCollider: BoxCollider;
   private readonly fsTerminalDoorCollider: BoxCollider;
   private readonly fsAscentExitDoorCollider: BoxCollider;
+  private readonly psApproachDoorCollider: BoxCollider;
+  private readonly psTurbineExitDoorCollider: BoxCollider;
+  private readonly psNetworkExitDoorCollider: BoxCollider;
+  private readonly psReactorExitDoorCollider: BoxCollider;
+  private readonly psObsExitDoorCollider: BoxCollider;
 
   // Origin door references found from scene world group
   private doorLeft: THREE.Object3D | null = null;
@@ -1522,14 +1568,14 @@ export class StoryGameplaySystem {
       onActivate: () => {
         this.progress.fsTerminalActivated = true;
         this.progress.forgottenSectorCompleted = true;
-        this.progress.originGateOpened = true;
-        this.callbacks.onCheckpointReached('origin_gate');
+        this.progress.psApproachUnlocked = true;
+        this.callbacks.onCheckpointReached('power_surge');
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onElectricalSurgeSound?.();
-        this.callbacks.onMilestoneCue('origin_gate_open');
+        this.callbacks.onMilestoneCue('power_surge_open');
         this.callbacks.onStoryEvent(
-          'Forgotten Sector Restored · Origin Gate Unlocked',
-          'Sub-grid power surges up the surface conduit! Take the newly opened east ramp back up to the Origin Plaza and enter Level 5: The Origin.'
+          'Forgotten Sector Restored · Power Network Detected',
+          'Sub-grid power redirects east toward the Central Power Generation Facility! Ascend the ramp to the surface and follow the illuminated trunk east into Level 5: Power Surge.'
         );
         this.syncWorldToProgress();
       },
@@ -1555,7 +1601,492 @@ export class StoryGameplaySystem {
     this.collisions.addBox(this.fsAscentExitDoorCollider);
 
     // =========================================================================
-    // 7. LEVEL 5: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
+    // 7. LEVEL 5: POWER SURGE — 5 INTERCONNECTED AREAS, MAGNET + ENERGY PULSE
+    // =========================================================================
+    const PS_FLOOR_Y = 0.25;
+    const PS_OBS_Y = 2.65;
+
+    const addPsSocket = (id: string, label: string, x: number, y: number, z: number) => {
+      const sockGroup = new THREE.Group();
+      sockGroup.position.set(x, y, z);
+
+      const base = new THREE.Mesh(track(new THREE.CylinderGeometry(1.0, 1.16, 0.22, 16)), mats.steelDark);
+      base.position.y = 0.11;
+      const ringMat = trackMat(mats.amberBeacon.clone());
+      const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.84, 0.085, 8, 24)), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.24;
+      sockGroup.add(base, ring);
+      this.root.add(sockGroup);
+
+      this.magneticSockets.push({
+        id,
+        label,
+        position: new THREE.Vector3(x, y + 0.05, z),
+        ringMat,
+        occupiedBy: null,
+      });
+    };
+
+    const addPsConnectorModule = (
+      id: string,
+      label: string,
+      kind: 'coupling' | 'relay',
+      x: number,
+      y: number,
+      z: number,
+      tintHex = 0x3b6e82
+    ) => {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      const chassisMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: tintHex,
+          roughness: 0.38,
+          metalness: 0.72,
+        })
+      );
+      const base = new THREE.Mesh(track(new THREE.CylinderGeometry(0.46, 0.54, 0.24, 14)), mats.steelDark);
+      base.position.y = 0.12;
+      const core = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.34, 0.76, 12)), chassisMat);
+      core.position.y = 0.58;
+      core.castShadow = true;
+      const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.37, 0.055, 8, 16)), mats.copperCoil);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.65;
+      const beacon = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.22, 0)), activeCyanMat);
+      beacon.position.y = 1.1;
+      g.add(base, core, ring, beacon);
+      this.root.add(g);
+
+      const half = 0.55;
+      const collider: BoxCollider = {
+        id: `mag-${id}`,
+        minX: x - half,
+        maxX: x + half,
+        minY: y - 0.2,
+        maxY: y + 1.25,
+        minZ: z - half,
+        maxZ: z + half,
+        enabled: true,
+      };
+      this.collisions.addBox(collider);
+      this.magneticObjects.push({
+        id,
+        label,
+        kind,
+        mesh: g,
+        collider,
+        homePos: new THREE.Vector3(x, y, z),
+        halfSize: half,
+      });
+    };
+
+    const addPsBusBeam = (
+      targetGroup: THREE.Group,
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      radius = 0.11
+    ) => {
+      const p1 = new THREE.Vector3(ax, ay, az);
+      const p2 = new THREE.Vector3(bx, by, bz);
+      const seg = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(radius, radius, p1.distanceTo(p2), 10)),
+        activeCyanMat
+      );
+      seg.position.copy(p1).add(p2).multiplyScalar(0.5);
+      _tmpDir.copy(p2).sub(p1).normalize();
+      seg.quaternion.setFromUnitVectors(_up, _tmpDir);
+      targetGroup.add(seg);
+    };
+
+    // High-energy feeder line from Level 4 Ascent Plaza (-16.5, -40.5) to Area A Entry Gate (14.5, -43.5)
+    {
+      const p1 = new THREE.Vector3(-16.5, 2.2, -40.5);
+      const p2 = new THREE.Vector3(14.5, 3.6, -43.5);
+      this.psLevel4FeederBeam = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.12, 0.12, p1.distanceTo(p2), 10)),
+        activeCyanMat
+      );
+      this.psLevel4FeederBeam.position.copy(p1).add(p2).multiplyScalar(0.5);
+      _tmpDir.copy(p2).sub(p1).normalize();
+      this.psLevel4FeederBeam.quaternion.setFromUnitVectors(_up, _tmpDir);
+      this.psLevel4FeederBeam.visible = false;
+      this.root.add(this.psLevel4FeederBeam);
+    }
+
+    // Area A: Approach Gate Door (x = 14.5, z = -43.5, width 6.2m)
+    this.psApproachDoorMat = trackMat(barrierAmberMat.clone());
+    this.psApproachDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 6.4)),
+      this.psApproachDoorMat
+    );
+    this.psApproachDoorMesh.position.set(14.5, PS_FLOOR_Y + 2.2, -43.5);
+    this.root.add(this.psApproachDoorMesh);
+    this.psApproachDoorCollider = {
+      id: 'ps-approach-door',
+      minX: 14.0,
+      maxX: 15.0,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 4.8,
+      minZ: -46.8,
+      maxZ: -40.2,
+      enabled: true,
+    };
+    this.collisions.addBox(this.psApproachDoorCollider);
+
+    // Area A Lore Terminal (25.0, PS_FLOOR_Y, -40.5)
+    const psApproachTerm = createFloorTerminal(25.0, PS_FLOOR_Y, -40.5, mats, track, activeCyanMat);
+    psApproachTerm.rotation.y = Math.PI;
+    this.root.add(psApproachTerm);
+    this.collisions.addCylinder({
+      id: 'ps-approach-term-col',
+      x: 25.0,
+      z: -40.5,
+      radius: 0.55,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 1.8,
+    });
+    this.interactables.push({
+      id: 'ps-approach-log',
+      label: 'Read Facility Surge Report',
+      title: 'Central Power Facility · Incident Log',
+      description: 'Diagnostic report detailing the grid blackout.',
+      position: new THREE.Vector3(25.0, PS_FLOOR_Y + 1.1, -40.5),
+      radius: 3.1,
+      activated: false,
+      isAvailable: () => this.progress.psApproachUnlocked,
+      onActivate: () => {
+        this.progress.readPowerSurgeLog = true;
+        this.callbacks.onStoryEvent(
+          'Power Facility Diagnostic · Cascading Trip',
+          '"Turbine mechanical linkages decoupled under surge load, isolating the Electrical Network and Reactor Stabilizer. Reconnect mechanical drives first, then re-phase the Reactor Core."'
+        );
+      },
+    });
+
+    // Area B: Turbine Hall Rotors, Lights & Puzzle 1
+    this.psTurbineLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.3,
+      })
+    );
+    const turbLightGeo = track(new THREE.BoxGeometry(14.0, 0.16, 0.32));
+    for (const lz of [-44.8, -41.2]) {
+      const strip = new THREE.Mesh(turbLightGeo, this.psTurbineLightMat);
+      strip.position.set(61.5, PS_FLOOR_Y + 4.9, lz);
+      this.root.add(strip);
+    }
+
+    const bladeGeo = track(new THREE.BoxGeometry(0.14, 2.35, 0.38));
+    const hubGeo = track(new THREE.CylinderGeometry(0.55, 0.55, 0.65, 14));
+    hubGeo.rotateZ(Math.PI / 2);
+    for (const [idx, tz] of [
+      [0, -48.3],
+      [1, -37.2],
+    ] as const) {
+      const rotor = idx === 0 ? this.psTurbineRotor1 : this.psTurbineRotor2;
+      rotor.position.set(57.2, PS_FLOOR_Y + 2.05, tz);
+      const hub = new THREE.Mesh(hubGeo, mats.steelBrushed);
+      rotor.add(hub);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(bladeGeo, mats.copperCoil);
+        blade.rotation.x = (b / 4) * Math.PI;
+        rotor.add(blade);
+      }
+      this.root.add(rotor);
+    }
+
+    addPsConnectorModule('ps-turbine-linkage', 'Magnetic Turbine Linkage', 'coupling', 56.5, PS_FLOOR_Y, -45.2, 0xb4783c);
+    addPsSocket('socket-ps-turbine', 'Turbine Drive Socket', 61.5, PS_FLOOR_Y, -40.8);
+
+    this.psTurbineExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 7.0)),
+      mats.steelDark
+    );
+    this.psTurbineExitDoorMesh.position.set(72.0, PS_FLOOR_Y + 2.2, -43.0);
+    this.root.add(this.psTurbineExitDoorMesh);
+    this.psTurbineExitDoorCollider = {
+      id: 'ps-turbine-exit-door',
+      minX: 71.5,
+      maxX: 72.5,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 4.8,
+      minZ: -46.8,
+      maxZ: -39.2,
+      enabled: true,
+    };
+    this.collisions.addBox(this.psTurbineExitDoorCollider);
+
+    // Area C: Electrical Network Busbars, Connectors (Puzzle 2) & North Exit Door
+    this.psNetworkLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.3,
+      })
+    );
+    const netLightGeo = track(new THREE.BoxGeometry(0.32, 0.18, 18.0));
+    for (const lx of [76.2, 83.8]) {
+      const strip = new THREE.Mesh(netLightGeo, this.psNetworkLightMat);
+      strip.position.set(lx, PS_FLOOR_Y + 4.9, -39.0);
+      this.root.add(strip);
+    }
+
+    addPsConnectorModule('ps-connector-a', 'Bus Shunt Connector A', 'relay', 75.0, PS_FLOOR_Y, -28.0);
+    addPsConnectorModule('ps-connector-b', 'Bus Shunt Connector B', 'relay', 85.0, PS_FLOOR_Y, -29.5);
+    addPsSocket('socket-ps-conn-a', 'Grid Junction Socket A', 78.0, PS_FLOOR_Y, -34.5);
+    addPsSocket('socket-ps-conn-b', 'Grid Junction Socket B', 82.0, PS_FLOOR_Y, -42.5);
+
+    addPsBusBeam(this.psNetworkBus1Group, 72.0, PS_FLOOR_Y + 3.4, -43.0, 78.0, PS_FLOOR_Y + 3.4, -34.5);
+    addPsBusBeam(this.psNetworkBus1Group, 78.0, PS_FLOOR_Y + 3.4, -34.5, 82.0, PS_FLOOR_Y + 3.4, -42.5);
+    addPsBusBeam(this.psNetworkBus2Group, 82.0, PS_FLOOR_Y + 3.4, -42.5, 79.0, PS_FLOOR_Y + 3.4, -52.0);
+    this.psNetworkBus1Group.visible = false;
+    this.psNetworkBus2Group.visible = false;
+    this.root.add(this.psNetworkBus1Group, this.psNetworkBus2Group);
+
+    this.psNetworkExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.2, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.psNetworkExitDoorMesh.position.set(79.0, PS_FLOOR_Y + 2.2, -52.0);
+    this.root.add(this.psNetworkExitDoorMesh);
+    this.psNetworkExitDoorCollider = {
+      id: 'ps-network-exit-door',
+      minX: 75.3,
+      maxX: 82.7,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 4.8,
+      minZ: -52.5,
+      maxZ: -51.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.psNetworkExitDoorCollider);
+
+    // Area D: Reactor Chamber Core Vessel, Containment Rings, Lights, Puzzle 3 & Energy Pulse Exit
+    this.psReactorLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.15,
+        roughness: 0.25,
+      })
+    );
+    const rCorePedestal = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(1.6, 2.0, 1.35, 16)),
+      mats.originMonolith
+    );
+    rCorePedestal.position.set(69.5, PS_FLOOR_Y + 0.68, -64.0);
+    this.root.add(rCorePedestal);
+
+    this.psReactorCoreOrb = new THREE.Mesh(
+      track(new THREE.OctahedronGeometry(1.35, 1)),
+      this.psReactorLightMat
+    );
+    this.psReactorCoreOrb.position.set(69.5, PS_FLOOR_Y + 3.1, -64.0);
+    this.root.add(this.psReactorCoreOrb);
+
+    this.psReactorRing1 = new THREE.Mesh(
+      track(new THREE.TorusGeometry(2.35, 0.14, 10, 32)),
+      mats.steelBrushed
+    );
+    this.psReactorRing1.position.set(69.5, PS_FLOOR_Y + 3.1, -64.0);
+    this.psReactorRing2 = new THREE.Mesh(
+      track(new THREE.TorusGeometry(3.0, 0.14, 10, 32)),
+      this.psReactorLightMat
+    );
+    this.psReactorRing2.position.set(69.5, PS_FLOOR_Y + 3.1, -64.0);
+    this.root.add(this.psReactorRing1, this.psReactorRing2);
+
+    this.collisions.addCylinder({
+      id: 'ps-reactor-core-col',
+      x: 69.5,
+      z: -64.0,
+      radius: 2.25,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 5.2,
+    });
+
+    addPsConnectorModule('ps-reactor-stabilizer', 'Reactor Stabilizer Actuator', 'coupling', 78.5, PS_FLOOR_Y, -60.0, 0x3d8ca1);
+    addPsSocket('socket-ps-reactor', 'Reactor Containment Socket', 65.0, PS_FLOOR_Y, -60.8);
+
+    // Reactor Exit Pulse Receiver Pedestal at (57.2, PS_FLOOR_Y, -61.5) + Bulkhead Door at (55.0, -64.0)
+    this.psReactorPulseReceiverMat = trackMat(mats.amberBeacon.clone());
+    const rPulsePed = createFloorTerminal(57.2, PS_FLOOR_Y, -61.5, mats, track, this.psReactorPulseReceiverMat);
+    const rPulseDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.42, 0.06, 8, 18)), this.psReactorPulseReceiverMat);
+    rPulseDish.position.set(0, 1.75, 0);
+    rPulsePed.add(rPulseDish);
+    rPulsePed.rotation.y = Math.PI * 0.25;
+    this.root.add(rPulsePed);
+    this.collisions.addCylinder({
+      id: 'ps-reactor-pulse-col',
+      x: 57.2,
+      z: -61.5,
+      radius: 0.55,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 2.0,
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-reactor-exit',
+      label: 'Reactor Exit Harmonic Relay',
+      position: new THREE.Vector3(57.2, PS_FLOOR_Y + 1.2, -61.5),
+      range: 6.2,
+      isCompatible: () => this.progress.energyPulseUnlocked && this.progress.psReactorStabilized,
+      isActivated: () => this.progress.psReactorDoorPulsed,
+      onPulse: () => {
+        this.progress.psReactorDoorPulsed = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onStoryEvent(
+          'Harmonic Seal Discharged',
+          'Your Energy Pulse resonated with the chamber relay! Ascend the west ramp into Area E: The Control Observatory.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Reactor Containment Unstable',
+          'Restore the Reactor Stabilizer Actuator first so harmonic output can power the chamber door relay.'
+        );
+      },
+    });
+
+    this.psReactorExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 6.4)),
+      mats.steelDark
+    );
+    this.psReactorExitDoorMesh.position.set(55.0, PS_FLOOR_Y + 2.2, -64.0);
+    this.root.add(this.psReactorExitDoorMesh);
+    this.psReactorExitDoorCollider = {
+      id: 'ps-reactor-exit-door',
+      minX: 54.5,
+      maxX: 55.5,
+      minY: PS_FLOOR_Y - 0.2,
+      maxY: PS_FLOOR_Y + 4.8,
+      minZ: -67.3,
+      maxZ: -60.7,
+      enabled: true,
+    };
+    this.collisions.addBox(this.psReactorExitDoorCollider);
+
+    // Area E: The Control Observatory (x = 22.0..46.0, y = 2.65, z = -74.0..-58.0)
+    // Central Command Desk + Holographic Monitors + Magnetic Breaker + Energy Pulse Receiver (Puzzle 4)
+    this.psObsScreenMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2a3942,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.12,
+        roughness: 0.2,
+      })
+    );
+    this.psObsPulseReceiverMat = trackMat(mats.amberBeacon.clone());
+
+    const obsConsole = createFloorTerminal(31.5, PS_OBS_Y, -64.0, mats, track, this.psObsPulseReceiverMat);
+    obsConsole.rotation.y = Math.PI * 0.5;
+    const obsRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.55, 0.065, 8, 22)), this.psObsPulseReceiverMat);
+    obsRing.position.set(0, 1.85, 0);
+    obsConsole.add(obsRing);
+    this.root.add(obsConsole);
+    this.collisions.addCylinder({
+      id: 'ps-obs-console-col',
+      x: 31.5,
+      z: -64.0,
+      radius: 0.68,
+      minY: PS_OBS_Y - 0.2,
+      maxY: PS_OBS_Y + 2.2,
+    });
+
+    // Wall monitor array along North Observatory wall
+    const monitorFrameGeo = track(new THREE.BoxGeometry(3.8, 1.9, 0.22));
+    const monitorScreenGeo = track(new THREE.BoxGeometry(3.4, 1.55, 0.08));
+    for (const mx of [28.0, 34.0, 40.0]) {
+      const mFrame = new THREE.Mesh(monitorFrameGeo, mats.steelDark);
+      mFrame.position.set(mx, PS_OBS_Y + 2.4, -73.7);
+      const mScreen = new THREE.Mesh(monitorScreenGeo, this.psObsScreenMat);
+      mScreen.position.set(mx, PS_OBS_Y + 2.4, -73.55);
+      this.psObsScreensGroup.add(mFrame, mScreen);
+    }
+    const obsHoloOrb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.6, 1)), this.psObsScreenMat);
+    obsHoloOrb.position.set(31.5, PS_OBS_Y + 2.6, -64.0);
+    this.psObsScreensGroup.add(obsHoloOrb);
+    this.root.add(this.psObsScreensGroup);
+
+    addPsConnectorModule('ps-obs-breaker', 'Observatory Breaker Module', 'relay', 40.5, PS_OBS_Y, -60.5, 0xc77d2f);
+    addPsSocket('socket-ps-obs-breaker', 'Observatory Breaker Socket', 35.2, PS_OBS_Y, -64.0);
+
+    this.pulseTargets.push({
+      id: 'pulse-observatory-core',
+      label: 'Observatory Central Control Core',
+      position: new THREE.Vector3(31.5, PS_OBS_Y + 1.2, -64.0),
+      range: 6.4,
+      isCompatible: () => this.progress.energyPulseUnlocked && this.progress.psObservatoryMagnetPlaced,
+      isActivated: () => this.progress.psObservatoryPowered,
+      onPulse: () => {
+        this.progress.psObservatoryPowered = true;
+        this.progress.powerSurgeCompleted = true;
+        this.progress.originGateOpened = true;
+        this.callbacks.onCheckpointReached('origin_gate');
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('ps_observatory_powered');
+        this.callbacks.onStoryEvent(
+          'Central Power Facility Online · Origin Gate Unlocked!',
+          'Full harmonic power surges from the Observatory Spire into The Origin Access Gate! Take the west Observatory ramp down onto Origin Plaza to enter Level 6: The Origin.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Observatory Circuit Incomplete',
+          'Seat the metallic Observatory Breaker Module into the adjacent Breaker Socket using Magnetic Arm first, then emit an Energy Pulse.'
+        );
+      },
+    });
+
+    this.psObsExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 5.2)),
+      mats.steelDark
+    );
+    this.psObsExitDoorMesh.position.set(22.0, PS_OBS_Y + 2.2, -64.0);
+    this.root.add(this.psObsExitDoorMesh);
+    this.psObsExitDoorCollider = {
+      id: 'ps-obs-exit-door',
+      minX: 21.5,
+      maxX: 22.5,
+      minY: PS_OBS_Y - 0.2,
+      maxY: PS_OBS_Y + 4.8,
+      minZ: -66.6,
+      maxZ: -61.4,
+      enabled: true,
+    };
+    this.collisions.addBox(this.psObsExitDoorCollider);
+
+    // Colossal High-Voltage Conduit Beam linking Control Observatory West Spire -> Origin Access Gate (0, 5.5, -55)
+    {
+      const p1 = new THREE.Vector3(22.5, PS_OBS_Y + 5.6, -64.0);
+      const p2 = new THREE.Vector3(0, 5.5, -55.0);
+      this.psOriginFeederBeam = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.18, 0.18, p1.distanceTo(p2), 10)),
+        activeCyanMat
+      );
+      this.psOriginFeederBeam.position.copy(p1).add(p2).multiplyScalar(0.5);
+      _tmpDir.copy(p2).sub(p1).normalize();
+      this.psOriginFeederBeam.quaternion.setFromUnitVectors(_up, _tmpDir);
+      this.psOriginFeederBeam.visible = false;
+      this.root.add(this.psOriginFeederBeam);
+    }
+
+    // =========================================================================
+    // 8. LEVEL 6: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
     // =========================================================================
     const chamberY = groundHeightAt(0, -104);
 
@@ -1672,6 +2203,11 @@ export class StoryGameplaySystem {
       'fs-machine-coupling': 'fs-rotor-coupling',
       'fs-relay-1': 'fs-shunt-coil-1',
       'fs-relay-2': 'fs-shunt-coil-2',
+      'ps-turbine-linkage': 'ps-turbine-linkage',
+      'ps-connector-a': 'ps-connector-a',
+      'ps-connector-b': 'ps-connector-b',
+      'ps-reactor-stabilizer': 'ps-reactor-stabilizer',
+      'ps-obs-breaker': 'ps-obs-breaker',
     };
     for (const object of this.magneticObjects) {
       const mapId = mapIds[object.id];
@@ -1685,6 +2221,25 @@ export class StoryGameplaySystem {
     if (obj.id === 'core-2' && !this.progress.pulledPastValve) return false;
     if (obj.id === 'fs-relay-2' && !this.progress.fsTransferStep1) return false;
     return true;
+  }
+
+  public triggerEnergyPulse(originPos: THREE.Vector3): boolean {
+    if (!this.progress.energyPulseUnlocked) return false;
+    let triggeredAny = false;
+    let showedHint = false;
+    for (const target of this.pulseTargets) {
+      if (target.isActivated()) continue;
+      const dist = originPos.distanceTo(target.position);
+      if (dist > target.range) continue;
+      if (target.isCompatible()) {
+        target.onPulse();
+        triggeredAny = true;
+      } else if (!showedHint && target.onIncompatibleHint) {
+        showedHint = true;
+        target.onIncompatibleHint();
+      }
+    }
+    return triggeredAny;
   }
 
   public setState(timeState: TimeState, progress: QuestProgress) {
@@ -1765,9 +2320,14 @@ export class StoryGameplaySystem {
         continue;
       }
       if (obj.kind === 'platform' && sock.id !== 'socket-fs-platform') continue;
-      if (obj.kind === 'coupling' && sock.id !== 'socket-fs-machine') continue;
+      if (obj.id === 'fs-machine-coupling' && sock.id !== 'socket-fs-machine') continue;
       if (obj.id === 'fs-relay-1' && sock.id !== 'socket-fs-relay-1') continue;
       if (obj.id === 'fs-relay-2' && sock.id !== 'socket-fs-relay-2') continue;
+      if (obj.id === 'ps-turbine-linkage' && sock.id !== 'socket-ps-turbine') continue;
+      if (obj.id === 'ps-connector-a' && sock.id !== 'socket-ps-conn-a') continue;
+      if (obj.id === 'ps-connector-b' && sock.id !== 'socket-ps-conn-b') continue;
+      if (obj.id === 'ps-reactor-stabilizer' && sock.id !== 'socket-ps-reactor') continue;
+      if (obj.id === 'ps-obs-breaker' && sock.id !== 'socket-ps-obs-breaker') continue;
 
       const snapRadius = overrideRadius ?? (sock.id === 'socket-fs-platform' ? 3.2 : 2.8);
       const dx = refPos.x - sock.position.x;
@@ -1856,6 +2416,57 @@ export class StoryGameplaySystem {
       this.callbacks.onStoryEvent(
         'Power Network Reconnected · Checkpoint Saved',
         'High-voltage conduits surge across the chamber! The east door into The Forgotten Terminal is now unsealed.'
+      );
+    } else if (sock.id === 'socket-ps-turbine') {
+      this.progress.psTurbineRestored = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onMilestoneCue('ps_turbine_restored');
+      this.callbacks.onStoryEvent(
+        'Turbine Drive Restored',
+        'Twin generators spin back up and Turbine Hall lighting floods online! Proceed east into The Electrical Network.'
+      );
+    } else if (sock.id === 'socket-ps-conn-a') {
+      this.progress.psNetworkStep1 = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Electrical Bus A Coupled (Step 1/2)',
+        'Primary high-voltage busbars ignite! Now carry Bus Shunt Connector B to Junction Socket B.'
+      );
+    } else if (sock.id === 'socket-ps-conn-b') {
+      this.progress.psNetworkRestored = true;
+      this.callbacks.onCheckpointReached('reactor_chamber');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onMilestoneCue('ps_network_restored');
+      this.callbacks.onStoryEvent(
+        'Electrical Network Restored · Checkpoint Saved',
+        'Grid conduits surge through the hall and unseal the north Reactor Chamber bulkhead!'
+      );
+    } else if (sock.id === 'socket-ps-reactor') {
+      this.progress.psReactorStabilized = true;
+      this.progress.energyPulseUnlocked = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onUnlockAbility('pulse');
+      this.callbacks.onMilestoneCue('ps_reactor_stabilized');
+      this.callbacks.onStoryEvent(
+        'Central Reactor Stabilized · Energy Pulse Awakened',
+        this.touchUi
+          ? 'Reactor containment stabilized! Your core evolved a new Energy Pulse wave — stand near the Reactor Exit Relay and tap Pulse.'
+          : 'Reactor containment stabilized! Your core evolved a new Energy Pulse wave — stand near the Reactor Exit Relay and press [Q].'
+      );
+    } else if (sock.id === 'socket-ps-obs-breaker') {
+      this.progress.psObservatoryMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Observatory Breaker Seated',
+        this.touchUi
+          ? 'Control bus linked! Stand before the Central Control Core and tap Pulse to ignite the main power grid.'
+          : 'Control bus linked! Stand before the Central Control Core and press [Q] to ignite the main power grid.'
       );
     }
     this.syncWorldToProgress();
@@ -2003,6 +2614,66 @@ export class StoryGameplaySystem {
     syncLockedSocket('fs-machine-coupling', 'socket-fs-machine', this.progress.fsMachineRestored);
     syncLockedSocket('fs-relay-1', 'socket-fs-relay-1', this.progress.fsTransferStep1);
     syncLockedSocket('fs-relay-2', 'socket-fs-relay-2', this.progress.fsPowerTransferred);
+    syncLockedSocket('ps-turbine-linkage', 'socket-ps-turbine', this.progress.psTurbineRestored);
+    syncLockedSocket('ps-connector-a', 'socket-ps-conn-a', this.progress.psNetworkStep1);
+    syncLockedSocket('ps-connector-b', 'socket-ps-conn-b', this.progress.psNetworkRestored);
+    syncLockedSocket('ps-reactor-stabilizer', 'socket-ps-reactor', this.progress.psReactorStabilized);
+    syncLockedSocket('ps-obs-breaker', 'socket-ps-obs-breaker', this.progress.psObservatoryMagnetPlaced);
+
+    // Level 5: Power Surge independent environmental restoration states & gates
+    const psUnlocked = this.progress.psApproachUnlocked || this.progress.forgottenSectorCompleted;
+    this.psLevel4FeederBeam.visible = !inPast && psUnlocked;
+    this.psApproachDoorMesh.visible = !psUnlocked;
+    this.psApproachDoorCollider.enabled = !psUnlocked;
+
+    this.psTurbineLightMat.emissiveIntensity = this.progress.psTurbineRestored ? 1.9 : 0.08;
+    this.psTurbineLightMat.color.setHex(this.progress.psTurbineRestored ? 0x7ef7ff : 0x3b4852);
+    this.psTurbineExitDoorMesh.visible = !this.progress.psTurbineRestored;
+    this.psTurbineExitDoorCollider.enabled = !this.progress.psTurbineRestored;
+
+    this.psNetworkBus1Group.visible = this.progress.psNetworkStep1;
+    this.psNetworkBus2Group.visible = this.progress.psNetworkRestored;
+    this.psNetworkLightMat.emissiveIntensity = this.progress.psNetworkRestored ? 1.9 : 0.08;
+    this.psNetworkLightMat.color.setHex(this.progress.psNetworkRestored ? 0x7ef7ff : 0x3b4852);
+    this.psNetworkExitDoorMesh.visible = !this.progress.psNetworkRestored;
+    this.psNetworkExitDoorCollider.enabled = !this.progress.psNetworkRestored;
+
+    this.psReactorLightMat.emissiveIntensity = this.progress.psReactorStabilized ? 2.4 : 0.15;
+    this.psReactorLightMat.color.setHex(this.progress.psReactorStabilized ? 0x7ef7ff : 0x3b4852);
+    this.psReactorExitDoorMesh.visible = !this.progress.psReactorDoorPulsed;
+    this.psReactorExitDoorCollider.enabled = !this.progress.psReactorDoorPulsed;
+    if (this.progress.psReactorDoorPulsed) {
+      this.psReactorPulseReceiverMat.color.setHex(0x6ef3ff);
+      this.psReactorPulseReceiverMat.emissive.setHex(0x22d3ee);
+      this.psReactorPulseReceiverMat.emissiveIntensity = 2.6;
+    } else if (this.progress.psReactorStabilized) {
+      this.psReactorPulseReceiverMat.color.setHex(0x9ff9ff);
+      this.psReactorPulseReceiverMat.emissive.setHex(0x38e8ff);
+      this.psReactorPulseReceiverMat.emissiveIntensity = 1.9;
+    } else {
+      this.psReactorPulseReceiverMat.color.setHex(0xffb347);
+      this.psReactorPulseReceiverMat.emissive.setHex(0xf59e0b);
+      this.psReactorPulseReceiverMat.emissiveIntensity = 1.1;
+    }
+
+    this.psObsScreenMat.emissiveIntensity = this.progress.psObservatoryPowered ? 2.1 : 0.1;
+    this.psObsScreenMat.color.setHex(this.progress.psObservatoryPowered ? 0x7ef7ff : 0x2a3942);
+    this.psObsExitDoorMesh.visible = !this.progress.psObservatoryPowered;
+    this.psObsExitDoorCollider.enabled = !this.progress.psObservatoryPowered;
+    this.psOriginFeederBeam.visible = !inPast && this.progress.psObservatoryPowered;
+    if (this.progress.psObservatoryPowered) {
+      this.psObsPulseReceiverMat.color.setHex(0x6ef3ff);
+      this.psObsPulseReceiverMat.emissive.setHex(0x22d3ee);
+      this.psObsPulseReceiverMat.emissiveIntensity = 2.8;
+    } else if (this.progress.psObservatoryMagnetPlaced) {
+      this.psObsPulseReceiverMat.color.setHex(0x9ff9ff);
+      this.psObsPulseReceiverMat.emissive.setHex(0x38e8ff);
+      this.psObsPulseReceiverMat.emissiveIntensity = 2.0;
+    } else {
+      this.psObsPulseReceiverMat.color.setHex(0xffb347);
+      this.psObsPulseReceiverMat.emissive.setHex(0xf59e0b);
+      this.psObsPulseReceiverMat.emissiveIntensity = 1.2;
+    }
 
     // Ensure platform mesh hides cleanly when deployed bridge is active
     const platObj = this.magneticObjects.find((o) => o.id === 'fs-bridge-platform');
@@ -2064,6 +2735,10 @@ export class StoryGameplaySystem {
     if (p.fsPlatformPositioned) puzzlesSolved += 1;
     if (p.fsMachineRestored) puzzlesSolved += 1;
     if (p.fsPowerTransferred) puzzlesSolved += 1;
+    if (p.psTurbineRestored) puzzlesSolved += 1;
+    if (p.psNetworkRestored) puzzlesSolved += 1;
+    if (p.psReactorStabilized) puzzlesSolved += 1;
+    if (p.psObservatoryPowered) puzzlesSolved += 1;
 
     const touch = this.touchUi;
 
@@ -2309,29 +2984,106 @@ export class StoryGameplaySystem {
       return {
         title: 'Activate The Forgotten Terminal',
         detail: touch
-          ? 'Step east into The Forgotten Terminal chamber and tap Use on the Research Terminal to unlock The Origin.'
-          : 'Step east into The Forgotten Terminal chamber and activate the Research Terminal [E] to unlock The Origin.',
+          ? 'Step east into The Forgotten Terminal chamber and tap Use on the Research Terminal.'
+          : 'Step east into The Forgotten Terminal chamber and activate the Research Terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-37.5, -2.5, -40.5),
       };
     }
 
+    if (!p.psTurbineRestored) {
+      return {
+        title: 'Restore Turbine Drive Linkage',
+        detail: touch
+          ? 'Ascend east to Origin Plaza, follow the lit power trunk into Level 5 Turbine Hall, and tap Magnet to connect the Turbine Linkage.'
+          : 'Ascend east to Origin Plaza, follow the lit power trunk into Level 5 Turbine Hall, and use Magnet [F] to connect the Turbine Linkage.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('ps-turbine-linkage', 'socket-ps-turbine', carriedObjectId),
+      };
+    }
+
+    if (!p.psNetworkStep1) {
+      return {
+        title: 'Electrical Network · Connect Shunt A',
+        detail: touch
+          ? 'Enter The Electrical Network and tap Magnet to carry Bus Shunt Connector A onto Socket A.'
+          : 'Enter The Electrical Network and use Magnet [F] to carry Bus Shunt Connector A onto Socket A.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('ps-connector-a', 'socket-ps-conn-a', carriedObjectId),
+      };
+    }
+
+    if (!p.psNetworkRestored) {
+      return {
+        title: 'Electrical Network · Connect Shunt B',
+        detail: touch
+          ? 'Tap Magnet to carry Bus Shunt Connector B onto Socket B to energize the Reactor route.'
+          : 'Use Magnet [F] to carry Bus Shunt Connector B onto Socket B to energize the Reactor route.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('ps-connector-b', 'socket-ps-conn-b', carriedObjectId),
+      };
+    }
+
+    if (!p.psReactorStabilized) {
+      return {
+        title: 'Stabilize Central Reactor Core',
+        detail: touch
+          ? 'Step north into The Reactor Chamber and tap Magnet to seat the Stabilizer Actuator.'
+          : 'Step north into The Reactor Chamber and use Magnet [F] to seat the Stabilizer Actuator.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('ps-reactor-stabilizer', 'socket-ps-reactor', carriedObjectId),
+      };
+    }
+
+    if (!p.psReactorDoorPulsed) {
+      return {
+        title: 'Trigger Energy Pulse at Reactor Exit',
+        detail: touch
+          ? 'Approach the glowing west Reactor Exit Relay and tap Pulse to discharge the containment seal.'
+          : 'Approach the glowing west Reactor Exit Relay and press [Q] to discharge the containment seal with Energy Pulse.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(57.2, 0.25 + 1.2, -61.5),
+      };
+    }
+
+    if (!p.psObservatoryMagnetPlaced) {
+      return {
+        title: 'Control Observatory · Seat Breaker',
+        detail: touch
+          ? 'Ascend the ramp into The Control Observatory and tap Magnet to seat the Breaker Module.'
+          : 'Ascend the ramp into The Control Observatory and use Magnet [F] to seat the Breaker Module.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('ps-obs-breaker', 'socket-ps-obs-breaker', carriedObjectId),
+      };
+    }
+
+    if (!p.psObservatoryPowered) {
+      return {
+        title: 'Ignite Central Control Core (Pulse)',
+        detail: touch
+          ? 'Stand beside the Central Control Core and tap Pulse to restore power to The Origin Gate.'
+          : 'Stand beside the Central Control Core and press [Q] to emit an Energy Pulse and unlock The Origin Gate.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(31.5, 2.65 + 1.2, -64.0),
+      };
+    }
+
     if (!p.readOriginPurposeLog) {
       return {
-        title: 'Read Unit 07 Origin Record',
+        title: 'Enter Level 6 · Read Unit 07 Origin Record',
         detail: touch
-          ? 'Ascend the east ramp to the Origin Plaza, cross the viaduct, and read the archive terminal (tap Use).'
-          : 'Ascend the east ramp to the Origin Plaza, cross the viaduct, and read the archive terminal [E].',
+          ? 'Descend the west ramp to Origin Plaza, cross the viaduct past the open gate, and tap Use on the archive terminal.'
+          : 'Descend the west ramp to Origin Plaza, cross the viaduct past the open gate, and read the archive terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-4.8, groundHeightAt(-4.8, -96.5), -96.5),
       };
     }
 
     return {
-      title: 'Enter Level 5 · The Origin Chamber',
+      title: 'Level 6 · The Origin Central AI Chamber',
       detail: touch
-        ? 'Cross the northern viaduct past the open Origin Gate into the Central AI Chamber and tap Use on the Core.'
-        : 'Cross the northern viaduct past the open Origin Gate into the Central AI Chamber and interface with the Core [E].',
+        ? 'Approach the Directive Core inside The Origin Central AI Chamber and tap Use.'
+        : 'Approach the Directive Core inside The Origin Central AI Chamber and interface [E].',
       puzzlesSolved,
       targetPos: new THREE.Vector3(0, groundHeightAt(0, -104) + 0.2, -106.5),
     };
@@ -2382,7 +3134,12 @@ export class StoryGameplaySystem {
           (carriedObjectId === 'fs-bridge-platform' && sock.id === 'socket-fs-platform') ||
           (carriedObjectId === 'fs-machine-coupling' && sock.id === 'socket-fs-machine') ||
           (carriedObjectId === 'fs-relay-1' && sock.id === 'socket-fs-relay-1') ||
-          (carriedObjectId === 'fs-relay-2' && sock.id === 'socket-fs-relay-2');
+          (carriedObjectId === 'fs-relay-2' && sock.id === 'socket-fs-relay-2') ||
+          (carriedObjectId === 'ps-turbine-linkage' && sock.id === 'socket-ps-turbine') ||
+          (carriedObjectId === 'ps-connector-a' && sock.id === 'socket-ps-conn-a') ||
+          (carriedObjectId === 'ps-connector-b' && sock.id === 'socket-ps-conn-b') ||
+          (carriedObjectId === 'ps-reactor-stabilizer' && sock.id === 'socket-ps-reactor') ||
+          (carriedObjectId === 'ps-obs-breaker' && sock.id === 'socket-ps-obs-breaker');
         sock.ringMat.emissiveIntensity = matchingCarry
           ? 2.2 + Math.sin(elapsed * 6.5) * 0.9
           : 1.45;
@@ -2443,6 +3200,27 @@ export class StoryGameplaySystem {
       if (halo) {
         halo.rotation.x = Math.sin(elapsed * 1.3) * 0.45;
         halo.rotation.y -= dt * 1.1;
+      }
+    }
+
+    // Animate Level 5 Power Surge turbines, Reactor containment rings & Observatory hologram
+    if (this.progress.psTurbineRestored) {
+      this.psTurbineRotor1.rotation.x += dt * 4.4;
+      this.psTurbineRotor2.rotation.x -= dt * 4.4;
+    }
+    if (this.progress.psReactorStabilized) {
+      this.psReactorCoreOrb.rotation.y += dt * 1.6;
+      this.psReactorCoreOrb.position.y = 3.35 + Math.sin(elapsed * 2.3) * 0.14;
+      this.psReactorRing1.rotation.x += dt * 1.4;
+      this.psReactorRing1.rotation.y += dt * 0.9;
+      this.psReactorRing2.rotation.z -= dt * 1.1;
+      this.psReactorRing2.rotation.y += dt * 1.25;
+    }
+    if (this.progress.psObservatoryPowered && this.psObsScreensGroup.children.length > 0) {
+      const holo = this.psObsScreensGroup.children[this.psObsScreensGroup.children.length - 1];
+      if (holo) {
+        holo.rotation.y += dt * 1.3;
+        holo.position.y = 5.25 + Math.sin(elapsed * 2.2) * 0.12;
       }
     }
 

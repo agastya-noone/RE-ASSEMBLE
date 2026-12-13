@@ -52,7 +52,7 @@ export type GamePhase =
   | 'ending_cinematic'
   | 'campaign_complete';
 
-export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5';
+export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6';
 
 export type TimeState = 'present' | 'past';
 
@@ -62,6 +62,8 @@ export type CheckpointId =
   | 'substation'
   | 'forgotten_sector'
   | 'forgotten_terminal'
+  | 'power_surge'
+  | 'reactor_chamber'
   | 'origin_gate'
   | 'origin_chamber';
 
@@ -120,6 +122,17 @@ export interface QuestProgress {
   fsTerminalActivated: boolean;
   forgottenSectorCompleted: boolean;
   readForgottenSectorLog: boolean;
+  psApproachUnlocked: boolean;
+  psTurbineRestored: boolean;
+  psNetworkStep1: boolean;
+  psNetworkRestored: boolean;
+  psReactorStabilized: boolean;
+  energyPulseUnlocked: boolean;
+  psReactorDoorPulsed: boolean;
+  psObservatoryMagnetPlaced: boolean;
+  psObservatoryPowered: boolean;
+  powerSurgeCompleted: boolean;
+  readPowerSurgeLog: boolean;
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
@@ -130,6 +143,11 @@ export interface QuestProgress {
   seenMachineHallView: boolean;
   seenPowerTransferView: boolean;
   seenForgottenTerminalView: boolean;
+  seenPsApproachView: boolean;
+  seenPsTurbineView: boolean;
+  seenPsNetworkView: boolean;
+  seenPsReactorView: boolean;
+  seenPsObservatoryView: boolean;
   seenOriginGateView: boolean;
 }
 
@@ -217,6 +235,8 @@ export interface GameHudState {
   chronoCooldown: number; // seconds remaining
   chronoUnlocked: boolean;
   magneticArmUnlocked: boolean;
+  energyPulseUnlocked: boolean;
+  energyPulseCooldown: number;
   carryingMagnetObject: string | null;
   nearbyMagnetTarget: string | null;
 

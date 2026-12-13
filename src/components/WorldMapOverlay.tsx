@@ -164,6 +164,52 @@ function AerialFeatures({ map }: { map: MapSnapshot }) {
     );
   }
 
+  if (map.level === 'level5') {
+    const ps = map.powerSurge;
+    const approachCorridor = mapRect(map, 32.5, -43.5, 38, 8);
+    const turbineHall = mapRect(map, 61.75, -43.0, 20.5, 16);
+    const turbineSouth = point(63.0, -47.0);
+    const turbineNorth = point(63.0, -39.0);
+    const electricalNetwork = mapRect(map, 80.0, -39.0, 16, 26);
+    const reactorChamber = mapRect(map, 69.5, -64.0, 29, 24);
+    const reactorCore = point(69.5, -64.0);
+    const pulseExitRelay = point(57.2, -61.5);
+    const ascentRamp = mapRect(map, 50.5, -64.0, 9.0, 6.4);
+    const observatory = mapRect(map, 34.0, -66.0, 24, 16);
+    const obsCore = point(31.5, -64.0);
+    const returnRamp = mapRect(map, 17.75, -64.0, 8.5, 5.0);
+    const plazaLink = mapRect(map, 11.25, -58.0, 4.5, 17.0);
+    return (
+      <g aria-label="Power Surge central generation facility layout">
+        <path d={mapPath(map, [[-10, -42.5], [13.5, -43.5]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+        <path d={mapPath(map, [[11.25, -52.0], [7.0, -52.0]])} fill="none" stroke="#40504b" strokeWidth={3.0 * scale} strokeLinecap="round" />
+        <rect {...approachCorridor} fill="#2e3f45" stroke="#7c8b8d" strokeWidth={0.2 * scale} />
+        <rect {...turbineHall} fill={ps.turbineRestored ? '#2a4a52' : '#28383f'} stroke={ps.turbineRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={turbineSouth.x} cy={turbineSouth.y} r={2.3 * scale} fill={ps.turbineRestored ? '#1e6871' : '#3a494e'} stroke={ps.turbineRestored ? '#7ef7ff' : '#8b9998'} strokeWidth={0.2 * scale} />
+        <circle cx={turbineNorth.x} cy={turbineNorth.y} r={2.3 * scale} fill={ps.turbineRestored ? '#1e6871' : '#3a494e'} stroke={ps.turbineRestored ? '#7ef7ff' : '#8b9998'} strokeWidth={0.2 * scale} />
+        <rect {...electricalNetwork} fill={ps.networkRestored ? '#2a4a52' : '#28383f'} stroke={ps.networkRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <path d={mapPath(map, [[78.0, -34.5], [82.0, -42.5]])} stroke={ps.networkRestored ? '#7ef7ff' : '#d89b48'} strokeWidth={0.28 * scale} strokeDasharray={ps.networkRestored ? undefined : `${0.4 * scale} ${0.3 * scale}`} />
+        <rect {...reactorChamber} fill={ps.reactorStabilized ? '#264a54' : '#24353d'} stroke={ps.reactorStabilized ? '#7ef7ff' : '#7f9195'} strokeWidth={0.24 * scale} />
+        <circle cx={reactorCore.x} cy={reactorCore.y} r={4.6 * scale} fill={ps.reactorStabilized ? '#1a5a68' : '#1b2830'} stroke={ps.reactorStabilized ? '#84f7ff' : '#6c8088'} strokeWidth={0.26 * scale} />
+        <circle cx={reactorCore.x} cy={reactorCore.y} r={2.2 * scale} fill={ps.reactorStabilized ? '#3de4f7' : '#2c3d46'} />
+        <circle cx={pulseExitRelay.x} cy={pulseExitRelay.y} r={1.25 * scale} fill={ps.reactorDoorPulsed ? '#46e6f5' : '#233a44'} stroke="#84f7ff" strokeWidth={0.18 * scale} />
+        <rect {...ascentRamp} fill="#31454b" stroke={ps.reactorDoorPulsed ? '#7ef7ff' : '#7c8b8d'} strokeWidth={0.2 * scale} />
+        <rect {...observatory} fill={ps.observatoryPowered ? '#28525e' : '#263943'} stroke={ps.observatoryPowered ? '#84f7ff' : '#7f9195'} strokeWidth={0.24 * scale} />
+        <circle cx={obsCore.x} cy={obsCore.y} r={2.2 * scale} fill={ps.observatoryPowered ? '#32dbe8' : ps.observatoryMagnetPlaced ? '#225e6b' : '#23343d'} stroke={ps.observatoryPowered ? '#aefbff' : '#eab354'} strokeWidth={0.24 * scale} />
+        {ps.observatoryPowered && (
+          <path d={mapPath(map, [[31.5, -64.0], [11.25, -55.0], [7.0, -55.0]])} fill="none" stroke="#7ef7ff" strokeWidth={0.32 * scale} strokeDasharray={`${0.55 * scale} ${0.35 * scale}`} />
+        )}
+        <rect {...returnRamp} fill="#34484d" stroke={ps.observatoryPowered ? '#7ef7ff' : '#7c8b8d'} strokeWidth={0.2 * scale} />
+        <rect {...plazaLink} fill="#34484d" stroke={ps.observatoryPowered ? '#7ef7ff' : '#7c8b8d'} strokeWidth={0.2 * scale} />
+        <text x={point(22, -48.8).x} y={point(22, -48.8).y} className="map-feature-label">APPROACH</text>
+        <text x={point(54, -52.2).x} y={point(54, -52.2).y} className="map-feature-label">TURBINE HALL</text>
+        <text x={point(72.5, -24.2).x} y={point(72.5, -24.2).y} className="map-feature-label">ELECTRICAL NETWORK</text>
+        <text x={point(59, -77.2).x} y={point(59, -77.2).y} className="map-feature-label">REACTOR CHAMBER</text>
+        <text x={point(24, -75.2).x} y={point(24, -75.2).y} className="map-feature-label">OBSERVATORY</text>
+      </g>
+    );
+  }
+
   const plaza = point(0, -52);
   const chamber = point(0, -104);
   const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);
