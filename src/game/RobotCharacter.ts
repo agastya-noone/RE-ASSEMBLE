@@ -7,6 +7,7 @@ export type RobotAnimationEvent =
   | 'interaction'
   | 'pickup'
   | 'magnet'
+  | 'tether'
   | 'pulse'
   | 'scan'
   | 'anchor'
@@ -26,6 +27,7 @@ type RobotClipState =
   | 'pickup'
   | 'carry'
   | 'magnet'
+  | 'tether'
   | 'pulse'
   | 'scan'
   | 'anchor'
@@ -38,6 +40,7 @@ const EVENT_DURATIONS: Record<RobotAnimationEvent, number> = {
   interaction: 0.9,
   pickup: 1.15,
   magnet: 0.85,
+  tether: 1.05,
   pulse: 1.05,
   scan: 1.15,
   anchor: 1.28,
@@ -51,6 +54,7 @@ const EVENT_PRIORITIES: Record<RobotAnimationEvent, number> = {
   interaction: 1,
   pickup: 2,
   magnet: 2,
+  tether: 3,
   pulse: 3,
   scan: 3,
   anchor: 3,
@@ -64,6 +68,7 @@ const EVENT_CLIPS: Record<RobotAnimationEvent, RobotClipState> = {
   interaction: 'interaction',
   pickup: 'pickup',
   magnet: 'magnet',
+  tether: 'tether',
   pulse: 'pulse',
   scan: 'scan',
   anchor: 'anchor',
@@ -812,6 +817,7 @@ export class RobotCharacter {
         pulse: ['pulse', 'energy_pulse', 'surge'],
         scan: ['scan', 'scanner', 'inspect', 'analyze'],
         anchor: ['anchor', 'stabilize', 'lock', 'chrono'],
+        tether: ['tether', 'grapple', 'magnet'],
         chrono: ['chrono', 'time_shift', 'anchor'],
         awakening: ['wake', 'awakening', 'boot', 'rise'],
         victory: ['victory', 'celebrate', 'cheer', 'win'],
@@ -831,6 +837,7 @@ export class RobotCharacter {
           state === 'pulse' ||
           state === 'scan' ||
           state === 'anchor' ||
+          state === 'tether' ||
           state === 'chrono' ||
           state === 'awakening' ||
           state === 'victory';
@@ -1019,6 +1026,7 @@ export class RobotCharacter {
     const victoryWeight = this.animationEvent === 'victory' ? eventWeight : 0;
     const landingWeight = this.animationEvent === 'landing' ? eventWeight : 0;
     const magnetWeight = this.animationEvent === 'magnet' ? eventWeight : 0;
+    const tetherWeight = this.animationEvent === 'tether' ? eventWeight : 0;
     const pulseWeight = this.animationEvent === 'pulse' ? eventWeight : 0;
     const scanWeight = this.animationEvent === 'scan' ? eventWeight : 0;
     const anchorWeight = this.animationEvent === 'anchor' ? eventWeight : 0;
@@ -1056,7 +1064,7 @@ export class RobotCharacter {
 
     const baseLeftArmX = isGrounded ? -stride * 0.78 : -0.82;
     const baseRightArmX = isGrounded ? stride * 0.78 : -0.82;
-    const gestureReach = interactionWeight * 0.92 + magnetWeight * 0.48 + pulseWeight * 0.38 + scanWeight * 0.45 + anchorWeight * 0.52;
+    const gestureReach = interactionWeight * 0.92 + magnetWeight * 0.48 + tetherWeight * 0.96 + pulseWeight * 0.38 + scanWeight * 0.45 + anchorWeight * 0.52;
     const rightArmTarget =
       baseRightArmX -
       gestureReach -
@@ -1069,6 +1077,7 @@ export class RobotCharacter {
       takeoffWeight * 0.24;
     const leftArmTarget =
       baseLeftArmX -
+      tetherWeight * 0.42 -
       pulseWeight * 0.38 -
       scanWeight * 0.22 -
       anchorWeight * 0.52 -
@@ -1083,6 +1092,7 @@ export class RobotCharacter {
     const leftElbowBend =
       (isGrounded ? -0.22 - Math.max(0, -stride) * 0.35 : -0.55) -
       chronoWeight * 0.4 -
+      tetherWeight * 0.24 -
       pulseWeight * 0.3 -
       scanWeight * 0.45 -
       anchorWeight * 0.48 -
@@ -1093,6 +1103,7 @@ export class RobotCharacter {
       interactionWeight * 0.6 -
       pickupWeight * 0.72 -
       magnetWeight * 0.55 -
+      tetherWeight * 0.18 -
       pulseWeight * 0.3 -
       scanWeight * 0.65 -
       anchorWeight * 0.48 -
@@ -1120,13 +1131,14 @@ export class RobotCharacter {
       ? moveFactor * (0.1 + runFactor * 0.12) +
         this.carryBlend * 0.035 +
         pickupWeight * 0.12 +
+        tetherWeight * 0.18 +
         landingWeight * 0.1 -
         chronoWeight * 0.08 -
         pulseWeight * 0.08 -
         scanWeight * 0.05 -
         anchorWeight * 0.09 -
         victoryWeight * 0.06
-      : THREE.MathUtils.clamp(-verticalVelocity * 0.024, -0.22, 0.22) - takeoffWeight * 0.1;
+      : THREE.MathUtils.clamp(-verticalVelocity * 0.024, -0.22, 0.22) - takeoffWeight * 0.1 + tetherWeight * 0.18;
     const targetLeanZ = THREE.MathUtils.clamp(-turnRate * 0.075, -0.18, 0.18);
     this.bodyPivot.rotation.x = THREE.MathUtils.damp(this.bodyPivot.rotation.x, targetLeanX, 10, dt);
     this.bodyPivot.rotation.z = THREE.MathUtils.damp(this.bodyPivot.rotation.z, targetLeanZ, 10, dt);
@@ -1153,6 +1165,7 @@ export class RobotCharacter {
       headBob +
         (isGrounded ? -moveFactor * 0.05 : THREE.MathUtils.clamp(verticalVelocity * 0.02, -0.2, 0.15)) +
         pickupWeight * 0.28 -
+        tetherWeight * 0.16 -
         chronoWeight * 0.14 -
         pulseWeight * 0.12 -
         scanWeight * 0.08 -
@@ -1164,7 +1177,7 @@ export class RobotCharacter {
 
     this.antennaPivot.rotation.x = THREE.MathUtils.damp(
       this.antennaPivot.rotation.x,
-      -moveFactor * 0.36 + Math.sin(elapsed * 5.2) * 0.05 + scanWeight * 0.25 + anchorWeight * 0.22,
+      -moveFactor * 0.36 + Math.sin(elapsed * 5.2) * 0.05 + scanWeight * 0.25 + anchorWeight * 0.22 + tetherWeight * 0.28,
       8,
       dt
     );
@@ -1178,11 +1191,11 @@ export class RobotCharacter {
       }
     }
     const blinkScaleY = this.blinkTimer <= 0 ? Math.max(0.12, Math.cos(this.blinkProgress) ** 2) : 1;
-    const excitedScale = this.interactPulse > 0 || scanWeight > 0 || anchorWeight > 0 ? 1 + Math.max(this.interactPulse * 0.24, scanWeight * 0.28, anchorWeight * 0.3) : 1;
+    const excitedScale = this.interactPulse > 0 || scanWeight > 0 || anchorWeight > 0 || tetherWeight > 0 ? 1 + Math.max(this.interactPulse * 0.24, scanWeight * 0.28, anchorWeight * 0.3, tetherWeight * 0.26) : 1;
     this.leftEye.scale.set(excitedScale, blinkScaleY * excitedScale, 1);
     this.rightEye.scale.set(excitedScale, blinkScaleY * excitedScale, 1);
 
-    const totalBoost = this.interactPulse + this.unlockChargeBoost + pulseWeight * 1.4 + scanWeight * 1.35 + anchorWeight * 1.5;
+    const totalBoost = this.interactPulse + this.unlockChargeBoost + pulseWeight * 1.4 + scanWeight * 1.35 + anchorWeight * 1.5 + tetherWeight * 1.35;
     const coreIntensity = 1.9 + Math.sin(elapsed * 3.0) * 0.3 + totalBoost * 2.2;
     this.coreMat.emissiveIntensity = coreIntensity;
     this.coreLight.intensity = 0.75 + totalBoost * 1.25;

@@ -7,6 +7,7 @@ import {
   buildVegetationAndRocks,
   type AnimatedRingEntry,
 } from './landmarks/EnvironmentBuilder';
+import { buildBeyondWallsArchitecture } from './landmarks/BeyondWallsBuilder';
 import { buildForgottenSectorArchitecture } from './landmarks/ForgottenSectorBuilder';
 import { buildFracturedRealityArchitecture } from './landmarks/FracturedRealityBuilder';
 import { buildLivingArchiveArchitecture } from './landmarks/LivingArchiveBuilder';
@@ -119,10 +120,10 @@ export function buildAbandonedWorld(
   terrainMesh.receiveShadow = true;
   worldGroup.add(terrainMesh);
 
-  const abyssGeo = trackGeo(new THREE.PlaneGeometry(460, 460, 24, 24));
+  const abyssGeo = trackGeo(new THREE.PlaneGeometry(760, 860, 24, 24));
   abyssGeo.rotateX(-Math.PI / 2);
   const abyssMesh = new THREE.Mesh(abyssGeo, mats.concreteDark);
-  abyssMesh.position.y = -18.2;
+  abyssMesh.position.set(16, -18.2, -210);
   worldGroup.add(abyssMesh);
 
   // =========================================================================
@@ -190,6 +191,15 @@ export function buildAbandonedWorld(
   );
   worldGroup.add(
     buildFracturedRealityArchitecture(
+      mats,
+      collisions,
+      trackGeo,
+      localMaterials,
+      pulsingMeshes
+    )
+  );
+  worldGroup.add(
+    buildBeyondWallsArchitecture(
       mats,
       collisions,
       trackGeo,

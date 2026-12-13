@@ -370,6 +370,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'Q', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'V', action: 'Trigger Temporal Scanner to inspect damaged archive machinery (once unlocked)' },
     { key: 'T', action: 'Activate Temporal Anchor to temporarily stabilize scanned mechanisms (once unlocked)' },
+    { key: 'G', action: 'Fire Magnetic Tether to pull toward elevated cliffside anchors (once unlocked)' },
     { key: 'ESC', action: 'Release pointer lock and open the Pause Menu' },
   ];
 
@@ -383,6 +384,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'Pulse', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
     { key: 'Scan', action: 'Trigger Temporal Scanner to inspect damaged machinery (once unlocked)' },
     { key: 'Anchor', action: 'Cast Temporal Anchor to stabilize fractured mechanisms temporarily (once unlocked)' },
+    { key: 'Tether', action: 'Pull Unit R-07 toward aimed cliffside tether anchors (once unlocked)' },
     { key: 'Pause', action: 'Open the Pause Menu, Settings, or checkpoint respawn' },
   ];
 
@@ -420,8 +422,9 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           <strong className="font-semibold text-amber-200">Chrono-Anchor</strong> to repair pivotal
           moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>,{' '}
           <strong className="font-semibold text-cyan-200">Energy Pulse</strong>,{' '}
-          <strong className="font-semibold text-cyan-200">Temporal Scanner</strong>, and{' '}
-          <strong className="font-semibold text-cyan-200">Temporal Anchor</strong>,
+          <strong className="font-semibold text-cyan-200">Temporal Scanner</strong>,{' '}
+          <strong className="font-semibold text-cyan-200">Temporal Anchor</strong>, and{' '}
+          <strong className="font-semibold text-cyan-200">Magnetic Tether</strong>,
           and restore power to open the northern gate.
         </p>
 

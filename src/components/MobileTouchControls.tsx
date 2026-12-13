@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Anchor, ArrowUp, Clock, Hand, Magnet, ScanEye, Zap } from 'lucide-react';
+import { Anchor, ArrowUp, Clock, Hand, Link2, Magnet, ScanEye, Zap } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MobileTouchControlsProps {
@@ -12,6 +12,7 @@ interface MobileTouchControlsProps {
   onActivatePulse: () => void;
   onActivateScanner: () => void;
   onActivateAnchor: () => void;
+  onActivateTether: () => void;
 }
 
 const STICK_RADIUS = 42;
@@ -26,6 +27,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onActivatePulse,
   onActivateScanner,
   onActivateAnchor,
+  onActivateTether,
 }) => {
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
@@ -165,6 +167,25 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       {/* Right Thumb Action Cluster */}
       <div className="mobile-controls-actions pointer-events-auto flex flex-col items-end gap-2.5">
         {/* Contextual quick action label */}
+        {hud.magneticTetherUnlocked && hud.nearbyTetherTarget && (
+          <div
+            className={`mobile-controls-context max-w-[220px] truncate rounded-lg border px-2.5 py-1 text-[11px] font-medium shadow-lg ${
+              hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+                ? 'border-cyan-300/60 text-cyan-100'
+                : hud.nearbyTetherTarget.inRange && hud.nearbyTetherTarget.blocked
+                  ? 'border-amber-400/50 text-amber-200'
+                  : 'border-white/20 text-slate-300'
+            }`}
+            style={{ backgroundColor: 'rgba(9, 16, 24, 0.86)' }}
+          >
+            {hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+              ? `Tether · ${hud.nearbyTetherTarget.label}`
+              : hud.nearbyTetherTarget.inRange && hud.nearbyTetherTarget.blocked
+                ? 'Tether Blocked'
+                : `Tether ${hud.nearbyTetherTarget.distance.toFixed(1)}m`}
+          </div>
+        )}
+
         {(hud.nearbyInteractable || hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
           <div
             className="mobile-controls-context max-w-[200px] truncate rounded-lg border border-cyan-400/45 px-2.5 py-1 text-[11px] font-medium text-cyan-100 shadow-lg"
@@ -178,13 +199,44 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         )}
 
         <div className="flex items-end gap-2.5">
-          {/* Secondary abilities grid (Temporal Anchor + Temporal Scanner + Energy Pulse + Magnetic Arm + Chrono-Anchor) */}
+          {/* Secondary abilities grid */}
           {(hud.chronoUnlocked ||
             hud.magneticArmUnlocked ||
             hud.energyPulseUnlocked ||
             hud.temporalScannerUnlocked ||
-            hud.temporalAnchorUnlocked) && (
+            hud.temporalAnchorUnlocked ||
+            hud.magneticTetherUnlocked) && (
             <div className="mobile-controls-abilities flex max-w-[10.5rem] flex-wrap-reverse justify-end gap-2">
+              {hud.magneticTetherUnlocked && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onActivateTether();
+                  }}
+                  aria-label="Activate Magnetic Tether"
+                  className={`flex h-12 w-12 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
+                    hud.activeTetherPull
+                      ? 'border-cyan-200 bg-cyan-400/45 text-cyan-50 shadow-lg'
+                      : hud.magneticTetherCooldown > 0
+                        ? 'border-cyan-400/30 bg-[#0b151f]/70 text-cyan-300/65'
+                        : hud.nearbyTetherTarget && hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+                          ? 'border-cyan-200 bg-cyan-400/35 text-cyan-50 shadow-lg'
+                          : 'border-cyan-300/70 bg-[#0b151f]/80 text-cyan-100 shadow-lg'
+                  }`}
+                >
+                  <Link2 className="h-4 w-4" />
+                  <span className="mt-0.5 leading-none">
+                    {hud.activeTetherPull
+                      ? 'Pull'
+                      : hud.magneticTetherCooldown > 0
+                        ? `${hud.magneticTetherCooldown.toFixed(1)}s`
+                        : 'Tether'}
+                  </span>
+                </button>
+              )}
+
               {hud.temporalAnchorUnlocked && (
                 <button
                   type="button"

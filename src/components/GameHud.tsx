@@ -17,6 +17,7 @@ import {
   ChevronRight,
   ScanEye,
   Anchor,
+  Link2,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -34,6 +35,7 @@ interface GameHudProps {
   onActivatePulse: () => void;
   onActivateScanner: () => void;
   onActivateAnchor: () => void;
+  onActivateTether: () => void;
   onDismissScanInspection: () => void;
   onSkipTutorial: () => void;
   onPreviousTutorial: () => void;
@@ -55,6 +57,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActivatePulse,
   onActivateScanner,
   onActivateAnchor,
+  onActivateTether,
   onDismissScanInspection,
   onSkipTutorial,
   onPreviousTutorial,
@@ -543,7 +546,10 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Desktop Contextual Action Prompts (hidden when touch thumb controls are active) */}
         {!touchActive &&
           !hud.outOfBounds &&
-          (hud.nearbyInteractable || hud.carryingMagnetObject || hud.nearbyMagnetTarget) && (
+          (hud.nearbyInteractable ||
+            hud.carryingMagnetObject ||
+            hud.nearbyMagnetTarget ||
+            (hud.magneticTetherUnlocked && hud.nearbyTetherTarget)) && (
             <div className="flex flex-wrap items-center justify-center gap-2">
               {hud.nearbyInteractable && (
                 <div
@@ -572,6 +578,30 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </span>
                 </div>
               )}
+
+              {hud.magneticTetherUnlocked && hud.nearbyTetherTarget && (
+                <div
+                  className={`rounded-lg border px-4 py-2 text-xs font-medium ${
+                    hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+                      ? 'border-cyan-300/60 text-cyan-50'
+                      : hud.nearbyTetherTarget.inRange && hud.nearbyTetherTarget.blocked
+                        ? 'border-amber-400/45 text-amber-200'
+                        : 'border-white/18 text-slate-300'
+                  }`}
+                  style={{ backgroundColor: 'rgba(11, 18, 25, 0.88)' }}
+                >
+                  <kbd className="mr-2 inline-block rounded border border-cyan-300/50 bg-cyan-400/15 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-cyan-200">
+                    G
+                  </kbd>
+                  <span>
+                    {hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+                      ? `Tether · ${hud.nearbyTetherTarget.label}`
+                      : hud.nearbyTetherTarget.inRange && hud.nearbyTetherTarget.blocked
+                        ? 'Tether Blocked · Clear Line of Sight'
+                        : `Out of Tether Range (${hud.nearbyTetherTarget.distance.toFixed(1)}m)`}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -581,7 +611,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             hud.magneticArmUnlocked ||
             hud.energyPulseUnlocked ||
             hud.temporalScannerUnlocked ||
-            hud.temporalAnchorUnlocked) &&
+            hud.temporalAnchorUnlocked ||
+            hud.magneticTetherUnlocked) &&
           !hud.outOfBounds && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
             {hud.chronoUnlocked && (
@@ -689,6 +720,34 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </kbd>
               </button>
             )}
+
+            {hud.magneticTetherUnlocked && (
+              <button
+                type="button"
+                onClick={onActivateTether}
+                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  hud.activeTetherPull
+                    ? 'border-cyan-200 bg-cyan-400/25 text-cyan-50'
+                    : hud.magneticTetherCooldown > 0
+                      ? 'border-cyan-400/25 bg-[#0b1219]/75 text-cyan-300/65'
+                      : hud.nearbyTetherTarget && hud.nearbyTetherTarget.inRange && !hud.nearbyTetherTarget.blocked
+                        ? 'border-cyan-200 bg-cyan-400/18 text-cyan-50 hover:border-cyan-100'
+                        : 'border-cyan-300/55 bg-[#0b1219]/85 text-cyan-100 hover:border-cyan-200'
+                }`}
+              >
+                <Link2 className="h-3.5 w-3.5 text-cyan-300" />
+                <span>
+                  {hud.activeTetherPull
+                    ? 'Tethering...'
+                    : hud.magneticTetherCooldown > 0
+                      ? `Tether (${hud.magneticTetherCooldown.toFixed(1)}s)`
+                      : 'Magnetic Tether'}
+                </span>
+                <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
+                  G
+                </kbd>
+              </button>
+            )}
           </div>
         )}
 
@@ -782,6 +841,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                       T
                     </kbd>
                     <span>Temporal Anchor</span>
+                  </span>
+                )}
+                {hud.magneticTetherUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      G
+                    </kbd>
+                    <span>Magnetic Tether</span>
                   </span>
                 )}
                 <span className="flex items-center gap-1.5 whitespace-nowrap">

@@ -65,6 +65,18 @@ export interface MapSnapshot {
     coreRestored: boolean;
     stabilized: boolean;
   };
+  beyondWalls: {
+    gateRestored: boolean;
+    courtyardDebrisCleared: boolean;
+    courtyardRestored: boolean;
+    transitScanned: boolean;
+    transitRestored: boolean;
+    powerScanned: boolean;
+    powerShuntPlaced: boolean;
+    powerRestored: boolean;
+    tetherUnlocked: boolean;
+    observationActivated: boolean;
+  };
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -173,6 +185,27 @@ const locations: MapLocation[] = [
   { id: 'fr-level8-gate', level: 'level7', name: 'Sector 08 Threshold', description: 'Bulkhead perimeter toward Level 8: Beyond the Walls.', x: 34.0, z: -228.0, kind: 'exit', timeline: 'both', available: (p) => p.level8GateOpened, completed: (p) => p.level8GateOpened },
   { id: 'fr-return-skywalk', level: 'level7', name: 'West Return Skywalk', description: 'Direct elevated walkway south to Origin Plaza and The Origin Gate.', x: 18.2, z: -140.0, kind: 'exit', timeline: 'both', available: (p) => p.fracturedRealityCompleted, completed: (p) => p.originGateOpened },
 
+  { id: 'bw-outer-gate', level: 'level8', name: 'The Outer Gate', description: 'Exterior blast gate perimeter separating Level 7 from the surface research campus.', x: 34.0, z: -258.0, kind: 'landmark', timeline: 'both', available: always },
+  { id: 'pulse-bw-gate', level: 'level8', name: 'Perimeter Gate Control', description: 'Discharge Energy Pulse [Q] to power floodlights and open the Outer Blast Gate.', x: 41.5, z: -258.0, kind: 'puzzle', timeline: 'both', available: always, completed: (p) => p.bwGateRestored },
+  { id: 'bw-overgrown-courtyard', level: 'level8', name: 'The Overgrown Courtyard', description: 'Nature-reclaimed campus plaza surrounded by ruined pavilions.', x: 14.0, z: -292.0, kind: 'landmark', timeline: 'both', available: (p) => p.bwGateRestored },
+  { id: 'bw-courtyard-girder', level: 'level8', name: 'Fallen Courtyard Girder', description: 'Use Magnetic Arm [F] to drag this steel beam clear of the Plaza Conduit Socket.', x: 14.0, z: -292.0, kind: 'puzzle', timeline: 'both', available: (p) => p.bwGateRestored, completed: (p) => p.bwCourtyardDebrisCleared },
+  { id: 'bw-courtyard-core', level: 'level8', name: 'Courtyard Conduit Core', description: 'Conductive relay core inside the ruined East Research Atrium.', x: 38.5, z: -286.5, kind: 'collectible', timeline: 'both', available: (p) => p.bwGateRestored && !p.bwCourtyardRestored },
+  { id: 'bw-unit-log', level: 'level8', name: 'Reconnaissance Pavilion Log', description: 'Scout telemetry confirming twelve continental research complexes.', x: -14.0, z: -294.0, kind: 'story', timeline: 'both', available: (p) => p.bwGateRestored, completed: (p) => p.readBwUnitLog },
+  { id: 'bw-maintenance-log', level: 'level8', name: 'Exterior Maintenance Notice', description: 'Final dispatch noting the Courtyard Conduit Core relocation.', x: 46.0, z: -278.0, kind: 'story', timeline: 'both', available: (p) => p.bwGateRestored, completed: (p) => p.readBwMaintenanceLog },
+  { id: 'bw-transit-network', level: 'level8', name: 'The Collapsed Transit Network', description: 'Shattered monorail viaduct split by a wide exterior chasm.', x: 11.2, z: -334.0, kind: 'landmark', timeline: 'both', available: (p) => p.bwCourtyardRestored },
+  { id: 'bw-transit-deck', level: 'level8', name: 'Collapsible Viaduct Deck Span', description: 'Spare bridge module waiting on the north transit deck.', x: 2.5, z: -321.5, kind: 'collectible', timeline: 'both', available: (p) => p.bwCourtyardRestored && !p.bwTransitRestored },
+  { id: 'bw-transit-bridge', level: 'level8', name: 'Transit Chasm Bridge', description: 'Scan with Temporal Scanner [V] and mount the Deck Span with Magnet [F].', x: 20.0, z: -334.0, kind: 'puzzle', timeline: 'both', available: (p) => p.bwCourtyardRestored, completed: (p) => p.bwTransitRestored },
+  { id: 'bw-transit-record', level: 'level8', name: 'Monorail Transit Manifest', description: 'Archived departure record for Line 04 to the Coastal Observatory.', x: -24.5, z: -342.0, kind: 'story', timeline: 'both', available: (p) => p.bwCourtyardRestored, completed: (p) => p.readBwTransitRecord },
+  { id: 'bw-power-station', level: 'level8', name: 'The Exterior Power Station', description: 'Twin hyperbolic cooling towers and outdoor high-voltage substation.', x: 72.0, z: -336.0, kind: 'landmark', timeline: 'both', available: (p) => p.bwTransitRestored },
+  { id: 'bw-power-shunt', level: 'level8', name: 'Substation Harmonic Shunt', description: 'Metallic bus shunt beside the southwest transformer deck.', x: 60.0, z: -348.0, kind: 'collectible', timeline: 'both', available: (p) => p.bwTransitRestored && !p.bwPowerShuntPlaced },
+  { id: 'bw-power-breaker', level: 'level8', name: 'Substation Ignition Breaker', description: 'Scan [V], mount Shunt [F], freeze with Temporal Anchor [T], and Pulse [Q].', x: 75.5, z: -336.0, kind: 'puzzle', timeline: 'both', available: (p) => p.bwTransitRestored, completed: (p) => p.bwPowerRestored },
+  { id: 'bw-tether-cradle', level: 'level8', name: 'Magnetic Tether Calibration Cradle', description: 'Energized cliffside emitter unlocking the Magnetic Tether [G] ability.', x: 70.0, z: -356.0, kind: 'story', timeline: 'both', available: (p) => p.bwPowerRestored, completed: (p) => p.magneticTetherUnlocked },
+  { id: 'bw-observation-checkpoint', level: 'level8', name: 'Observation Approach Checkpoint', description: 'Checkpoint saved upon calibrating the Magnetic Tether emitter.', x: 70.0, z: -356.0, kind: 'checkpoint', timeline: 'both', available: (p) => p.magneticTetherUnlocked, completed: (p) => p.magneticTetherUnlocked },
+  { id: 'bw-observation-platform', level: 'level8', name: 'The Observation Platform', description: 'Three-tier cliffside communications terrace overlooking the northern canyon.', x: 68.0, z: -399.0, kind: 'landmark', timeline: 'both', available: (p) => p.magneticTetherUnlocked },
+  { id: 'bw-observation-terminal', level: 'level8', name: 'Observation Relay Terminal', description: 'Recover the external research transmission and open Level 9 + The Origin Gate.', x: 68.0, z: -399.0, kind: 'story', timeline: 'both', available: (p) => p.magneticTetherUnlocked, completed: (p) => p.bwObservationActivated },
+  { id: 'bw-return-skybridge', level: 'level8', name: 'West Observation Return Skybridge', description: 'Elevated descent leading back toward Level 7 and The Origin Gate.', x: 49.0, z: -377.0, kind: 'exit', timeline: 'both', available: (p) => p.bwObservationActivated, completed: (p) => p.originGateOpened },
+  { id: 'bw-level9-gate', level: 'level8', name: 'Sector 09 · The Last Experiment', description: 'Northern threshold gate leading toward the next campaign sector.', x: 65.2, z: -409.5, kind: 'exit', timeline: 'both', available: (p) => p.level9GateOpened, completed: (p) => p.level9GateOpened },
+
   { id: 'origin-access-gate', level: 'origin', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from Sector 07 Stabilization Control.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
   { id: 'origin-archive', level: 'origin', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
   { id: 'origin-interaction', level: 'origin', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
@@ -186,6 +219,7 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level5: { name: 'POWER SURGE', minX: 7, maxX: 90, minZ: -78, maxZ: -24 },
   level6: { name: 'THE LIVING ARCHIVE', minX: 18, maxX: 87, minZ: -138, maxZ: -72 },
   level7: { name: 'FRACTURED REALITY', minX: 14, maxX: 95, minZ: -241, maxZ: -131 },
+  level8: { name: 'BEYOND THE WALLS', minX: -37, maxX: 101, minZ: -416, maxZ: -237 },
   origin: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
@@ -315,6 +349,18 @@ export class MapSystem {
         bridgeRestored: input.progress.frBridgeRestored,
         coreRestored: input.progress.frCoreRestored,
         stabilized: input.progress.fracturedRealityCompleted,
+      },
+      beyondWalls: {
+        gateRestored: input.progress.bwGateRestored,
+        courtyardDebrisCleared: input.progress.bwCourtyardDebrisCleared,
+        courtyardRestored: input.progress.bwCourtyardRestored,
+        transitScanned: input.progress.bwTransitScanned,
+        transitRestored: input.progress.bwTransitRestored,
+        powerScanned: input.progress.bwPowerScanned,
+        powerShuntPlaced: input.progress.bwPowerShuntPlaced,
+        powerRestored: input.progress.bwPowerRestored,
+        tetherUnlocked: input.progress.magneticTetherUnlocked,
+        observationActivated: input.progress.bwObservationActivated,
       },
     };
   }

@@ -34,7 +34,11 @@ import type {
   TutorialHudState,
   TutorialStepId,
 } from './types';
-import { StoryGameplaySystem, type MagneticObjectEntry } from './world/StoryGameplaySystem';
+import {
+  StoryGameplaySystem,
+  type MagneticObjectEntry,
+  type MagneticTetherAnchor,
+} from './world/StoryGameplaySystem';
 import { MapSystem } from './MapSystem';
 import { buildAbandonedWorld } from './WorldBuilder';
 
@@ -50,6 +54,8 @@ const _probePos = new THREE.Vector3();
 const _chestOrigin = new THREE.Vector3();
 const _magnetHoldPos = new THREE.Vector3();
 const _magnetBeamTarget = new THREE.Vector3();
+const _tetherDir = new THREE.Vector3();
+const _tetherDemoAnchor = new THREE.Vector3(70.0, 3.85, -366.6);
 const _cinPos = new THREE.Vector3();
 const _cinLook = new THREE.Vector3();
 const _projectedObjective = new THREE.Vector3();
@@ -81,6 +87,7 @@ interface MagnetAwakeningEffect {
 }
 
 const _presentSkyColor = new THREE.Color(0x637d8c);
+const _beyondWallsSkyColor = new THREE.Color(0x7ca3b8);
 const _pastSkyColor = new THREE.Color(0x7c664e);
 const _originSkyColor = new THREE.Color(0x3a5266);
 const _restoreSkyColor = new THREE.Color(0x76b8cf);
@@ -117,6 +124,13 @@ const ABILITY_UNLOCK_CINEMATICS = {
     announcementTitle: 'NEW ABILITY UNLOCKED',
     announcementSubtitle: 'TEMPORAL ANCHOR',
     announcementBody: 'Stabilize what time has fractured.',
+  },
+  tether: {
+    duration: 5.2,
+    announcementDuration: 3.2,
+    announcementTitle: 'NEW ABILITY UNLOCKED',
+    announcementSubtitle: 'MAGNETIC TETHER',
+    announcementBody: 'Reach beyond the impossible.',
   },
 } as const;
 type AbilityUnlockKey = keyof typeof ABILITY_UNLOCK_CINEMATICS;
@@ -185,6 +199,11 @@ const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: s
     title: 'LEVEL 7 · FRACTURED REALITY',
     subtitle: 'Temporal Experimentation Chamber',
   },
+  level8: {
+    id: 'area-beyond-walls',
+    title: 'LEVEL 8 · BEYOND THE WALLS',
+    subtitle: 'Abandoned Surface Research Campus',
+  },
   origin: {
     id: 'area-the-origin',
     title: 'FINAL CHAPTER · THE ORIGIN',
@@ -220,6 +239,10 @@ const CHECKPOINT_SPAWNS: Record<
   fractured_reality: { x: 37.0, z: -136.5, yaw: Math.PI, camYaw: 0 },
   fracture_core: { x: 47.0, z: -180.0, yaw: Math.PI * 0.5, camYaw: Math.PI * 0.5 },
   stabilization_control: { x: 34.5, z: -207.5, yaw: Math.PI, camYaw: 0 },
+  beyond_walls: { x: 34.0, z: -249.5, yaw: Math.PI, camYaw: 0 },
+  transit_network: { x: 0.0, z: -319.0, yaw: Math.PI, camYaw: 0 },
+  exterior_power: { x: 64.0, z: -336.0, yaw: Math.PI, camYaw: 0 },
+  observation_platform: { x: 70.0, z: -358.0, yaw: Math.PI, camYaw: 0 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -324,6 +347,7 @@ export class GameEngine {
   private energyPulseCooldown = 0;
   private temporalScannerCooldown = 0;
   private temporalAnchorCooldown = 0;
+  private magneticTetherCooldown = 0;
   private checkpoint: CheckpointId = 'awakening';
   private completedEndings: EndingChoice[] = [];
   private endingChoice: EndingChoice | null = null;
@@ -349,9 +373,21 @@ export class GameEngine {
   private tutChronoUsed = false;
   private tutPauseTested = false;
 
-  // Magnetic carry state
+  // Magnetic carry & tether pull state
   private carriedMagnetObj: MagneticObjectEntry | null = null;
   private nearbyMagnetObj: MagneticObjectEntry | null = null;
+  private nearbyTetherTarget: {
+    anchor: MagneticTetherAnchor;
+    inRange: boolean;
+    blocked: boolean;
+    distance: number;
+  } | null = null;
+  private tetherPullState: {
+    anchor: MagneticTetherAnchor;
+    startPos: THREE.Vector3;
+    elapsed: number;
+    duration: number;
+  } | null = null;
 
   // Player physics state
   private readonly playerPos = new THREE.Vector3(0, groundHeightAt(0, 18) + 0.35, 18);
@@ -446,7 +482,7 @@ export class GameEngine {
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 320);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 540);
 
     try {
       this.renderer = createRendererWithFallback();
@@ -518,6 +554,10 @@ export class GameEngine {
             this.progress.temporalAnchorUnlocked = true;
             this.sound.playTemporalAnchorUnlock();
             this.triggerAbilityUnlockCinematic('anchor');
+          } else if (ability === 'tether') {
+            this.progress.magneticTetherUnlocked = true;
+            this.sound.playMagneticTetherUnlock();
+            this.triggerAbilityUnlockCinematic('tether');
           }
           this.saveCurrentGame();
           this.pushHudState(true);
@@ -553,6 +593,11 @@ export class GameEngine {
             cue === 'fr_bridge_restored' ||
             cue === 'fr_core_restored' ||
             cue === 'fr_stabilized' ||
+            cue === 'bw_gate_restored' ||
+            cue === 'bw_courtyard_restored' ||
+            cue === 'bw_transit_restored' ||
+            cue === 'bw_power_restored' ||
+            cue === 'bw_observation_activated' ||
             cue === 'origin_gate_open'
           ) {
             this.triggerRobotAnimation('victory');
@@ -577,7 +622,12 @@ export class GameEngine {
             cue === 'fr_observatory_restored' ||
             cue === 'fr_bridge_restored' ||
             cue === 'fr_core_restored' ||
-            cue === 'fr_stabilized'
+            cue === 'fr_stabilized' ||
+            cue === 'bw_gate_restored' ||
+            cue === 'bw_courtyard_restored' ||
+            cue === 'bw_transit_restored' ||
+            cue === 'bw_power_restored' ||
+            cue === 'bw_observation_activated'
           ) {
             this.updateMusicMood();
           }
@@ -704,15 +754,35 @@ export class GameEngine {
               new THREE.Vector3(35.0, 4.4, -204.5),
               2.7
             );
-          } else if (cue === 'fr_stabilized' || cue === 'origin_gate_open') {
+          } else if (cue === 'fr_stabilized') {
+            this.triggerCinematicShot(
+              'Fractured Reality Stabilized · Sector 08 Unsealed',
+              'North bulkhead unseals the exit ramp leading outside — BEYOND THE WALLS',
+              new THREE.Vector3(34.0, 5.4, -210.0),
+              new THREE.Vector3(34.0, 5.6, -225.0),
+              new THREE.Vector3(34.0, 4.4, -228.0),
+              new THREE.Vector3(34.0, 3.8, -248.0),
+              3.0
+            );
+          } else if (cue === 'bw_gate_restored') {
+            this.triggerCinematicShot(
+              'Outer Gate Powered · Campus Ahead',
+              'Perimeter barriers retract into the Overgrown Courtyard',
+              new THREE.Vector3(34.0, 4.4, -256.0),
+              new THREE.Vector3(34.0, 6.2, -264.0),
+              new THREE.Vector3(34.0, 3.8, -270.0),
+              new THREE.Vector3(14.0, 3.4, -292.0),
+              2.6
+            );
+          } else if (cue === 'bw_observation_activated' || cue === 'origin_gate_open') {
             this.progress.seenPowerActivation = true;
             this.triggerCinematicShot(
-              'Fractured Reality Stabilized · Origin Gate Unlocked',
-              'Sector 08 threshold opened north; West Return Skywalk leads south to The Origin',
-              new THREE.Vector3(34.0, 5.4, -210.0),
-              new THREE.Vector3(20.5, 6.2, -208.5),
-              new THREE.Vector3(34.0, 4.4, -228.0),
-              new THREE.Vector3(18.2, 4.0, -192.0),
+              'External Signal Recovered · Origin Gate Open',
+              'Level 9 threshold unsealed north; West Skybridge opens the route south to The Origin',
+              new THREE.Vector3(68.0, 12.0, -393.0),
+              new THREE.Vector3(64.0, 13.5, -396.5),
+              new THREE.Vector3(79.0, 11.0, -400.0),
+              new THREE.Vector3(68.0, 11.2, -408.0),
               3.2
             );
           }
@@ -981,6 +1051,9 @@ export class GameEngine {
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
     this.temporalAnchorCooldown = 0;
+    this.magneticTetherCooldown = 0;
+    this.tetherPullState = null;
+    this.nearbyTetherTarget = null;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -1038,13 +1111,18 @@ export class GameEngine {
                       saved.checkpoint === 'fracture_core' ||
                       saved.checkpoint === 'stabilization_control'
                     ? 'level7'
-                    : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
-                      ? 'origin'
-                      : 'level1';
+                    : saved.checkpoint === 'beyond_walls' ||
+                        saved.checkpoint === 'transit_network' ||
+                        saved.checkpoint === 'exterior_power' ||
+                        saved.checkpoint === 'observation_platform'
+                      ? 'level8'
+                      : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                        ? 'origin'
+                        : 'level1';
       this.mapSystem.getInitialDiscoveryIds(initialLevel).forEach((id) => this.discoveredMapIds.add(id));
     }
     this.mapOpen = false;
-    // Ensure saves created prior to Level 4/5/6/7 expansions migrate safely
+    // Ensure saves created prior to Level 4/5/6/7/8 expansions migrate safely
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
       this.progress.seenRailwayView = true;
@@ -1069,6 +1147,9 @@ export class GameEngine {
     if (this.progress.laRecordingReconstructed || this.progress.livingArchiveCompleted) {
       this.progress.frEntranceUnlocked = true;
     }
+    if (this.progress.fracturedRealityCompleted) {
+      this.progress.level8GateOpened = true;
+    }
     if (this.progress.enteredOriginChamber) {
       this.progress.forgottenSectorCompleted = true;
       this.progress.fsTerminalActivated = true;
@@ -1086,20 +1167,26 @@ export class GameEngine {
       this.progress.frCoreRestored = true;
       this.progress.fracturedRealityCompleted = true;
       this.progress.level8GateOpened = true;
+      this.progress.magneticTetherUnlocked = true;
+      this.progress.bwObservationActivated = true;
+      this.progress.beyondWallsCompleted = true;
+      this.progress.level9GateOpened = true;
       this.progress.originGateOpened = true;
       this.progress.seenOriginGateView = true;
-    } else if (!this.progress.fracturedRealityCompleted) {
+    } else if (!this.progress.beyondWallsCompleted) {
       this.progress.originGateOpened = false;
       if (saved.checkpoint === 'origin_gate') {
-        saved.checkpoint = this.progress.frEntranceUnlocked
-          ? 'fractured_reality'
-          : this.progress.laEntranceUnlocked
-            ? 'living_archive'
-            : this.progress.psApproachUnlocked
-              ? 'power_surge'
-              : this.progress.core2Placed
-                ? 'forgotten_sector'
-                : 'substation';
+        saved.checkpoint = this.progress.fracturedRealityCompleted
+          ? 'beyond_walls'
+          : this.progress.frEntranceUnlocked
+            ? 'fractured_reality'
+            : this.progress.laEntranceUnlocked
+              ? 'living_archive'
+              : this.progress.psApproachUnlocked
+                ? 'power_surge'
+                : this.progress.core2Placed
+                  ? 'forgotten_sector'
+                  : 'substation';
       }
     }
     this.timeState = saved.timeState;
@@ -1109,6 +1196,9 @@ export class GameEngine {
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
     this.temporalAnchorCooldown = 0;
+    this.magneticTetherCooldown = 0;
+    this.tetherPullState = null;
+    this.nearbyTetherTarget = null;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -1228,6 +1318,118 @@ export class GameEngine {
       'Complete calibration on the Awakening Pad, then read Terminal 07 and restore the Facility Exit.'
     );
     this.saveCurrentGame();
+    this.pushHudState(true);
+  }
+
+  private findBestTetherTarget(): {
+    anchor: MagneticTetherAnchor;
+    inRange: boolean;
+    blocked: boolean;
+    distance: number;
+  } | null {
+    if (!this.progress.magneticTetherUnlocked || !this.storySystem) return null;
+
+    _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.95, this.playerPos.z);
+    this.camera.getWorldDirection(_cameraForward);
+
+    let bestValid: { anchor: MagneticTetherAnchor; inRange: boolean; blocked: boolean; distance: number; score: number } | null = null;
+    let bestBlocked: { anchor: MagneticTetherAnchor; inRange: boolean; blocked: boolean; distance: number; score: number } | null = null;
+    let bestOutRange: { anchor: MagneticTetherAnchor; inRange: boolean; blocked: boolean; distance: number; score: number } | null = null;
+
+    for (let i = 0; i < this.storySystem.tetherAnchors.length; i++) {
+      const anchor = this.storySystem.tetherAnchors[i];
+      if (!anchor.isAvailable()) continue;
+      const dist = _chestOrigin.distanceTo(anchor.anchorPos);
+      if (dist < 2.2 || dist > anchor.maxRange + 12.0) continue;
+
+      _tetherDir.copy(anchor.anchorPos).sub(_chestOrigin).normalize();
+      const dot = _tetherDir.dot(_cameraForward);
+      const inRange = dist <= anchor.maxRange;
+      const blocked = inRange && !this.collisions.hasLineOfSight(_chestOrigin, anchor.anchorPos, 0.5);
+      const score = dot * 2.0 - dist / Math.max(1, anchor.maxRange);
+
+      if (inRange && !blocked) {
+        if (!bestValid || score > bestValid.score) {
+          bestValid = { anchor, inRange: true, blocked: false, distance: dist, score };
+        }
+      } else if (inRange && blocked) {
+        if (!bestBlocked || score > bestBlocked.score) {
+          bestBlocked = { anchor, inRange: true, blocked: true, distance: dist, score };
+        }
+      } else {
+        if (!bestOutRange || score > bestOutRange.score) {
+          bestOutRange = { anchor, inRange: false, blocked: false, distance: dist, score };
+        }
+      }
+    }
+
+    const chosen = bestValid ?? bestBlocked ?? bestOutRange;
+    if (!chosen) return null;
+    return {
+      anchor: chosen.anchor,
+      inRange: chosen.inRange,
+      blocked: chosen.blocked,
+      distance: chosen.distance,
+    };
+  }
+
+  public activateMagneticTether() {
+    if (
+      this.areaTransition ||
+      this.activeCinematic?.kind === 'abilityUnlock' ||
+      this.mapOpen ||
+      this.tetherPullState ||
+      this.outOfBounds ||
+      (this.phase !== 'tutorial' && this.phase !== 'gameplay')
+    ) return;
+    if (!this.progress.magneticTetherUnlocked || this.magneticTetherCooldown > 0) return;
+
+    const target = this.findBestTetherTarget();
+    if (!target) {
+      this.sound.playMagneticTether(true);
+      this.showLog(
+        'No Tether Anchor Nearby',
+        'Approach an elevated cliffside tether anchor and aim directly toward it.',
+        3.2
+      );
+      return;
+    }
+    if (!target.inRange) {
+      this.sound.playMagneticTether(true);
+      this.showLog(
+        'Out of Tether Range',
+        `Move closer to ${target.anchor.label} (${target.distance.toFixed(1)}m away; max ${target.anchor.maxRange.toFixed(0)}m).`,
+        3.2
+      );
+      return;
+    }
+    if (target.blocked) {
+      this.sound.playMagneticTether(true);
+      this.showLog(
+        'Tether Path Obstructed',
+        'Line of sight to the cyan tether anchor is blocked. Step into clear view and try again.',
+        3.2
+      );
+      return;
+    }
+
+    if (this.carriedMagnetObj) {
+      this.dropCarriedObject(false);
+    }
+
+    this.magneticTetherCooldown = 1.15;
+    this.isGrounded = false;
+    this.jumpQueued = false;
+    this.playerVel.set(0, 0, 0);
+    this.tetherPullState = {
+      anchor: target.anchor,
+      startPos: this.playerPos.clone(),
+      elapsed: 0,
+      duration: Math.max(0.42, Math.min(0.88, target.distance * 0.042)),
+    };
+    this.triggerRobotAnimation('tether');
+    this.sound.playMagneticTether(false);
+    this.sound.vibrate('tether');
     this.pushHudState(true);
   }
 
@@ -1356,6 +1558,9 @@ export class GameEngine {
     this.energyPulseCooldown = 0;
     this.temporalScannerCooldown = 0;
     this.temporalAnchorCooldown = 0;
+    this.magneticTetherCooldown = 0;
+    this.tetherPullState = null;
+    this.nearbyTetherTarget = null;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
     this.scanVfxTimer = 0;
@@ -1776,6 +1981,12 @@ export class GameEngine {
     let mood: Parameters<SoundEffects['startMusic']>[0];
     if (this.currentLevelId === 'origin') {
       mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level8') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.beyondWallsCompleted || this.progress.bwObservationActivated
+          ? 'beyond-walls-restored'
+          : 'beyond-walls';
     } else if (this.currentLevelId === 'level7') {
       mood = this.timeState === 'past'
         ? 'past'
@@ -1824,6 +2035,8 @@ export class GameEngine {
 
   private spawnAtCheckpoint(cp: CheckpointId) {
     const sp = CHECKPOINT_SPAWNS[cp];
+    this.tetherPullState = null;
+    this.storySystem?.updateCarryBeam(null, null);
     this.playerPos.set(sp.x, groundHeightAt(sp.x, sp.z) + 0.35, sp.z);
     this.playerVel.set(0, 0, 0);
     this.playerYaw = sp.yaw;
@@ -2320,6 +2533,8 @@ export class GameEngine {
           this.activateTemporalScanner();
         } else if (e.code === 'KeyT') {
           this.activateTemporalAnchor();
+        } else if (e.code === 'KeyG') {
+          this.activateMagneticTether();
         }
       }
     }
@@ -2463,8 +2678,14 @@ export class GameEngine {
     return false;
   }
 
+  private isInBeyondWallsBounds(): boolean {
+    const { x, z } = this.playerPos;
+    return x >= -35.0 && x <= 99.0 && z < -238.0 && z >= -415.0;
+  }
+
   private computeLevelId(): LevelId {
     if (this.isInForgottenSectorBounds()) return 'level4';
+    if (this.isInBeyondWallsBounds()) return 'level8';
     if (this.isInFracturedRealityBounds()) return 'level7';
     if (this.isInLivingArchiveBounds()) return 'level6';
     if (this.isInPowerSurgeBounds()) return 'level5';
@@ -2489,6 +2710,9 @@ export class GameEngine {
   private getMapLevelId(): LevelId {
     if (this.isInForgottenSectorBounds()) {
       return 'level4';
+    }
+    if (this.isInBeyondWallsBounds()) {
+      return 'level8';
     }
     if (this.isInFracturedRealityBounds()) {
       return 'level7';
@@ -2682,10 +2906,12 @@ export class GameEngine {
       .sub(focus)
       .applyAxisAngle(
         new THREE.Vector3(0, 1, 0),
-        ability === 'pulse' || ability === 'scanner' ? -0.18 : 0.16
+        ability === 'pulse' || ability === 'scanner' || ability === 'tether' ? -0.18 : 0.16
       )
       .multiplyScalar(
-        ability === 'pulse' || ability === 'scanner' || ability === 'anchor' ? 0.56 : 0.62
+        ability === 'pulse' || ability === 'scanner' || ability === 'anchor' || ability === 'tether'
+          ? 0.56
+          : 0.62
       )
       .add(focus);
     toPos.y = Math.max(toPos.y, focus.y + 0.45);
@@ -2701,13 +2927,15 @@ export class GameEngine {
       this.robot.setUnlockChargeBoost(0);
     }
     this.triggerRobotAnimation(
-      ability === 'anchor'
-        ? 'anchor'
-        : ability === 'scanner'
-          ? 'scan'
-          : ability === 'pulse'
-            ? 'interaction'
-            : 'magnet'
+      ability === 'tether'
+        ? 'tether'
+        : ability === 'anchor'
+          ? 'anchor'
+          : ability === 'scanner'
+            ? 'scan'
+            : ability === 'pulse'
+              ? 'interaction'
+              : 'magnet'
     );
     this.activeCinematic = {
       kind: 'abilityUnlock',
@@ -2728,25 +2956,27 @@ export class GameEngine {
   private createMagnetAwakeningEffect(ability: AbilityUnlockKey): MagnetAwakeningEffect {
     const group = new THREE.Group();
     group.name =
-      ability === 'anchor'
-        ? 'TemporalAnchorAwakeningEffect'
-        : ability === 'pulse'
-          ? 'EnergyPulseAwakeningEffect'
-          : ability === 'scanner'
-            ? 'TemporalScannerAwakeningEffect'
-            : 'MagneticAbilityAwakeningEffect';
+      ability === 'tether'
+        ? 'MagneticTetherAwakeningEffect'
+        : ability === 'anchor'
+          ? 'TemporalAnchorAwakeningEffect'
+          : ability === 'pulse'
+            ? 'EnergyPulseAwakeningEffect'
+            : ability === 'scanner'
+              ? 'TemporalScannerAwakeningEffect'
+              : 'MagneticAbilityAwakeningEffect';
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const rings: THREE.Mesh[] = [];
 
     for (let i = 0; i < 2; i++) {
-      const wide = ability === 'pulse' || ability === 'scanner' || ability === 'anchor';
+      const wide = ability === 'pulse' || ability === 'scanner' || ability === 'anchor' || ability === 'tether';
       const geometry = new THREE.TorusGeometry(wide ? 0.85 : 0.72, wide ? 0.026 : 0.018, 8, 48);
       if (i === 0 || wide) geometry.rotateX(-Math.PI / 2);
       geometries.push(geometry);
       const material = new THREE.MeshBasicMaterial({
         color:
-          ability === 'anchor'
+          ability === 'anchor' || ability === 'tether'
             ? i === 0
               ? 0x7ef7ff
               : 0x38bdf8
@@ -2770,7 +3000,10 @@ export class GameEngine {
       rings.push(ring);
     }
 
-    const particleCount = ability === 'pulse' || ability === 'scanner' || ability === 'anchor' ? 28 : 18;
+    const particleCount =
+      ability === 'pulse' || ability === 'scanner' || ability === 'anchor' || ability === 'tether'
+        ? 28
+        : 18;
     const pointPositions = new Float32Array(particleCount * 3);
     const pointGeometry = new THREE.BufferGeometry();
     pointGeometry.setAttribute(
@@ -2880,6 +3113,55 @@ export class GameEngine {
   private updateMagnetAwakeningEffect(ability: AbilityUnlockKey, elapsed: number, dt: number) {
     const effect = this.magnetAwakeningEffect;
     if (!effect) return;
+
+    if (ability === 'tether') {
+      const charge = THREE.MathUtils.smoothstep(elapsed / 2.1, 0, 1);
+      const beamElapsed = Math.max(0, elapsed - 2.15);
+      const beamProgress = THREE.MathUtils.clamp(beamElapsed / 2.6, 0, 1);
+      if (this.robot instanceof RobotCharacter) {
+        const boost =
+          elapsed < 2.15
+            ? charge * 0.9
+            : 0.9 * (1 - THREE.MathUtils.smoothstep(beamProgress, 0.35, 1) * 0.75);
+        this.robot.setUnlockChargeBoost(boost);
+      }
+      if (elapsed >= 2.15 && !this.pulseUnlockBurstFired) {
+        this.pulseUnlockBurstFired = true;
+        this.triggerRobotAnimation('tether');
+        this.sound.playMagneticTether(false);
+        this.sound.vibrate('tether');
+      }
+      if (elapsed >= 2.15 && elapsed <= 4.75) {
+        _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.95, this.playerPos.z);
+        this.storySystem.updateCarryBeam(_chestOrigin, _tetherDemoAnchor);
+      } else {
+        this.storySystem.updateCarryBeam(null, null);
+      }
+      effect.rings.forEach((ring, index) => {
+        const material = ring.material as THREE.MeshBasicMaterial;
+        const stabilize = THREE.MathUtils.smoothstep((elapsed - index * 0.25) / 1.5, 0, 1);
+        const fadeOut = THREE.MathUtils.smoothstep((elapsed - 4.4) / 0.7, 0, 1);
+        material.opacity = stabilize * (1 - fadeOut) * 0.85;
+        ring.scale.setScalar(1.0 + Math.sin(elapsed * 2.4 + index) * 0.22 + beamProgress * 0.6);
+        ring.position.y = index === 0 ? 0.35 : 1.05;
+        ring.rotation.y += dt * (index === 0 ? 1.3 : -1.3);
+      });
+      const particleMaterial = effect.points.material as THREE.PointsMaterial;
+      particleMaterial.opacity =
+        THREE.MathUtils.smoothstep(elapsed / 0.35, 0, 1) *
+        (1 - THREE.MathUtils.smoothstep((elapsed - 4.45) / 0.65, 0, 1)) *
+        0.9;
+      const count = effect.pointPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + elapsed * 1.65;
+        const r = elapsed < 2.15 ? THREE.MathUtils.lerp(1.85, 0.92, charge) : 0.92 + beamProgress * 1.4;
+        effect.pointPositions[i * 3] = Math.cos(angle) * r;
+        effect.pointPositions[i * 3 + 1] = 0.45 + (i % 4) * 0.24;
+        effect.pointPositions[i * 3 + 2] = Math.sin(angle) * r;
+      }
+      (effect.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      return;
+    }
 
     if (ability === 'anchor') {
       // Phase 1 (0..3.3s): temporal energy spirals inward to form a stable circular field around the robot.
@@ -3071,6 +3353,7 @@ export class GameEngine {
     const cinematic = this.activeCinematic;
     if (!cinematic || cinematic.kind !== 'abilityUnlock') return;
 
+    this.storySystem.updateCarryBeam(null, null);
     this.disposeMagnetAwakeningEffect();
     this.magnetUnlockDimFactor = 1;
     this.camera.position.copy(cinematic.fromPos);
@@ -3107,6 +3390,7 @@ export class GameEngine {
 
     const cinematic = this.activeCinematic;
     this.activeCinematic = null;
+    this.storySystem?.updateCarryBeam(null, null);
     this.disposeMagnetAwakeningEffect();
     if (this.robot instanceof RobotCharacter) this.robot.setUnlockChargeBoost(0);
     this.magnetUnlockDimFactor = 1;
@@ -3412,20 +3696,28 @@ export class GameEngine {
     }
 
     const baseSky =
-      this.currentLevelId === 'origin' ||
-      this.currentLevelId === 'level7' ||
-      this.currentLevelId === 'level6' ||
-      this.currentLevelId === 'level5'
-        ? _originSkyColor
-        : _presentSkyColor;
+      this.currentLevelId === 'level8'
+        ? _beyondWallsSkyColor
+        : this.currentLevelId === 'origin' ||
+            this.currentLevelId === 'level7' ||
+            this.currentLevelId === 'level6' ||
+            this.currentLevelId === 'level5'
+          ? _originSkyColor
+          : _presentSkyColor;
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(baseSky).lerp(_pastSkyColor, this.chronoBlend);
     }
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(baseSky).lerp(_pastSkyColor, this.chronoBlend);
+      const targetDensity = this.currentLevelId === 'level8' ? 0.0056 : 0.0108;
+      this.scene.fog.density = THREE.MathUtils.damp(this.scene.fog.density, targetDensity, 4.0, dt);
     }
     this.sunLight.color.copy(_presentSunColor).lerp(_pastSunColor, this.chronoBlend);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 2.35, this.chronoBlend);
+    this.sunLight.intensity = THREE.MathUtils.lerp(
+      this.currentLevelId === 'level8' ? 2.25 : 2.05,
+      2.35,
+      this.chronoBlend
+    );
     this.rimLight.color.copy(_presentRimColor).lerp(_pastRimColor, this.chronoBlend);
     this.applyMagnetUnlockLighting();
   }
@@ -3588,6 +3880,9 @@ export class GameEngine {
     if (this.temporalAnchorCooldown > 0) {
       this.temporalAnchorCooldown = Math.max(0, this.temporalAnchorCooldown - dt);
     }
+    if (this.magneticTetherCooldown > 0) {
+      this.magneticTetherCooldown = Math.max(0, this.magneticTetherCooldown - dt);
+    }
     const expiredAnchorLabel = this.storySystem.updateTemporalAnchor(dt);
     if (expiredAnchorLabel) {
       this.sound.playTemporalAnchorExpire();
@@ -3600,165 +3895,212 @@ export class GameEngine {
 
     this.updateAtmosphere(dt);
 
-    // 1. Determine camera-relative movement vector on XZ plane
-    _forward.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw)).normalize();
-    _right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).normalize();
-
-    let inputForward = this.touchMoveY;
-    let inputRight = this.touchMoveX;
-    if (this.keys['KeyW'] || this.keys['ArrowUp']) inputForward += 1;
-    if (this.keys['KeyS'] || this.keys['ArrowDown']) inputForward -= 1;
-    if (this.keys['KeyD'] || this.keys['ArrowRight']) inputRight += 1;
-    if (this.keys['KeyA'] || this.keys['ArrowLeft']) inputRight -= 1;
-
-    _moveDir.set(0, 0, 0);
-    _moveDir.addScaledVector(_forward, inputForward);
-    _moveDir.addScaledVector(_right, inputRight);
-
-    const rawMag = _moveDir.length();
-    const moveScale = Math.min(1, rawMag);
-    const hasInput = rawMag > 0.04;
-    if (hasInput) {
-      _moveDir.divideScalar(rawMag);
-    }
-
-    // 2. Smooth acceleration & deceleration (supports analog stick speed scaling)
-    const maxSpeed = 7.4 * moveScale;
-    const accel = this.isGrounded ? 15 : 6.5;
-    const targetVx = hasInput ? _moveDir.x * maxSpeed : 0;
-    const targetVz = hasInput ? _moveDir.z * maxSpeed : 0;
-
-    this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, targetVx, accel, dt);
-    this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, targetVz, accel, dt);
-
-    // 3. Jumping & gravity
-    if (this.isGrounded) {
-      this.coyoteTimer = 0.11;
-    } else {
-      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
-    }
-
-    if (this.jumpQueued) {
-      if (this.coyoteTimer > 0 && !this.outOfBounds) {
-        this.playerVel.y = 8.8;
-        this.isGrounded = false;
-        this.coyoteTimer = 0;
-        this.sound.playJump();
-        if (this.phase === 'tutorial' && this.currentTutorialStep() === 'jump') {
-          this.tutJumped = true;
-        }
-      }
-      this.jumpQueued = false;
-    }
-
-    this.playerVel.y -= 23.0 * dt;
-    this.playerVel.y = Math.max(-28, this.playerVel.y);
-
-    // 4. Integrate position & resolve collisions
-    const prevX = this.playerPos.x;
-    const prevY = this.playerPos.y;
-    const prevZ = this.playerPos.z;
-    const nextX = prevX + this.playerVel.x * dt;
-    const nextY = prevY + this.playerVel.y * dt;
-    const nextZ = prevZ + this.playerVel.z * dt;
-    const sweepSteps = Math.max(
-      1,
-      Math.ceil(Math.max(Math.abs(nextX - prevX), Math.abs(nextY - prevY), Math.abs(nextZ - prevZ)) / 0.2)
-    );
-    const sweepDeltaX = (nextX - prevX) / sweepSteps;
-    const sweepDeltaY = (nextY - prevY) / sweepSteps;
-    const sweepDeltaZ = (nextZ - prevZ) / sweepSteps;
-    for (let step = 1; step <= sweepSteps; step++) {
-      this.playerPos.x += sweepDeltaX;
-      this.playerPos.y += sweepDeltaY;
-      this.playerPos.z += sweepDeltaZ;
-      this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
-    }
-
-    if (this.phase === 'tutorial') {
-      this.tutMoveAccum += Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
-    }
-
-    const supportY = this.collisions.getSupportHeight(
-      this.playerPos.x,
-      this.playerPos.z,
-      this.playerPos.y,
-      0.42
-    );
-    const wasGrounded = this.isGrounded;
-
-    if (this.playerPos.y <= supportY + 0.02 && this.playerVel.y <= 0) {
-      if (!wasGrounded && this.playerVel.y < -3.5) {
-        this.sound.playLand();
-      }
-      this.playerPos.y = supportY;
-      this.playerVel.y = 0;
-      this.isGrounded = true;
-    } else if (this.playerPos.y > supportY + 0.08) {
+    let supportY = this.playerPos.y;
+    if (this.tetherPullState) {
+      const pull = this.tetherPullState;
+      pull.elapsed += dt;
+      const u = THREE.MathUtils.clamp(pull.elapsed / pull.duration, 0, 1);
+      const ease = u * u * (3 - 2 * u);
+      const span = pull.startPos.distanceTo(pull.anchor.landingPos);
+      const arcY = Math.sin(u * Math.PI) * Math.min(2.2, 0.75 + span * 0.08);
+      this.playerPos.lerpVectors(pull.startPos, pull.anchor.landingPos, ease);
+      this.playerPos.y += arcY;
+      this.playerVel.set(0, 0, 0);
       this.isGrounded = false;
-    }
+      this.jumpQueued = false;
 
-    // Out-of-bounds check
-    const outsideHorizontal =
-      this.playerPos.x < PLAYABLE_BOUNDS.minX - 6 ||
-      this.playerPos.x > PLAYABLE_BOUNDS.maxX + 6 ||
-      this.playerPos.z < PLAYABLE_BOUNDS.minZ - 10 ||
-      this.playerPos.z > PLAYABLE_BOUNDS.maxZ + 8;
-    const fellIntoAbyss = this.playerPos.y < PLAYABLE_BOUNDS.abyssY;
-
-    if ((fellIntoAbyss || outsideHorizontal) && !this.outOfBounds) {
-      this.outOfBounds = true;
-      this.exitPointerLock();
-      this.pushHudState(true);
-    }
-
-    // 5. Smooth character facing toward velocity / input direction
-    const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    let turnRate = 0;
-    if (hasInput) {
-      const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
-      const diff = shortestAngleDiff(this.playerYaw, targetYaw);
-      const prevYaw = this.playerYaw;
-      this.playerYaw += diff * (1 - Math.exp(-12 * dt));
-      turnRate = (this.playerYaw - prevYaw) / Math.max(dt, 0.001);
-    }
-
-    this.robot.root.position.copy(this.playerPos);
-    this.robot.root.rotation.y = this.playerYaw;
-    this.robot.update(dt, elapsed, horizSpeed, this.playerVel.y, this.isGrounded, turnRate, () => {
-      this.sound.playStep(0.92 + Math.random() * 0.16);
-    });
-    this.robot.updateContactShadow(Math.max(0, this.playerPos.y - supportY));
-
-    // Update carried Magnetic Arm object, tether beam, & proximity socket auto-seat
-    if (this.carriedMagnetObj) {
-      const holdX = this.playerPos.x + Math.sin(this.playerYaw) * 1.65;
-      const holdZ = this.playerPos.z + Math.cos(this.playerYaw) * 1.65;
-      const holdFloorY = groundHeightAt(holdX, holdZ);
-      const safeFloorY = holdFloorY > -5.5 ? holdFloorY : this.playerPos.y;
-      const holdY = Math.max(this.playerPos.y + 0.72, safeFloorY + 0.35);
-      _magnetHoldPos.set(holdX, holdY, holdZ);
-      this.carriedMagnetObj.mesh.position.lerp(_magnetHoldPos, 1 - Math.exp(-14 * dt));
-      _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.9, this.playerPos.z);
-      this.storySystem.updateCarryBeam(
-        _chestOrigin,
-        _magnetBeamTarget.copy(this.carriedMagnetObj.mesh.position).setY(
-          this.carriedMagnetObj.mesh.position.y + 0.5
-        )
-      );
-
-      const autoSocket =
-        this.storySystem.getMatchingSocketForObject(this.carriedMagnetObj, this.playerPos, 1.85) ??
-        this.storySystem.getMatchingSocketForObject(
-          this.carriedMagnetObj,
-          this.carriedMagnetObj.mesh.position,
-          1.85
-        );
-      if (autoSocket) {
-        this.snapCarriedObjectToSocket();
+      const dx = pull.anchor.anchorPos.x - this.playerPos.x;
+      const dz = pull.anchor.anchorPos.z - this.playerPos.z;
+      if (dx * dx + dz * dz > 0.001) {
+        this.playerYaw = Math.atan2(dx, dz);
       }
+
+      this.robot.root.position.copy(this.playerPos);
+      this.robot.root.rotation.y = this.playerYaw;
+      this.robot.update(dt, elapsed, 8.5, 0, false, 0);
+      supportY = groundHeightAt(this.playerPos.x, this.playerPos.z);
+      this.robot.updateContactShadow(Math.max(0, this.playerPos.y - supportY));
+      _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.9, this.playerPos.z);
+      this.storySystem.updateCarryBeam(_chestOrigin, pull.anchor.anchorPos);
+
+      if (u >= 1) {
+        this.playerPos.copy(pull.anchor.landingPos);
+        this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
+        this.playerVel.set(0, 0, 0);
+        this.isGrounded = true;
+        this.robot.root.position.copy(this.playerPos);
+        this.storySystem.updateCarryBeam(null, null);
+        const arrivedAnchor = pull.anchor;
+        this.tetherPullState = null;
+        arrivedAnchor.onArrive?.();
+        this.sound.playLand();
+        this.saveCurrentGame();
+        this.pushHudState(true);
+      }
+      this.nearbyTetherTarget = null;
     } else {
-      this.storySystem.updateCarryBeam(null, null);
+      // 1. Determine camera-relative movement vector on XZ plane
+      _forward.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw)).normalize();
+      _right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).normalize();
+
+      let inputForward = this.touchMoveY;
+      let inputRight = this.touchMoveX;
+      if (this.keys['KeyW'] || this.keys['ArrowUp']) inputForward += 1;
+      if (this.keys['KeyS'] || this.keys['ArrowDown']) inputForward -= 1;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) inputRight += 1;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) inputRight -= 1;
+
+      _moveDir.set(0, 0, 0);
+      _moveDir.addScaledVector(_forward, inputForward);
+      _moveDir.addScaledVector(_right, inputRight);
+
+      const rawMag = _moveDir.length();
+      const moveScale = Math.min(1, rawMag);
+      const hasInput = rawMag > 0.04;
+      if (hasInput) {
+        _moveDir.divideScalar(rawMag);
+      }
+
+      // 2. Smooth acceleration & deceleration (supports analog stick speed scaling)
+      const maxSpeed = 7.4 * moveScale;
+      const accel = this.isGrounded ? 15 : 6.5;
+      const targetVx = hasInput ? _moveDir.x * maxSpeed : 0;
+      const targetVz = hasInput ? _moveDir.z * maxSpeed : 0;
+
+      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, targetVx, accel, dt);
+      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, targetVz, accel, dt);
+
+      // 3. Jumping & gravity
+      if (this.isGrounded) {
+        this.coyoteTimer = 0.11;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      if (this.jumpQueued) {
+        if (this.coyoteTimer > 0 && !this.outOfBounds) {
+          this.playerVel.y = 8.8;
+          this.isGrounded = false;
+          this.coyoteTimer = 0;
+          this.sound.playJump();
+          if (this.phase === 'tutorial' && this.currentTutorialStep() === 'jump') {
+            this.tutJumped = true;
+          }
+        }
+        this.jumpQueued = false;
+      }
+
+      this.playerVel.y -= 23.0 * dt;
+      this.playerVel.y = Math.max(-28, this.playerVel.y);
+
+      // 4. Integrate position & resolve collisions
+      const prevX = this.playerPos.x;
+      const prevY = this.playerPos.y;
+      const prevZ = this.playerPos.z;
+      const nextX = prevX + this.playerVel.x * dt;
+      const nextY = prevY + this.playerVel.y * dt;
+      const nextZ = prevZ + this.playerVel.z * dt;
+      const sweepSteps = Math.max(
+        1,
+        Math.ceil(Math.max(Math.abs(nextX - prevX), Math.abs(nextY - prevY), Math.abs(nextZ - prevZ)) / 0.2)
+      );
+      const sweepDeltaX = (nextX - prevX) / sweepSteps;
+      const sweepDeltaY = (nextY - prevY) / sweepSteps;
+      const sweepDeltaZ = (nextZ - prevZ) / sweepSteps;
+      for (let step = 1; step <= sweepSteps; step++) {
+        this.playerPos.x += sweepDeltaX;
+        this.playerPos.y += sweepDeltaY;
+        this.playerPos.z += sweepDeltaZ;
+        this.collisions.resolveHorizontal(this.playerPos, 0.42, 1.45);
+      }
+
+      if (this.phase === 'tutorial') {
+        this.tutMoveAccum += Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ);
+      }
+
+      supportY = this.collisions.getSupportHeight(
+        this.playerPos.x,
+        this.playerPos.z,
+        this.playerPos.y,
+        0.42
+      );
+      const wasGrounded = this.isGrounded;
+
+      if (this.playerPos.y <= supportY + 0.02 && this.playerVel.y <= 0) {
+        if (!wasGrounded && this.playerVel.y < -3.5) {
+          this.sound.playLand();
+        }
+        this.playerPos.y = supportY;
+        this.playerVel.y = 0;
+        this.isGrounded = true;
+      } else if (this.playerPos.y > supportY + 0.08) {
+        this.isGrounded = false;
+      }
+
+      // Out-of-bounds check
+      const outsideHorizontal =
+        this.playerPos.x < PLAYABLE_BOUNDS.minX - 6 ||
+        this.playerPos.x > PLAYABLE_BOUNDS.maxX + 6 ||
+        this.playerPos.z < PLAYABLE_BOUNDS.minZ - 10 ||
+        this.playerPos.z > PLAYABLE_BOUNDS.maxZ + 8;
+      const fellIntoAbyss = this.playerPos.y < PLAYABLE_BOUNDS.abyssY;
+
+      if ((fellIntoAbyss || outsideHorizontal) && !this.outOfBounds) {
+        this.outOfBounds = true;
+        this.exitPointerLock();
+        this.pushHudState(true);
+      }
+
+      // 5. Smooth character facing toward velocity / input direction
+      const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+      let turnRate = 0;
+      if (hasInput) {
+        const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
+        const diff = shortestAngleDiff(this.playerYaw, targetYaw);
+        const prevYaw = this.playerYaw;
+        this.playerYaw += diff * (1 - Math.exp(-12 * dt));
+        turnRate = (this.playerYaw - prevYaw) / Math.max(dt, 0.001);
+      }
+
+      this.robot.root.position.copy(this.playerPos);
+      this.robot.root.rotation.y = this.playerYaw;
+      this.robot.update(dt, elapsed, horizSpeed, this.playerVel.y, this.isGrounded, turnRate, () => {
+        this.sound.playStep(0.92 + Math.random() * 0.16);
+      });
+      this.robot.updateContactShadow(Math.max(0, this.playerPos.y - supportY));
+
+      // Update carried Magnetic Arm object, tether beam, & proximity socket auto-seat
+      if (this.carriedMagnetObj) {
+        const holdX = this.playerPos.x + Math.sin(this.playerYaw) * 1.65;
+        const holdZ = this.playerPos.z + Math.cos(this.playerYaw) * 1.65;
+        const holdFloorY = groundHeightAt(holdX, holdZ);
+        const safeFloorY = holdFloorY > -5.5 ? holdFloorY : this.playerPos.y;
+        const holdY = Math.max(this.playerPos.y + 0.72, safeFloorY + 0.35);
+        _magnetHoldPos.set(holdX, holdY, holdZ);
+        this.carriedMagnetObj.mesh.position.lerp(_magnetHoldPos, 1 - Math.exp(-14 * dt));
+        _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.9, this.playerPos.z);
+        this.storySystem.updateCarryBeam(
+          _chestOrigin,
+          _magnetBeamTarget.copy(this.carriedMagnetObj.mesh.position).setY(
+            this.carriedMagnetObj.mesh.position.y + 0.5
+          )
+        );
+
+        const autoSocket =
+          this.storySystem.getMatchingSocketForObject(this.carriedMagnetObj, this.playerPos, 1.85) ??
+          this.storySystem.getMatchingSocketForObject(
+            this.carriedMagnetObj,
+            this.carriedMagnetObj.mesh.position,
+            1.85
+          );
+        if (autoSocket) {
+          this.snapCarriedObjectToSocket();
+        }
+      } else {
+        this.storySystem.updateCarryBeam(null, null);
+      }
+
+      this.nearbyTetherTarget = this.findBestTetherTarget();
     }
 
     this.nearbyMagnetObj = this.updateNearbyMagnetTarget();
@@ -3844,6 +4186,15 @@ export class GameEngine {
         this.checkpoint !== 'stabilization_control'
       ) {
         this.checkpoint = 'fractured_reality';
+        this.saveCurrentGame();
+      } else if (
+        detectedLevel === 'level8' &&
+        !this.progress.beyondWallsCompleted &&
+        this.checkpoint !== 'transit_network' &&
+        this.checkpoint !== 'exterior_power' &&
+        this.checkpoint !== 'observation_platform'
+      ) {
+        this.checkpoint = 'beyond_walls';
         this.saveCurrentGame();
       } else if (detectedLevel === 'origin' && !this.progress.enteredOriginChamber) {
         this.checkpoint = 'origin_gate';
@@ -4241,6 +4592,89 @@ export class GameEngine {
           2.6
         );
       } else if (
+        this.currentLevelId === 'level8' &&
+        !this.progress.seenBwGateView &&
+        this.playerPos.z <= -245.5
+      ) {
+        this.progress.seenBwGateView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Beyond the Walls · The Outer Gate',
+          'Beyond the containment perimeter lies the abandoned surface research campus',
+          new THREE.Vector3(34.0, 4.6, -245.0),
+          new THREE.Vector3(34.0, 7.2, -252.5),
+          new THREE.Vector3(34.0, 3.6, -270.0),
+          new THREE.Vector3(41.5, 3.2, -258.0),
+          2.9
+        );
+      } else if (
+        this.currentLevelId === 'level8' &&
+        !this.progress.seenBwCourtyardView &&
+        this.playerPos.z <= -272.5
+      ) {
+        this.progress.seenBwCourtyardView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Overgrown Courtyard',
+          'Nature has quietly reclaimed the abandoned research pavilions',
+          new THREE.Vector3(34.0, 4.8, -271.5),
+          new THREE.Vector3(27.0, 6.8, -279.0),
+          new THREE.Vector3(14.0, 2.8, -292.0),
+          new THREE.Vector3(-4.0, 3.8, -294.0),
+          2.8
+        );
+      } else if (
+        this.currentLevelId === 'level8' &&
+        !this.progress.seenBwTransitView &&
+        this.playerPos.z <= -316.0 &&
+        this.playerPos.x < 52.0
+      ) {
+        this.progress.seenBwTransitView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Collapsed Transit Network',
+          'A snapped monorail viaduct spans the industrial drainage chasm',
+          new THREE.Vector3(0.0, 4.4, -315.5),
+          new THREE.Vector3(5.5, 6.2, -323.5),
+          new THREE.Vector3(20.0, 3.2, -334.0),
+          new THREE.Vector3(32.0, 5.0, -334.0),
+          2.8
+        );
+      } else if (
+        this.currentLevelId === 'level8' &&
+        !this.progress.seenBwPowerView &&
+        this.playerPos.x >= 53.5 &&
+        this.playerPos.z >= -362.0
+      ) {
+        this.progress.seenBwPowerView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Exterior Power Station',
+          'Twin cooling towers stand silent beside a phase-drifting substation',
+          new THREE.Vector3(53.5, 4.6, -337.0),
+          new THREE.Vector3(60.0, 6.4, -342.0),
+          new THREE.Vector3(72.0, 3.0, -336.0),
+          new THREE.Vector3(89.5, 9.0, -336.0),
+          2.8
+        );
+      } else if (
+        this.currentLevelId === 'level8' &&
+        !this.progress.seenBwObsView &&
+        this.playerPos.z <= -393.5 &&
+        this.playerPos.x >= 52.0
+      ) {
+        this.progress.seenBwObsView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Observation Platform',
+          'Overlooking the northern horizon — activate the External Relay',
+          new THREE.Vector3(64.0, 10.6, -394.5),
+          new THREE.Vector3(68.0, 12.0, -394.0),
+          new THREE.Vector3(79.0, 10.8, -400.0),
+          new THREE.Vector3(68.0, 11.4, -408.0),
+          2.9
+        );
+      } else if (
         !this.progress.seenOriginGateView &&
         this.playerPos.z < -38.5 &&
         Math.abs(this.playerPos.x) < 16.0
@@ -4434,6 +4868,18 @@ export class GameEngine {
       temporalAnchorUnlocked: this.progress.temporalAnchorUnlocked,
       temporalAnchorCooldown: this.temporalAnchorCooldown,
       activeTemporalAnchor: this.storySystem?.getActiveAnchorState() ?? null,
+      magneticTetherUnlocked: this.progress.magneticTetherUnlocked,
+      magneticTetherCooldown: this.magneticTetherCooldown,
+      nearbyTetherTarget: this.nearbyTetherTarget
+        ? {
+            id: this.nearbyTetherTarget.anchor.id,
+            label: this.nearbyTetherTarget.anchor.label,
+            inRange: this.nearbyTetherTarget.inRange,
+            blocked: this.nearbyTetherTarget.blocked,
+            distance: this.nearbyTetherTarget.distance,
+          }
+        : null,
+      activeTetherPull: this.tetherPullState !== null,
       carryingMagnetObject: this.carriedMagnetObj?.label ?? null,
       nearbyMagnetTarget: this.nearbyMagnetObj?.label ?? null,
 
@@ -4447,7 +4893,7 @@ export class GameEngine {
           : obj.detail,
       objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
-      totalPuzzles: 22,
+      totalPuzzles: 27,
 
       pointerLocked: this.pointerLocked,
       hasInteractedOnce: this.hasInteractedOnce,

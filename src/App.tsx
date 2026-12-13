@@ -58,6 +58,10 @@ const INITIAL_HUD_STATE: GameHudState = {
   temporalAnchorUnlocked: false,
   temporalAnchorCooldown: 0,
   activeTemporalAnchor: null,
+  magneticTetherUnlocked: false,
+  magneticTetherCooldown: 0,
+  nearbyTetherTarget: null,
+  activeTetherPull: false,
   carryingMagnetObject: null,
   nearbyMagnetTarget: null,
   checkpoint: 'awakening',
@@ -67,7 +71,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   objectiveDetail: 'Explore the forgotten world.',
   objectiveDirectionDegrees: null,
   puzzlesSolved: 0,
-  totalPuzzles: 22,
+  totalPuzzles: 27,
   pointerLocked: false,
   hasInteractedOnce: false,
   outOfBounds: false,
@@ -442,6 +446,10 @@ export default function App() {
     engineRef.current?.activateTemporalAnchor();
   }, []);
 
+  const handleActivateTether = useCallback(() => {
+    engineRef.current?.activateMagneticTether();
+  }, []);
+
   const handleDismissScanInspection = useCallback(() => {
     engineRef.current?.dismissScanInspection();
   }, []);
@@ -538,6 +546,7 @@ export default function App() {
           onActivatePulse={handleActivatePulse}
           onActivateScanner={handleActivateScanner}
           onActivateAnchor={handleActivateAnchor}
+          onActivateTether={handleActivateTether}
           onDismissScanInspection={handleDismissScanInspection}
           onSkipTutorial={handleSkipTutorial}
           onPreviousTutorial={handlePreviousTutorial}
@@ -558,6 +567,7 @@ export default function App() {
           onActivatePulse={handleActivatePulse}
           onActivateScanner={handleActivateScanner}
           onActivateAnchor={handleActivateAnchor}
+          onActivateTether={handleActivateTether}
         />
       )}
 

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { BoxCollider, CylinderCollider } from './types';
 
 export const PLAYABLE_BOUNDS = {
-  minX: -80,
-  maxX: 105,
-  minZ: -248,
+  minX: -85,
+  maxX: 112,
+  minZ: -420,
   maxZ: 38,
   abyssY: -9.5,
 };
@@ -98,6 +98,89 @@ function forgottenSectorFloorHeight(x: number, z: number): number | null {
     const t = THREE.MathUtils.clamp((x - -28.0) / 10.5, 0, 1);
     const exitY = plateauHeightAt(-17.5, THREE.MathUtils.clamp(z, -43.0, -38.0));
     return THREE.MathUtils.lerp(-3.6, exitY, t);
+  }
+
+  return null;
+}
+
+/**
+ * Computes walkable ground height inside Level 8 (Beyond the Walls), or null if outside its footprint.
+ */
+export function beyondWallsFloorHeight(x: number, z: number): number | null {
+  // Threshold exit ramp descending north from Level 7 Vestibule (z = -238..-246, y = 2.65 -> 1.40)
+  if (x >= 29.5 && x <= 38.5 && z >= -246.0 && z < -238.0) {
+    const t = THREE.MathUtils.clamp((-238.0 - z) / 8.0, 0, 1);
+    return THREE.MathUtils.lerp(2.65, 1.4, t);
+  }
+
+  // Area A: The Outer Gate (x = 18.0..50.0, z = -270.0..-246.0)
+  if (x >= 18.0 && x <= 50.0 && z >= -270.0 && z < -246.0) {
+    return 1.4;
+  }
+
+  // Area B: The Overgrown Courtyard (x = -26.0..54.0, z = -314.0..-270.0)
+  if (x >= -26.0 && x <= 54.0 && z >= -314.0 && z < -270.0) {
+    let h =
+      1.4 +
+      Math.sin(x * 0.09) * Math.cos(z * 0.085) * 0.16 +
+      Math.cos(x * 0.17 + 0.5) * Math.sin(z * 0.14) * 0.08;
+    // Keep main walkways & socket plinths crisp and level
+    const distCenter = Math.hypot(x - 14.0, z + 292.0);
+    if (distCenter < 11.0) {
+      h = THREE.MathUtils.lerp(1.4, h, THREE.MathUtils.smoothstep(distCenter, 5.5, 11.0));
+    }
+    const distGateWalk = Math.abs(x - 34.0);
+    if (distGateWalk < 6.0 && z > -286.0) {
+      h = THREE.MathUtils.lerp(1.4, h, THREE.MathUtils.smoothstep(distGateWalk, 2.5, 6.0));
+    }
+    const distNorthExit = Math.hypot(x - 0.0, z + 312.0);
+    if (distNorthExit < 9.0) {
+      h = THREE.MathUtils.lerp(1.4, h, THREE.MathUtils.smoothstep(distNorthExit, 4.5, 9.0));
+    }
+    return h;
+  }
+
+  // Area C: The Collapsed Transit Network (x = -34.0..52.0, z = -356.0..-314.0)
+  // Split by an industrial drainage chasm (x = 14.0..26.0) crossed via Magnetic Viaduct Span
+  if (x >= -34.0 && x <= 52.0 && z >= -356.0 && z < -314.0) {
+    if (x > 14.0 && x < 26.0) {
+      return -11.0;
+    }
+    return 1.4;
+  }
+
+  // Area D: The Exterior Power Station (x = 52.0..98.0, z = -362.0..-312.0)
+  if (x > 52.0 && x <= 98.0 && z >= -362.0 && z <= -312.0) {
+    return 1.4;
+  }
+
+  // Area E: The Observation Platform & Canyon Overlook (x = 46.0..92.0, z = -414.0..-362.0)
+  // West Observation Return Skybridge (x = 46.0..52.0, z = -400.0..-356.0)
+  if (x >= 46.0 && x <= 52.0 && z >= -400.0 && z <= -356.0) {
+    if (z <= -392.0) return 8.0;
+    if (z >= -362.0) return 1.4;
+    const t = THREE.MathUtils.clamp((z - -392.0) / 30.0, 0, 1);
+    return THREE.MathUtils.lerp(8.0, 1.4, t);
+  }
+
+  if (x > 52.0 && x <= 92.0 && z >= -414.0 && z < -362.0) {
+    // South Calibration Terrace (x = 62.0..78.0, z = -374.0..-366.0)
+    if (x >= 62.0 && x <= 78.0 && z >= -374.0 && z <= -366.0) {
+      return 2.0;
+    }
+    // Mid Observation Terrace (x = 54.0..84.0, z = -388.0..-379.0)
+    if (x >= 54.0 && x <= 84.0 && z >= -388.0 && z <= -379.0) {
+      return 5.0;
+    }
+    // Upper Observation Deck (x = 52.0..86.0, z = -406.0..-393.0)
+    if (x >= 52.0 && x <= 86.0 && z >= -406.0 && z <= -393.0) {
+      return 8.0;
+    }
+    // Level 9 Threshold Vestibule: THE LAST EXPERIMENT (x = 63.0..73.0, z = -414.0..-406.0)
+    if (x >= 63.0 && x <= 73.0 && z >= -414.0 && z < -406.0) {
+      return 8.0;
+    }
+    return -11.0;
   }
 
   return null;
@@ -300,6 +383,11 @@ export function groundHeightAt(x: number, z: number): number {
     return fracturedRealityH;
   }
 
+  const beyondWallsH = beyondWallsFloorHeight(x, z);
+  if (beyondWallsH !== null) {
+    return beyondWallsH;
+  }
+
   // Check if outside the main industrial plateau shelf -> drops into the chasm
   const edgeX = Math.max(0, Math.abs(x) - 50);
   const edgeSouth = Math.max(0, z - 36);
@@ -461,5 +549,53 @@ export class CollisionWorld {
         }
       }
     }
+  }
+
+  /**
+   * Checks whether a clear line-of-sight exists between `from` and `to` without intersecting enabled solid colliders.
+   */
+  public hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3, step = 0.55): boolean {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist <= 0.6) return true;
+
+    const steps = Math.max(4, Math.ceil(dist / step));
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      // Skip immediate anchor pylon collision right at target end
+      if (t > 0.9) continue;
+      const px = from.x + dx * t;
+      const py = from.y + dy * t;
+      const pz = from.z + dz * t;
+
+      for (let i = 0; i < this.boxes.length; i++) {
+        const b = this.boxes[i];
+        if (b.enabled === false) continue;
+        if (
+          px >= b.minX &&
+          px <= b.maxX &&
+          py >= b.minY &&
+          py <= b.maxY &&
+          pz >= b.minZ &&
+          pz <= b.maxZ
+        ) {
+          return false;
+        }
+      }
+
+      for (let i = 0; i < this.cylinders.length; i++) {
+        const c = this.cylinders[i];
+        if (c.enabled === false) continue;
+        if (py < c.minY || py > c.maxY) continue;
+        const cx = px - c.x;
+        const cz = pz - c.z;
+        if (cx * cx + cz * cz <= c.radius * c.radius) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 }

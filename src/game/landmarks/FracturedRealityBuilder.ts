@@ -354,8 +354,12 @@ export function buildFracturedRealityArchitecture(
   addBox('fr-l8-plinth', 34.0, 1.1, -233.0, 8.8, 2.4, 9.8, mats.originMonolith, false);
   addBox('fr-l8-wall-w', 29.55, WALL_Y, -233.0, 0.95, WALL_H, 10.8, mats.concreteDark, true);
   addBox('fr-l8-wall-e', 38.45, WALL_Y, -233.0, 0.95, WALL_H, 10.8, mats.concreteDark, true);
-  addBox('fr-l8-wall-n', 34.0, WALL_Y, -238.45, 9.8, WALL_H, 0.95, mats.concreteDark, true);
+  // North exit portal out to Level 8: Beyond the Walls (open x = 30.5..37.5)
+  addBox('fr-l8-wall-nw', 29.8, WALL_Y, -238.45, 1.4, WALL_H, 0.95, mats.concreteDark, true);
+  addBox('fr-l8-wall-ne', 38.2, WALL_Y, -238.45, 1.4, WALL_H, 0.95, mats.concreteDark, true);
+  addBox('fr-l8-lintel-n', 34.0, FLOOR_Y + 5.2, -238.45, 9.8, 1.0, 1.05, mats.steelDark, false);
   addArchFrameX(34.0, -234.8, 6.2);
+  addArchFrameX(34.0, -238.0, 6.8);
 
   // =========================================================================
   // 8. WEST STABILIZATION RETURN SKYWALK (Area E -> Origin Plaza)

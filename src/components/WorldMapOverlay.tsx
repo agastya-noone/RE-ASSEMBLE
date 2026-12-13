@@ -292,6 +292,68 @@ function AerialFeatures({ map }: { map: MapSnapshot }) {
     );
   }
 
+  if (map.level === 'level8') {
+    const bw = map.beyondWalls;
+    const entryRamp = mapRect(map, 34.0, -242.0, 9.0, 8.2);
+    const areaA = mapRect(map, 34.0, -258.0, 32.0, 24.0);
+    const areaB = mapRect(map, 14.0, -292.0, 80.0, 44.0);
+    const courtyardDais = point(14.0, -292.0);
+    const westPav = mapRect(map, -14.0, -294.0, 10.5, 9.5);
+    const eastAtrium = mapRect(map, 38.5, -286.5, 10.5, 10.5);
+    const areaCWest = mapRect(map, -10.0, -335.0, 48.0, 42.0);
+    const areaCChasm = mapRect(map, 20.0, -335.0, 12.0, 42.0);
+    const areaCEast = mapRect(map, 39.0, -335.0, 26.0, 42.0);
+    const chasmBridge = mapRect(map, 20.0, -334.0, 12.6, 6.4);
+    const areaD = mapRect(map, 75.0, -337.0, 46.0, 50.0);
+    const coolingTower1 = point(89.5, -322.0);
+    const coolingTower2 = point(89.5, -350.0);
+    const substation = point(72.0, -336.0);
+    const tetherCradle = point(70.0, -356.0);
+    const terrace1 = mapRect(map, 70.0, -370.0, 16.0, 8.0);
+    const terrace2 = mapRect(map, 69.0, -383.5, 30.0, 9.0);
+    const terrace3 = mapRect(map, 69.0, -399.5, 34.0, 13.0);
+    const l9Vestibule = mapRect(map, 68.0, -410.0, 10.0, 8.0);
+    const obsDish = point(79.0, -400.0);
+    const obsTerm = point(68.0, -399.0);
+    const returnSkybridge = mapRect(map, 49.0, -377.0, 6.0, 38.0);
+    return (
+      <g aria-label="Beyond the Walls outdoor campus layout">
+        <path d={mapPath(map, [[34.0, -237.0], [34.0, -246.0]])} fill="none" stroke="#40504b" strokeWidth={3.6 * scale} strokeLinecap="round" />
+        <rect {...entryRamp} fill="#30434a" stroke="#7c8b8d" strokeWidth={0.2 * scale} />
+        <rect {...areaA} fill={bw.gateRestored ? '#2a4a55' : '#25363e'} stroke={bw.gateRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...areaB} fill={bw.courtyardRestored ? '#2b4743' : '#263a35'} stroke={bw.courtyardRestored ? '#6ee7ef' : '#6f877b'} strokeWidth={0.22 * scale} />
+        <rect {...westPav} fill="#2d413e" stroke="#859691" strokeWidth={0.18 * scale} />
+        <rect {...eastAtrium} fill="#2d413e" stroke="#859691" strokeWidth={0.18 * scale} />
+        <circle cx={courtyardDais.x} cy={courtyardDais.y} r={4.2 * scale} fill={bw.courtyardRestored ? '#1d6975' : bw.courtyardDebrisCleared ? '#2b4f58' : '#3a4240'} stroke={bw.courtyardRestored ? '#84f7ff' : '#eab354'} strokeWidth={0.24 * scale} />
+        <rect {...areaCWest} fill={bw.transitRestored ? '#2a4954' : '#24343d'} stroke={bw.transitRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...areaCChasm} fill="#111a20" stroke="#445760" strokeWidth={0.18 * scale} />
+        <rect {...areaCEast} fill={bw.transitRestored ? '#2a4954' : '#24343d'} stroke={bw.transitRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <path d={mapPath(map, [[-32.0, -334.0], [10.0, -334.0]])} stroke="#7c8e94" strokeWidth={1.6 * scale} opacity="0.5" />
+        <path d={mapPath(map, [[29.0, -334.0], [50.0, -334.0]])} stroke="#7c8e94" strokeWidth={1.6 * scale} opacity="0.5" />
+        <rect {...chasmBridge} fill={bw.transitRestored ? '#255d69' : 'none'} stroke={bw.transitRestored ? '#7ef7ff' : bw.transitScanned ? '#38bdf8' : '#f0aa53'} strokeWidth={0.22 * scale} strokeDasharray={bw.transitRestored ? undefined : `${0.45 * scale} ${0.3 * scale}`} />
+        <rect {...areaD} fill={bw.powerRestored ? '#284f5c' : '#243640'} stroke={bw.powerRestored ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={coolingTower1.x} cy={coolingTower1.y} r={4.8 * scale} fill={bw.powerRestored ? '#1f5b69' : '#35454a'} stroke={bw.powerRestored ? '#84f7ff' : '#9aa7a5'} strokeWidth={0.24 * scale} />
+        <circle cx={coolingTower2.x} cy={coolingTower2.y} r={4.8 * scale} fill={bw.powerRestored ? '#1f5b69' : '#35454a'} stroke={bw.powerRestored ? '#84f7ff' : '#9aa7a5'} strokeWidth={0.24 * scale} />
+        <circle cx={substation.x} cy={substation.y} r={2.2 * scale} fill={bw.powerRestored ? '#32dbe8' : bw.powerShuntPlaced ? '#225e6b' : '#23343d'} stroke={bw.powerRestored ? '#aefbff' : '#eab354'} strokeWidth={0.22 * scale} />
+        <circle cx={tetherCradle.x} cy={tetherCradle.y} r={1.6 * scale} fill={bw.tetherUnlocked ? '#46e6f5' : bw.powerRestored ? '#eab354' : '#253942'} stroke="#84f7ff" strokeWidth={0.2 * scale} />
+        <rect {...terrace1} fill={bw.tetherUnlocked ? '#294c57' : '#22333b'} stroke={bw.tetherUnlocked ? '#6ee7ef' : '#73858a'} strokeWidth={0.2 * scale} />
+        <rect {...terrace2} fill={bw.tetherUnlocked ? '#294f5c' : '#22333b'} stroke={bw.tetherUnlocked ? '#6ee7ef' : '#73858a'} strokeWidth={0.2 * scale} />
+        <rect {...terrace3} fill={bw.observationActivated ? '#2b5866' : '#23353e'} stroke={bw.observationActivated ? '#8ef9ff' : '#7f9195'} strokeWidth={0.24 * scale} />
+        <rect {...l9Vestibule} fill={bw.observationActivated ? '#2a4d58' : '#1e2c34'} stroke={bw.observationActivated ? '#7ef7ff' : '#64767d'} strokeWidth={0.2 * scale} />
+        <path d={mapPath(map, [[70.0, -356.0], [70.0, -366.6], [70.0, -380.2], [68.0, -394.2]])} fill="none" stroke={bw.tetherUnlocked ? '#67e8f9' : '#64767d'} strokeWidth={0.34 * scale} strokeDasharray={`${0.55 * scale} ${0.35 * scale}`} />
+        <circle cx={obsDish.x} cy={obsDish.y} r={2.6 * scale} fill={bw.observationActivated ? '#1f6473' : '#32444a'} stroke={bw.observationActivated ? '#8ef9ff' : '#8da0a4'} strokeWidth={0.22 * scale} />
+        <circle cx={obsTerm.x} cy={obsTerm.y} r={1.4 * scale} fill={bw.observationActivated ? '#46e6f5' : '#223a44'} stroke="#84f7ff" strokeWidth={0.2 * scale} />
+        <rect {...returnSkybridge} fill="#2d444d" stroke={bw.observationActivated ? '#7ef7ff' : '#6b7e86'} strokeWidth={0.2 * scale} />
+        <text x={point(22.0, -249.0).x} y={point(22.0, -249.0).y} className="map-feature-label">OUTER GATE</text>
+        <text x={point(-4.0, -274.0).x} y={point(-4.0, -274.0).y} className="map-feature-label">OVERGROWN COURTYARD</text>
+        <text x={point(-25.0, -319.0).x} y={point(-25.0, -319.0).y} className="map-feature-label">TRANSIT NETWORK</text>
+        <text x={point(58.0, -316.0).x} y={point(58.0, -316.0).y} className="map-feature-label">EXTERIOR POWER</text>
+        <text x={point(55.5, -404.0).x} y={point(55.5, -404.0).y} className="map-feature-label">OBSERVATION</text>
+        <text x={point(41.0, -369.0).x} y={point(41.0, -369.0).y} className="map-feature-label">SKYBRIDGE</text>
+      </g>
+    );
+  }
+
   const plaza = point(0, -52);
   const chamber = point(0, -104);
   const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);

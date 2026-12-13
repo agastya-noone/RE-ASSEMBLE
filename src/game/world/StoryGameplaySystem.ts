@@ -70,9 +70,23 @@ export interface TemporalAnchorTarget {
   onIncompatibleHint?: () => void;
 }
 
+export interface MagneticTetherAnchor {
+  id: string;
+  label: string;
+  anchorPos: THREE.Vector3;
+  landingPos: THREE.Vector3;
+  maxRange: number;
+  haloMesh: THREE.Mesh;
+  haloMat: THREE.MeshStandardMaterial;
+  coreMesh: THREE.Mesh;
+  coreMat: THREE.MeshStandardMaterial;
+  isAvailable: () => boolean;
+  onArrive?: () => void;
+}
+
 export interface GameplayCallbacks {
   onStoryEvent: (title: string, description: string) => void;
-  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse' | 'scanner' | 'anchor') => void;
+  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse' | 'scanner' | 'anchor' | 'tether') => void;
   onCheckpointReached: (checkpoint: CheckpointId) => void;
   onMilestoneCue: (
     cue:
@@ -97,6 +111,11 @@ export interface GameplayCallbacks {
       | 'fr_bridge_restored'
       | 'fr_core_restored'
       | 'fr_stabilized'
+      | 'bw_gate_restored'
+      | 'bw_courtyard_restored'
+      | 'bw_transit_restored'
+      | 'bw_power_restored'
+      | 'bw_observation_activated'
       | 'origin_gate_open'
   ) => void;
   onTriggerEnding: () => void;
@@ -150,6 +169,7 @@ export class StoryGameplaySystem {
   public readonly pulseTargets: EnergyPulseTarget[] = [];
   public readonly scanTargets: TemporalScanTarget[] = [];
   public readonly anchorTargets: TemporalAnchorTarget[] = [];
+  public readonly tetherAnchors: MagneticTetherAnchor[] = [];
   public readonly interactables: InteractableTarget[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -291,6 +311,32 @@ export class StoryGameplaySystem {
   private readonly frReturnDoorMesh: THREE.Mesh;
   private readonly frOriginSkywalkBeam: THREE.Mesh;
 
+  // Level 8: Beyond the Walls dynamic props, restoration lights & tether anchors
+  private readonly bwGateLightMat: THREE.MeshStandardMaterial;
+  private readonly bwGatePulseMat: THREE.MeshStandardMaterial;
+  private readonly bwGateBarrierMesh: THREE.Mesh;
+  private readonly bwCourtyardLightMat: THREE.MeshStandardMaterial;
+  private readonly bwCourtyardDoorMesh: THREE.Mesh;
+  private readonly bwTransitLightMat: THREE.MeshStandardMaterial;
+  private readonly bwTransitGhostGroup = new THREE.Group();
+  private readonly bwTransitBridgeGroup = new THREE.Group();
+  private readonly bwTransitSafetyMesh: THREE.Mesh;
+  private readonly bwTransitExitDoorMesh: THREE.Mesh;
+  private readonly bwPowerLightMat: THREE.MeshStandardMaterial;
+  private readonly bwPowerPulseMat: THREE.MeshStandardMaterial;
+  private readonly bwPowerGhostGroup = new THREE.Group();
+  private readonly bwPowerAnchorHalo: THREE.Mesh;
+  private readonly bwCoolingRotor1 = new THREE.Group();
+  private readonly bwCoolingRotor2 = new THREE.Group();
+  private readonly bwTetherCradleMat: THREE.MeshStandardMaterial;
+  private readonly bwObsLaunchBarrierMesh: THREE.Mesh;
+  private readonly bwObsLightMat: THREE.MeshStandardMaterial;
+  private readonly bwObsDishGroup = new THREE.Group();
+  private readonly bwObsHoloGroup = new THREE.Group();
+  private readonly bwReturnDoorMesh: THREE.Mesh;
+  private readonly bwL9DoorMesh: THREE.Mesh;
+  private readonly bwL9ShieldMesh: THREE.Mesh;
+
   // Dynamic colliders toggled by timeline / puzzles
   private readonly level1ExitCollider: BoxCollider;
   private readonly railBridgeCollider: BoxCollider;
@@ -329,6 +375,15 @@ export class StoryGameplaySystem {
   private readonly frLevel8DoorCollider: BoxCollider;
   private readonly frLevel8ShieldCollider: BoxCollider;
   private readonly frReturnDoorCollider: BoxCollider;
+  private readonly bwGateBarrierCollider: BoxCollider;
+  private readonly bwCourtyardDoorCollider: BoxCollider;
+  private readonly bwTransitBridgeCollider: BoxCollider;
+  private readonly bwTransitSafetyCollider: BoxCollider;
+  private readonly bwTransitExitDoorCollider: BoxCollider;
+  private readonly bwObsLaunchBarrierCollider: BoxCollider;
+  private readonly bwReturnDoorCollider: BoxCollider;
+  private readonly bwL9DoorCollider: BoxCollider;
+  private readonly bwL9ShieldCollider: BoxCollider;
 
   // Origin door references found from scene world group
   private doorLeft: THREE.Object3D | null = null;
@@ -343,6 +398,7 @@ export class StoryGameplaySystem {
   private activeAnchorDuration = 0;
   private frBridgeAnchored = false;
   private frCoreAnchored = false;
+  private bwPowerAnchored = false;
 
   // Cached objective & ending visual state
   private timeState: TimeState = 'present';
@@ -3797,7 +3853,7 @@ export class StoryGameplaySystem {
       id: 'fr-stabilization-console',
       label: 'Engage Sector 07 Stabilization Control',
       title: 'Stabilization Control · Master Synchronizer',
-      description: 'Lock temporal containment across Level 7, unseal Sector 08 perimeter telemetry, and open The Origin Gate.',
+      description: 'Lock temporal containment across Level 7 and unseal the north bulkhead leading outside to Sector 08.',
       position: new THREE.Vector3(34.0, FR_Y + 1.4, -216.0),
       radius: 3.4,
       activated: false,
@@ -3805,15 +3861,14 @@ export class StoryGameplaySystem {
       onActivate: () => {
         this.progress.fracturedRealityCompleted = true;
         this.progress.level8GateOpened = true;
-        this.progress.originGateOpened = true;
         this.progress.readFracturedLoreLog = true;
-        this.callbacks.onCheckpointReached('origin_gate');
+        this.callbacks.onCheckpointReached('beyond_walls');
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onElectricalSurgeSound?.();
         this.callbacks.onMilestoneCue('fr_stabilized');
         this.callbacks.onStoryEvent(
-          'Fractured Reality Stabilized · Sector 08 Unsealed & Origin Gate Open',
-          'Chamber containment stabilized! North bulkhead opens toward LEVEL 8: BEYOND THE WALLS, and the West Return Skywalk unseals a direct path south to The Origin.'
+          'Fractured Reality Stabilized · Sector 08 Unsealed',
+          'Chamber containment stabilized! The north bulkhead unseals the exit ramp leading outside into LEVEL 8: BEYOND THE WALLS.'
         );
         this.syncWorldToProgress();
       },
@@ -3863,11 +3918,11 @@ export class StoryGameplaySystem {
     };
     this.collisions.addBox(this.frLevel8ShieldCollider);
 
-    const l8BeaconTerm = createFloorTerminal(34.0, FR_Y, -233.6, mats, track, activeCyanMat);
+    const l8BeaconTerm = createFloorTerminal(30.8, FR_Y, -233.6, mats, track, activeCyanMat);
     this.root.add(l8BeaconTerm);
     this.collisions.addCylinder({
       id: 'fr-l8-beacon-col',
-      x: 34.0,
+      x: 30.8,
       z: -233.6,
       radius: 0.55,
       minY: FR_Y - 0.2,
@@ -3878,14 +3933,14 @@ export class StoryGameplaySystem {
       label: 'Inspect Sector 08 Perimeter Log',
       title: 'Level 8 · Beyond the Walls',
       description: 'Read outer perimeter reconnaissance outside the containment walls.',
-      position: new THREE.Vector3(34.0, FR_Y + 1.1, -233.6),
+      position: new THREE.Vector3(30.8, FR_Y + 1.1, -233.6),
       radius: 3.1,
       activated: false,
       isAvailable: () => this.progress.level8GateOpened,
       onActivate: () => {
         this.callbacks.onStoryEvent(
           'Sector 08 Threshold · BEYOND THE WALLS',
-          '"Outer boundary unsealed. Atmospheric telemetry reveals vast structures lying Beyond the Walls. First, complete Unit 07\'s directive at The Origin via the West Return Skywalk."'
+          '"Exterior blast shield lowered. Beyond this ramp lies the abandoned surface research campus — overgrown courtyards, severed transit viaducts, and an exterior relay capable of contacting surviving sectors."'
         );
       },
     });
@@ -3922,6 +3977,1027 @@ export class StoryGameplaySystem {
       this.frOriginSkywalkBeam.quaternion.setFromUnitVectors(_up, _tmpDir);
       this.frOriginSkywalkBeam.visible = false;
       this.root.add(this.frOriginSkywalkBeam);
+    }
+
+    // =========================================================================
+    // 8.5 LEVEL 8: BEYOND THE WALLS (OUTDOOR CAMPUS, TETHER CHASMS & RELAY)
+    // =========================================================================
+    const BW_Y = 1.4;
+    const makeBwLightMat = () =>
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b4852,
+          emissive: 0x22d3ee,
+          emissiveIntensity: 0.08,
+          roughness: 0.3,
+        })
+      );
+    const addBwWallLamps = (spots: [number, number, number][], mat: THREE.MeshStandardMaterial) => {
+      const postGeo = track(new THREE.BoxGeometry(0.32, 3.4, 0.32));
+      const bulbGeo = track(new THREE.BoxGeometry(0.46, 0.42, 0.46));
+      for (const [lx, ly, lz] of spots) {
+        const post = new THREE.Mesh(postGeo, mats.steelDark);
+        post.position.set(lx, ly + 1.7, lz);
+        const bulb = new THREE.Mesh(bulbGeo, mat);
+        bulb.position.set(lx, ly + 3.55, lz);
+        this.root.add(post, bulb);
+      }
+    };
+
+    // --- AREA A: THE OUTER GATE ---
+    this.bwGateLightMat = makeBwLightMat();
+    addBwWallLamps(
+      [
+        [20.0, BW_Y, -250.0],
+        [48.0, BW_Y, -250.0],
+        [20.0, BW_Y, -267.0],
+        [48.0, BW_Y, -267.0],
+      ],
+      this.bwGateLightMat
+    );
+
+    this.bwGateBarrierMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(10.4, 4.8, 0.56)),
+      barrierAmberMat
+    );
+    this.bwGateBarrierMesh.position.set(34.0, BW_Y + 2.4, -270.0);
+    this.root.add(this.bwGateBarrierMesh);
+    this.bwGateBarrierCollider = {
+      id: 'bw-gate-barrier',
+      minX: 28.8,
+      maxX: 39.2,
+      minY: BW_Y - 0.2,
+      maxY: BW_Y + 5.2,
+      minZ: -270.5,
+      maxZ: -269.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwGateBarrierCollider);
+
+    this.bwGatePulseMat = trackMat(mats.amberBeacon.clone());
+    {
+      const g = new THREE.Group();
+      g.position.set(41.5, BW_Y, -258.0);
+      const ped = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 1.45, 0.95)), mats.steelDark);
+      ped.position.y = 0.725;
+      const lens = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.32, 0)), this.bwGatePulseMat);
+      lens.position.y = 1.78;
+      g.add(ped, lens);
+      this.root.add(g);
+      this.collisions.addCylinder({
+        id: 'bw-gate-pulse-col',
+        x: 41.5,
+        z: -258.0,
+        radius: 0.72,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 2.1,
+      });
+      this.pulseTargets.push({
+        id: 'pulse-bw-gate',
+        label: 'Perimeter Gate Control',
+        position: new THREE.Vector3(41.5, BW_Y + 1.2, -258.0),
+        range: 4.5,
+        isCompatible: () => true,
+        isActivated: () => this.progress.bwGateRestored,
+        onPulse: () => {
+          this.progress.bwGateRestored = true;
+          this.callbacks.onCheckpointReached('beyond_walls');
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onElectricalSurgeSound?.();
+          this.callbacks.onMilestoneCue('bw_gate_restored');
+          this.callbacks.onStoryEvent(
+            'Outer Gate Powered · Perimeter Seal Dropped',
+            'Floodlights sweep the perimeter wall as the massive blast gate opens into The Overgrown Courtyard.'
+          );
+          this.syncWorldToProgress();
+        },
+      });
+    }
+
+    // --- AREA B: THE OVERGROWN COURTYARD ---
+    this.bwCourtyardLightMat = makeBwLightMat();
+    addBwWallLamps(
+      [
+        [8.5, BW_Y, -284.5],
+        [19.5, BW_Y, -284.5],
+        [8.5, BW_Y, -299.5],
+        [19.5, BW_Y, -299.5],
+        [-4.5, BW_Y, -311.5],
+        [4.5, BW_Y, -311.5],
+      ],
+      this.bwCourtyardLightMat
+    );
+
+    this.bwCourtyardDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(16.4, 4.8, 0.56)),
+      barrierAmberMat
+    );
+    this.bwCourtyardDoorMesh.position.set(0.0, BW_Y + 2.4, -314.0);
+    this.root.add(this.bwCourtyardDoorMesh);
+    this.bwCourtyardDoorCollider = {
+      id: 'bw-courtyard-door',
+      minX: -8.2,
+      maxX: 8.2,
+      minY: BW_Y - 0.2,
+      maxY: BW_Y + 5.2,
+      minZ: -314.5,
+      maxZ: -313.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwCourtyardDoorCollider);
+
+    addPsSocket('socket-bw-courtyard', 'Courtyard Conduit Socket', 14.0, BW_Y + 0.28, -292.0);
+    addPsConnectorModule(
+      'bw-courtyard-core',
+      'Courtyard Conduit Core',
+      'coupling',
+      38.5,
+      BW_Y,
+      -286.5,
+      0x2f8799
+    );
+
+    // Fallen girder debris covering Courtyard Conduit Socket
+    {
+      const g = new THREE.Group();
+      const gy = BW_Y + 0.28;
+      g.position.set(14.0, gy, -292.0);
+      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 0.92, 1.3)), mats.steelRusted);
+      beam.position.y = 0.46;
+      beam.rotation.y = 0.22;
+      beam.castShadow = true;
+      const flange = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 0.16, 1.45)), mats.steelDark);
+      flange.position.y = 0.88;
+      flange.rotation.y = 0.22;
+      g.add(beam, flange);
+      this.root.add(g);
+
+      const half = 1.05;
+      const collider: BoxCollider = {
+        id: 'mag-bw-courtyard-girder',
+        minX: 14.0 - half,
+        maxX: 14.0 + half,
+        minY: gy - 0.2,
+        maxY: gy + 1.05,
+        minZ: -292.0 - half,
+        maxZ: -292.0 + half,
+        enabled: true,
+      };
+      this.collisions.addBox(collider);
+      this.magneticObjects.push({
+        id: 'bw-courtyard-girder',
+        label: 'Fallen Courtyard Girder',
+        kind: 'debris',
+        mesh: g,
+        collider,
+        homePos: new THREE.Vector3(14.0, gy, -292.0),
+        halfSize: half,
+      });
+    }
+
+    // Courtyard Optional Logs
+    {
+      const unitLog = createFloorTerminal(-14.0, BW_Y, -294.0, mats, track, activeCyanMat);
+      unitLog.rotation.y = 0.4;
+      this.root.add(unitLog);
+      this.collisions.addCylinder({
+        id: 'bw-unit-log-col',
+        x: -14.0,
+        z: -294.0,
+        radius: 0.55,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 1.8,
+      });
+      this.interactables.push({
+        id: 'bw-unit-log',
+        label: 'Read Reconnaissance Pavilion Log',
+        title: 'Surface Campus · Unit Telemetry 14-B',
+        description: 'Inspect weathered scout terminal inside the west courtyard pavilion.',
+        position: new THREE.Vector3(-14.0, BW_Y + 1.1, -294.0),
+        radius: 2.9,
+        activated: false,
+        onActivate: () => {
+          this.progress.readBwUnitLog = true;
+          this.callbacks.onStoryEvent(
+            'West Pavilion · Campus Reconnaissance Log',
+            '"Emergency evacuation completed 412 years ago. Sub-level 07 was merely Sector C of a continental lattice spanning twelve research campuses."'
+          );
+        },
+      });
+
+      const maintLog = createFloorTerminal(46.0, BW_Y, -278.0, mats, track, activeCyanMat);
+      maintLog.rotation.y = -0.55;
+      this.root.add(maintLog);
+      this.collisions.addCylinder({
+        id: 'bw-maint-log-col',
+        x: 46.0,
+        z: -278.0,
+        radius: 0.55,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 1.8,
+      });
+      this.interactables.push({
+        id: 'bw-maintenance-log',
+        label: 'Read Exterior Maintenance Notice',
+        title: 'Campus Maintenance · Notice 88-K',
+        description: 'Review final exterior maintenance dispatch.',
+        position: new THREE.Vector3(46.0, BW_Y + 1.1, -278.0),
+        radius: 2.9,
+        activated: false,
+        onActivate: () => {
+          this.progress.readBwMaintenanceLog = true;
+          this.callbacks.onStoryEvent(
+            'Exterior Maintenance · Dispatch 88-K',
+            '"Central Conduit Core relocated to East Atrium shelter after northern viaduct collapse. Clear fallen roof girder from Plaza Dais before re-seating."'
+          );
+        },
+      });
+    }
+
+    // --- AREA C: THE COLLAPSED TRANSIT NETWORK ---
+    this.bwTransitLightMat = makeBwLightMat();
+    addBwWallLamps(
+      [
+        [8.5, BW_Y, -327.0],
+        [8.5, BW_Y, -341.0],
+        [31.5, BW_Y, -327.0],
+        [31.5, BW_Y, -341.0],
+        [48.5, BW_Y, -331.5],
+        [48.5, BW_Y, -342.5],
+      ],
+      this.bwTransitLightMat
+    );
+
+    this.bwTransitGhostGroup = laGhostOutline(track(new THREE.BoxGeometry(12.2, 0.42, 6.2)));
+    this.bwTransitGhostGroup.position.set(20.0, BW_Y - 0.21, -334.0);
+    this.bwTransitGhostGroup.visible = false;
+    this.root.add(this.bwTransitGhostGroup);
+
+    // Deployed Chasm Bridge (x = 14..26, z = -337..-331, top y = BW_Y)
+    {
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(12.6, 0.52, 6.4)), mats.steelBrushed);
+      deck.position.set(20.0, BW_Y - 0.26, -334.0);
+      deck.receiveShadow = true;
+      const railN = new THREE.Mesh(track(new THREE.BoxGeometry(12.6, 0.72, 0.2)), activeCyanMat);
+      railN.position.set(20.0, BW_Y + 0.36, -337.0);
+      const railS = new THREE.Mesh(track(new THREE.BoxGeometry(12.6, 0.72, 0.2)), activeCyanMat);
+      railS.position.set(20.0, BW_Y + 0.36, -331.0);
+      this.bwTransitBridgeGroup.add(deck, railN, railS);
+      this.bwTransitBridgeGroup.visible = false;
+      this.root.add(this.bwTransitBridgeGroup);
+      this.bwTransitBridgeCollider = {
+        id: 'bw-transit-bridge-walk',
+        minX: 13.7,
+        maxX: 26.3,
+        minY: BW_Y - 0.52,
+        maxY: BW_Y + 0.02,
+        minZ: -337.2,
+        maxZ: -330.8,
+        walkable: true,
+        enabled: false,
+      };
+      this.collisions.addBox(this.bwTransitBridgeCollider);
+    }
+
+    this.bwTransitSafetyMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.28, 1.35, 6.2)),
+      barrierAmberMat
+    );
+    this.bwTransitSafetyMesh.position.set(13.85, BW_Y + 0.68, -334.0);
+    this.root.add(this.bwTransitSafetyMesh);
+    this.bwTransitSafetyCollider = {
+      id: 'bw-transit-safety',
+      minX: 13.55,
+      maxX: 14.15,
+      minY: BW_Y - 0.2,
+      maxY: BW_Y + 2.2,
+      minZ: -337.1,
+      maxZ: -330.9,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwTransitSafetyCollider);
+
+    this.bwTransitExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.56, 4.8, 8.4)),
+      barrierAmberMat
+    );
+    this.bwTransitExitDoorMesh.position.set(52.0, BW_Y + 2.4, -337.0);
+    this.root.add(this.bwTransitExitDoorMesh);
+    this.bwTransitExitDoorCollider = {
+      id: 'bw-transit-exit-door',
+      minX: 51.5,
+      maxX: 52.5,
+      minY: BW_Y - 0.2,
+      maxY: BW_Y + 5.2,
+      minZ: -341.2,
+      maxZ: -332.8,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwTransitExitDoorCollider);
+
+    addPsSocket('socket-bw-transit', 'Viaduct Bridge Anchor Socket', 12.6, BW_Y, -334.0);
+
+    // Movable Magnetic Transit Deck Module (x = 2.5, z = -321.5)
+    {
+      const g = new THREE.Group();
+      g.position.set(2.5, BW_Y, -321.5);
+      const slab = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.34, 1.7)), mats.steelBrushed);
+      slab.position.y = 0.17;
+      slab.castShadow = true;
+      const trim = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 0.08, 1.8)), activeCyanMat);
+      trim.position.y = 0.35;
+      const lug = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.36, 0.36, 12)), mats.copperCoil);
+      lug.position.y = 0.55;
+      g.add(slab, trim, lug);
+      this.root.add(g);
+      const half = 1.0;
+      const collider: BoxCollider = {
+        id: 'mag-bw-transit-deck',
+        minX: 2.5 - half,
+        maxX: 2.5 + half,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 0.9,
+        minZ: -321.5 - half,
+        maxZ: -321.5 + half,
+        enabled: true,
+      };
+      this.collisions.addBox(collider);
+      this.magneticObjects.push({
+        id: 'bw-transit-deck',
+        label: 'Collapsible Viaduct Deck Span',
+        kind: 'platform',
+        mesh: g,
+        collider,
+        homePos: new THREE.Vector3(2.5, BW_Y, -321.5),
+        halfSize: half,
+      });
+    }
+
+    // Transit Scanner Kiosk (11.2, BW_Y, -334.0)
+    {
+      const term = createFloorTerminal(11.2, BW_Y, -334.0, mats, track, activeCyanMat);
+      term.rotation.y = Math.PI / 2;
+      this.root.add(term);
+      this.collisions.addCylinder({
+        id: 'bw-transit-scan-col',
+        x: 11.2,
+        z: -334.0,
+        radius: 0.55,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 1.8,
+      });
+      this.scanTargets.push({
+        id: 'scan-bw-transit',
+        title: 'Collapsed Monorail Chasm',
+        era: 'Historical Span Alignment · Year 2141',
+        position: new THREE.Vector3(11.2, BW_Y + 1.1, -334.0),
+        range: 5.5,
+        ghostGroup: this.bwTransitGhostGroup,
+        isAvailable: () => !this.progress.bwTransitRestored,
+        isResolved: () => this.progress.bwTransitRestored,
+        getInspection: () => ({
+          id: 'scan-bw-transit',
+          title: 'Collapsed Monorail Chasm',
+          era: 'Historical Span Alignment · Year 2141',
+          summary:
+            'Temporal echo reveals the retracted auxiliary viaduct span seated cleanly across the west-to-east chasm piers.',
+          diagnosis: this.progress.bwTransitRestored
+            ? 'Emergency span deployed and east transit gateway unlocked.'
+            : 'West bank anchor socket awaits the Collapsible Viaduct Deck Span.',
+          nextAction: this.progress.bwTransitRestored
+            ? 'Cross east into the Exterior Power Station.'
+            : 'Use Magnet [F] to carry the Viaduct Deck Span onto the Viaduct Bridge Anchor Socket.',
+          resolved: this.progress.bwTransitRestored,
+        }),
+        onScan: () => {
+          if (!this.progress.bwTransitScanned) {
+            this.progress.bwTransitScanned = true;
+            this.callbacks.onPuzzleSolvedSound();
+            this.callbacks.onStoryEvent(
+              'Transit Viaduct Blueprint Scanned',
+              this.touchUi
+                ? 'Holographic rails align across the chasm! Use Magnet to haul the spare Viaduct Deck Span onto the chasm socket.'
+                : 'Holographic rails align across the chasm! Use Magnet [F] to haul the spare Viaduct Deck Span onto the chasm socket.'
+            );
+            this.syncWorldToProgress();
+          }
+        },
+      });
+    }
+
+    // Optional Transit Schedule Log (-24.5, BW_Y, -342.0)
+    {
+      const transitLog = createFloorTerminal(-24.5, BW_Y, -342.0, mats, track, activeCyanMat);
+      transitLog.rotation.y = 0.65;
+      this.root.add(transitLog);
+      this.collisions.addCylinder({
+        id: 'bw-transit-log-col',
+        x: -24.5,
+        z: -342.0,
+        radius: 0.55,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 1.8,
+      });
+      this.interactables.push({
+        id: 'bw-transit-record',
+        label: 'Read Monorail Transit Manifest',
+        title: 'Transit Network · Line 04 Manifest',
+        description: 'Inspect archived passenger and freight schedule.',
+        position: new THREE.Vector3(-24.5, BW_Y + 1.1, -342.0),
+        radius: 2.9,
+        activated: false,
+        onActivate: () => {
+          this.progress.readBwTransitRecord = true;
+          this.callbacks.onStoryEvent(
+            'Monorail Line 04 · Final Dispatch',
+            '"Express line bound for North Array & Coastal Observatory indefinitely suspended following structural shear at Pier 02."'
+          );
+        },
+      });
+    }
+
+    // --- AREA D: THE EXTERIOR POWER STATION ---
+    this.bwPowerLightMat = makeBwLightMat();
+    addBwWallLamps(
+      [
+        [64.0, BW_Y, -326.0],
+        [78.0, BW_Y, -326.0],
+        [64.0, BW_Y, -346.0],
+        [78.0, BW_Y, -346.0],
+      ],
+      this.bwPowerLightMat
+    );
+
+    // Spinning Cooling Tower Rotors
+    const buildCoolingRotor = (target: THREE.Group, x: number, z: number) => {
+      target.position.set(x, BW_Y + 3.2, z);
+      const hub = new THREE.Mesh(track(new THREE.CylinderGeometry(0.9, 0.9, 0.8, 12)), mats.steelDark);
+      const bladesGeo = track(new THREE.BoxGeometry(6.8, 0.22, 0.72));
+      const b1 = new THREE.Mesh(bladesGeo, mats.steelBrushed);
+      const b2 = new THREE.Mesh(bladesGeo, mats.steelBrushed);
+      b2.rotation.y = Math.PI / 2;
+      const glow = new THREE.Mesh(track(new THREE.TorusGeometry(3.5, 0.12, 8, 24)), this.bwPowerLightMat);
+      glow.rotation.x = Math.PI / 2;
+      target.add(hub, b1, b2, glow);
+      this.root.add(target);
+    };
+    buildCoolingRotor(this.bwCoolingRotor1, 89.5, -322.0);
+    buildCoolingRotor(this.bwCoolingRotor2, 89.5, -350.0);
+
+    // Substation Breaker Pedestal + Anchor Halo + Ghost
+    {
+      const base = new THREE.Mesh(track(new THREE.CylinderGeometry(1.1, 1.3, 0.45, 16)), mats.steelDark);
+      base.position.set(72.0, BW_Y + 0.22, -336.0);
+      const tower = new THREE.Mesh(track(new THREE.CylinderGeometry(0.5, 0.65, 2.2, 12)), mats.steelBrushed);
+      tower.position.set(72.0, BW_Y + 1.4, -336.0);
+      this.root.add(base, tower);
+      this.collisions.addCylinder({
+        id: 'bw-power-substation-col',
+        x: 72.0,
+        z: -336.0,
+        radius: 1.1,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 2.8,
+      });
+    }
+
+    this.bwPowerGhostGroup = laGhostOutline(track(new THREE.CylinderGeometry(0.55, 0.62, 1.35, 12)));
+    this.bwPowerGhostGroup.position.set(72.0, BW_Y + 1.0, -331.5);
+    this.bwPowerGhostGroup.visible = false;
+    this.root.add(this.bwPowerGhostGroup);
+
+    this.bwPowerAnchorHalo = new THREE.Mesh(
+      track(new THREE.TorusGeometry(1.4, 0.09, 8, 28)),
+      activeCyanMat
+    );
+    this.bwPowerAnchorHalo.rotation.x = Math.PI / 2;
+    this.bwPowerAnchorHalo.position.set(72.0, BW_Y + 1.8, -336.0);
+    this.bwPowerAnchorHalo.visible = false;
+    this.root.add(this.bwPowerAnchorHalo);
+
+    addPsSocket('socket-bw-power', 'Substation Bus Socket', 72.0, BW_Y, -331.5);
+    addPsConnectorModule(
+      'bw-power-shunt',
+      'Substation Harmonic Shunt',
+      'relay',
+      60.0,
+      BW_Y,
+      -348.0,
+      0x227894
+    );
+
+    this.scanTargets.push({
+      id: 'scan-bw-power',
+      title: 'Exterior Substation Synchronizer',
+      era: 'Cooling Grid Peak · Year 2140',
+      position: new THREE.Vector3(72.0, BW_Y + 1.2, -336.0),
+      range: 5.5,
+      ghostGroup: this.bwPowerGhostGroup,
+      isAvailable: () => !this.progress.bwPowerRestored,
+      isResolved: () => this.progress.bwPowerRestored,
+      getInspection: () => ({
+        id: 'scan-bw-power',
+        title: 'Exterior Substation Synchronizer',
+        era: 'Cooling Grid Peak · Year 2140',
+        summary:
+          'Phase-sheared relay bus requires harmonic shunt seating and temporal locking before ignition.',
+        diagnosis: this.progress.bwPowerRestored
+          ? 'Exterior Substation restored and twin cooling towers operational.'
+          : this.bwPowerAnchored
+            ? 'Phase locked! Discharge Energy Pulse [Q] at the adjacent Substation Breaker.'
+            : this.progress.bwPowerShuntPlaced
+              ? 'Shunt seated, but harmonic drift persists — apply Temporal Anchor [T] to hold stability.'
+              : 'Substation Bus Socket is empty.',
+        nextAction: this.progress.bwPowerRestored
+          ? 'Inspect the energized Tether Calibration Cradle along the north cliff edge.'
+          : this.bwPowerAnchored
+            ? 'Press [Q] beside the Substation Breaker before the Temporal Anchor fades.'
+            : this.progress.bwPowerShuntPlaced
+              ? 'Cast Temporal Anchor [T] beside the Substation Synchronizer.'
+              : 'Use Magnet [F] to mount the Substation Harmonic Shunt onto the Substation Bus Socket.',
+        resolved: this.progress.bwPowerRestored,
+      }),
+      onScan: () => {
+        if (!this.progress.bwPowerScanned) {
+          this.progress.bwPowerScanned = true;
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onStoryEvent(
+            'Substation Synchronizer Blueprint Scanned',
+            this.touchUi
+              ? 'Mount the Harmonic Shunt with Magnet, freeze its phase drift with Anchor, then trigger Pulse at the adjacent breaker.'
+              : 'Mount the Harmonic Shunt [F], freeze its phase drift with Anchor [T], then press [Q] (Energy Pulse) at the adjacent breaker.'
+          );
+          this.syncWorldToProgress();
+        }
+      },
+    });
+
+    this.anchorTargets.push({
+      id: 'anchor-bw-power',
+      label: 'Exterior Substation Core',
+      position: new THREE.Vector3(72.0, BW_Y + 1.2, -336.0),
+      range: 5.8,
+      duration: 15.0,
+      isScanned: () => this.progress.bwPowerScanned,
+      isCompatible: () => this.progress.bwPowerShuntPlaced,
+      isPermanent: () => this.progress.bwPowerRestored,
+      onAnchorStart: () => {
+        this.bwPowerAnchored = true;
+        this.callbacks.onStoryEvent(
+          'Substation Phase-Locked (15s)',
+          this.touchUi
+            ? 'Step beside the adjacent Substation Breaker and tap Pulse before the Temporal Anchor expires!'
+            : 'Step beside the adjacent Substation Breaker and press [Q] (Energy Pulse) before the Temporal Anchor expires!'
+        );
+      },
+      onAnchorExpire: () => {
+        this.bwPowerAnchored = false;
+      },
+      onNotScannedHint: () => {
+        this.callbacks.onStoryEvent(
+          'Temporal Scan Required',
+          this.touchUi
+            ? 'Tap Scan beside the Substation Synchronizer first to map its phase state.'
+            : 'Press [V] (Temporal Scanner) beside the Substation Synchronizer first to map its phase state.'
+        );
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Shunt Not Seated',
+          this.touchUi
+            ? 'Seat the Substation Harmonic Shunt onto the Bus Socket with Magnet before anchoring.'
+            : 'Seat the Substation Harmonic Shunt onto the Bus Socket [F] before anchoring.'
+        );
+      },
+    });
+
+    this.bwPowerPulseMat = trackMat(mats.amberBeacon.clone());
+    {
+      const g = new THREE.Group();
+      g.position.set(75.5, BW_Y, -336.0);
+      const ped = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 1.45, 0.95)), mats.steelDark);
+      ped.position.y = 0.725;
+      const lens = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.32, 0)), this.bwPowerPulseMat);
+      lens.position.y = 1.78;
+      g.add(ped, lens);
+      this.root.add(g);
+      this.collisions.addCylinder({
+        id: 'bw-power-pulse-col',
+        x: 75.5,
+        z: -336.0,
+        radius: 0.72,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 2.1,
+      });
+      this.pulseTargets.push({
+        id: 'pulse-bw-power',
+        label: 'Substation Ignition Breaker',
+        position: new THREE.Vector3(75.5, BW_Y + 1.2, -336.0),
+        range: 4.5,
+        isCompatible: () => this.progress.bwPowerShuntPlaced && this.bwPowerAnchored,
+        isActivated: () => this.progress.bwPowerRestored,
+        onIncompatibleHint: () => {
+          this.callbacks.onStoryEvent(
+            'Substation Phase Unstable',
+            this.touchUi
+              ? 'Scan the Substation, seat the Harmonic Shunt, and freeze its oscillation with Temporal Anchor before pulsing.'
+              : 'Scan [V], seat the Harmonic Shunt [F], and lock it with Temporal Anchor [T] before pulsing [Q].'
+          );
+        },
+        onPulse: () => {
+          this.progress.bwPowerRestored = true;
+          this.bwPowerAnchored = false;
+          this.activeAnchorId = null;
+          this.activeAnchorRemaining = 0;
+          this.activeAnchorDuration = 0;
+          this.activeAnchorLabel = '';
+          this.callbacks.onCheckpointReached('exterior_power');
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onMachineStartupSound?.();
+          this.callbacks.onElectricalSurgeSound?.();
+          this.callbacks.onMilestoneCue('bw_power_restored');
+          this.callbacks.onStoryEvent(
+            'Exterior Power Station Online · Checkpoint Saved',
+            'Twin cooling tower turbines roar to full RPM! Power surges north to the Magnetic Tether Calibration Cradle overlooking the cliff.'
+          );
+          this.syncWorldToProgress();
+        },
+      });
+    }
+
+    // Magnetic Tether Calibration Cradle (70.0, BW_Y, -356.0)
+    this.bwTetherCradleMat = trackMat(mats.amberBeacon.clone());
+    {
+      const g = new THREE.Group();
+      g.position.set(70.0, BW_Y, -356.0);
+      const base = new THREE.Mesh(track(new THREE.CylinderGeometry(1.15, 1.35, 0.34, 16)), mats.steelDark);
+      base.position.y = 0.17;
+      const arch = new THREE.Mesh(track(new THREE.TorusGeometry(0.95, 0.1, 8, 22, Math.PI)), mats.steelBrushed);
+      arch.position.y = 1.0;
+      const orb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.32, 0)), this.bwTetherCradleMat);
+      orb.position.y = 1.25;
+      g.add(base, arch, orb);
+      this.root.add(g);
+      this.collisions.addCylinder({
+        id: 'bw-tether-cradle-col',
+        x: 70.0,
+        z: -356.0,
+        radius: 0.9,
+        minY: BW_Y - 0.2,
+        maxY: BW_Y + 2.0,
+      });
+      this.interactables.push({
+        id: 'bw-unlock-tether',
+        label: 'Synchronize Magnetic Tether Emitter',
+        title: 'Calibration Cradle · Magnetic Tether',
+        description: 'Calibrate Unit 07 chassis grapple for long-range magnetic chasm traversal.',
+        position: new THREE.Vector3(70.0, BW_Y + 1.2, -356.0),
+        radius: 3.3,
+        activated: false,
+        isAvailable: () => this.progress.bwPowerRestored && !this.progress.magneticTetherUnlocked,
+        onActivate: () => {
+          this.progress.magneticTetherUnlocked = true;
+          this.callbacks.onCheckpointReached('observation_platform');
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onUnlockAbility('tether');
+          this.callbacks.onStoryEvent(
+            'Magnetic Tether Unlocked · Cliffside Route Open',
+            this.touchUi
+              ? 'Aim toward glowing cyan tether anchors across the cliffside chasm and tap Tether to pull Unit 07 safely to the Observation Terraces.'
+              : 'Aim toward glowing cyan tether anchors across the cliffside chasm and press [G] to pull Unit 07 safely to the Observation Terraces.'
+          );
+          this.syncWorldToProgress();
+        },
+      });
+    }
+
+    this.bwObsLaunchBarrierMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.2, 2.2, 0.34)),
+      barrierAmberMat
+    );
+    this.bwObsLaunchBarrierMesh.position.set(70.0, BW_Y + 1.1, -361.8);
+    this.root.add(this.bwObsLaunchBarrierMesh);
+    this.bwObsLaunchBarrierCollider = {
+      id: 'bw-obs-launch-barrier',
+      minX: 66.4,
+      maxX: 73.6,
+      minY: BW_Y - 0.2,
+      maxY: BW_Y + 2.4,
+      minZ: -362.1,
+      maxZ: -361.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwObsLaunchBarrierCollider);
+
+    // --- AREA E: THE OBSERVATION PLATFORM, TETHER ANCHORS & LEVEL 9 GATEWAY ---
+    const addTetherAnchor = (
+      id: string,
+      label: string,
+      ax: number,
+      ay: number,
+      az: number,
+      lx: number,
+      ly: number,
+      lz: number,
+      maxRange: number,
+      isAvailable: () => boolean,
+      onArrive?: () => void
+    ) => {
+      const g = new THREE.Group();
+      g.position.set(ax, ay, az);
+      const pylonMat = mats.steelDark;
+      const stemH = Math.max(0.8, ay - ly + 0.15);
+      const stem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.24, stemH, 10)), pylonMat);
+      stem.position.y = -stemH * 0.5;
+      const haloMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x38e8ff,
+          emissive: 0x0ea5e9,
+          emissiveIntensity: 1.8,
+          roughness: 0.2,
+        })
+      );
+      const coreMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x9ff9ff,
+          emissive: 0x22d3ee,
+          emissiveIntensity: 2.2,
+          roughness: 0.18,
+        })
+      );
+      const haloMesh = new THREE.Mesh(track(new THREE.TorusGeometry(0.74, 0.08, 8, 22)), haloMat);
+      const coreMesh = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.32, 0)), coreMat);
+      g.add(stem, haloMesh, coreMesh);
+      this.root.add(g);
+
+      this.tetherAnchors.push({
+        id,
+        label,
+        anchorPos: new THREE.Vector3(ax, ay, az),
+        landingPos: new THREE.Vector3(lx, ly, lz),
+        maxRange,
+        haloMesh,
+        haloMat,
+        coreMesh,
+        coreMat,
+        isAvailable,
+        onArrive,
+      });
+    };
+
+    // Northbound ascent tether chain across cliffside terraces
+    addTetherAnchor(
+      'tether-calib',
+      'South Observation Terrace Anchor',
+      70.0,
+      3.85,
+      -366.6,
+      70.0,
+      2.0,
+      -368.8,
+      22.0,
+      () => this.progress.magneticTetherUnlocked
+    );
+    addTetherAnchor(
+      'tether-obs-mid',
+      'Mid Observation Terrace Anchor',
+      70.0,
+      6.85,
+      -380.2,
+      70.0,
+      5.0,
+      -382.6,
+      24.0,
+      () => this.progress.magneticTetherUnlocked,
+      () => {
+        if (!this.progress.bwObsTether1Reached) {
+          this.progress.bwObsTether1Reached = true;
+          this.syncWorldToProgress();
+        }
+      }
+    );
+    addTetherAnchor(
+      'tether-obs-upper',
+      'Upper Observation Deck Anchor',
+      68.0,
+      9.85,
+      -394.2,
+      68.0,
+      8.0,
+      -396.5,
+      24.0,
+      () => this.progress.magneticTetherUnlocked,
+      () => {
+        if (!this.progress.bwObsTether2Reached) {
+          this.progress.bwObsTether2Reached = true;
+          this.syncWorldToProgress();
+        }
+      }
+    );
+
+    // Southbound return tether chain for effortless two-way cliffside traversal
+    addTetherAnchor(
+      'tether-ret-mid',
+      'Return to Mid Terrace',
+      70.0,
+      6.85,
+      -387.2,
+      70.0,
+      5.0,
+      -385.0,
+      24.0,
+      () => this.progress.magneticTetherUnlocked
+    );
+    addTetherAnchor(
+      'tether-ret-south',
+      'Return to South Terrace',
+      70.0,
+      3.85,
+      -373.2,
+      70.0,
+      2.0,
+      -371.0,
+      24.0,
+      () => this.progress.magneticTetherUnlocked
+    );
+    addTetherAnchor(
+      'tether-ret-power',
+      'Return to Power Station Cliff',
+      70.0,
+      3.25,
+      -360.8,
+      70.0,
+      1.4,
+      -358.5,
+      22.0,
+      () => this.progress.magneticTetherUnlocked
+    );
+
+    this.bwObsLightMat = makeBwLightMat();
+    addBwWallLamps(
+      [
+        [56.5, 8.0, -395.5],
+        [81.5, 8.0, -395.5],
+        [56.5, 8.0, -404.0],
+        [81.5, 8.0, -404.0],
+      ],
+      this.bwObsLightMat
+    );
+
+    // Communications Dish Array on Upper Deck (79.0, 8.0, -400.0)
+    {
+      const ped = new THREE.Mesh(track(new THREE.CylinderGeometry(1.1, 1.35, 2.2, 12)), mats.steelDark);
+      ped.position.set(79.0, 8.0 + 1.1, -400.0);
+      this.root.add(ped);
+      this.collisions.addCylinder({
+        id: 'bw-obs-dish-col',
+        x: 79.0,
+        z: -400.0,
+        radius: 1.35,
+        minY: 7.8,
+        maxY: 12.2,
+      });
+      this.bwObsDishGroup.position.set(79.0, 8.0 + 2.4, -400.0);
+      const dish = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(2.6, 0.65, 0.9, 18, 1, true)),
+        mats.steelBrushed
+      );
+      dish.rotation.x = -0.65;
+      const needle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.14, 2.4, 8)), activeCyanMat);
+      needle.position.set(0, 0.85, -0.55);
+      needle.rotation.x = -0.65;
+      this.bwObsDishGroup.add(dish, needle);
+      this.root.add(this.bwObsDishGroup);
+    }
+
+    // Observation Relay Terminal + Skyward Hologram (68.0, 8.0, -399.0)
+    {
+      const obsTerm = createFloorTerminal(68.0, 8.0, -399.0, mats, track, activeCyanMat);
+      this.root.add(obsTerm);
+      this.collisions.addCylinder({
+        id: 'bw-obs-term-col',
+        x: 68.0,
+        z: -399.0,
+        radius: 0.65,
+        minY: 7.8,
+        maxY: 10.2,
+      });
+      const crystal = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.55, 1)), activeCyanMat);
+      const halo = new THREE.Mesh(track(new THREE.TorusGeometry(1.1, 0.06, 8, 24)), activeCyanMat);
+      const beam = new THREE.Mesh(track(new THREE.CylinderGeometry(0.09, 0.18, 26, 10, 1, true)), activeCyanMat);
+      beam.position.y = 13.0;
+      this.bwObsHoloGroup.position.set(68.0, 8.0 + 2.6, -399.0);
+      this.bwObsHoloGroup.add(crystal, halo, beam);
+      this.bwObsHoloGroup.visible = false;
+      this.root.add(this.bwObsHoloGroup);
+
+      this.interactables.push({
+        id: 'bw-observation-terminal',
+        label: 'Recover External Transmission',
+        title: 'Observation Relay · External Signal',
+        description: 'Align exterior communications array and retrieve surviving campus telemetry.',
+        position: new THREE.Vector3(68.0, 8.0 + 1.2, -399.0),
+        radius: 3.4,
+        activated: false,
+        isAvailable: () => this.progress.magneticTetherUnlocked && !this.progress.bwObservationActivated,
+        onActivate: () => {
+          this.progress.bwObservationActivated = true;
+          this.progress.beyondWallsCompleted = true;
+          this.progress.level9GateOpened = true;
+          this.progress.originGateOpened = true;
+          this.callbacks.onCheckpointReached('observation_platform');
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onElectricalSurgeSound?.();
+          this.callbacks.onMilestoneCue('bw_observation_activated');
+          this.callbacks.onStoryEvent(
+            'External Transmission Recovered · Level 9 & Origin Gate Open',
+            'Telemetry confirms twelve surviving research complexes beyond the canyon! Level 9: THE LAST EXPERIMENT unseals north, and the West Return Skybridge opens the route south to The Origin.'
+          );
+          this.syncWorldToProgress();
+        },
+      });
+    }
+
+    // West Observation Return Skybridge Exit Door (x = 52.15, z = -396.5)
+    this.bwReturnDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.42, 4.4, 7.0)),
+      barrierAmberMat
+    );
+    this.bwReturnDoorMesh.position.set(52.15, 8.0 + 2.2, -396.5);
+    this.root.add(this.bwReturnDoorMesh);
+    this.bwReturnDoorCollider = {
+      id: 'bw-return-door',
+      minX: 51.8,
+      maxX: 52.5,
+      minY: 7.8,
+      maxY: 12.6,
+      minZ: -400.0,
+      maxZ: -393.0,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwReturnDoorCollider);
+
+    // Level 9 Threshold Gateway (x = 68.0, z = -406.0) & Sealed Future Boundary (z = -411.5)
+    this.bwL9DoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(8.4, 4.4, 0.5)),
+      mats.steelDark
+    );
+    this.bwL9DoorMesh.position.set(68.0, 8.0 + 2.2, -406.0);
+    this.root.add(this.bwL9DoorMesh);
+    this.bwL9DoorCollider = {
+      id: 'bw-l9-door',
+      minX: 63.8,
+      maxX: 72.2,
+      minY: 7.8,
+      maxY: 12.6,
+      minZ: -406.5,
+      maxZ: -405.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwL9DoorCollider);
+
+    this.bwL9ShieldMesh = new THREE.Mesh(track(new THREE.BoxGeometry(9.2, 4.6, 0.22)), l8ShieldMat);
+    this.bwL9ShieldMesh.position.set(68.0, 8.0 + 2.3, -411.5);
+    this.root.add(this.bwL9ShieldMesh);
+    this.bwL9ShieldCollider = {
+      id: 'bw-l9-shield',
+      minX: 63.4,
+      maxX: 72.6,
+      minY: 7.8,
+      maxY: 12.8,
+      minZ: -411.8,
+      maxZ: -411.2,
+      enabled: true,
+    };
+    this.collisions.addBox(this.bwL9ShieldCollider);
+
+    {
+      const l9Term = createFloorTerminal(65.2, 8.0, -409.5, mats, track, activeCyanMat);
+      this.root.add(l9Term);
+      this.collisions.addCylinder({
+        id: 'bw-l9-term-col',
+        x: 65.2,
+        z: -409.5,
+        radius: 0.55,
+        minY: 7.8,
+        maxY: 9.8,
+      });
+      this.interactables.push({
+        id: 'bw-level9-threshold',
+        label: 'Inspect Sector 09 Perimeter Seal',
+        title: 'Level 9 · The Last Experiment',
+        description: 'Examine threshold telemetry ahead of the sealed northern experiment complex.',
+        position: new THREE.Vector3(65.2, 8.0 + 1.1, -409.5),
+        radius: 3.1,
+        activated: false,
+        isAvailable: () => this.progress.level9GateOpened,
+        onActivate: () => {
+          this.callbacks.onStoryEvent(
+            'Sector 09 Threshold · THE LAST EXPERIMENT',
+            '"Containment lock holds across the northern span. Before Sector 09 can be entered, Unit 07 must return south via the West Observation Skybridge to resolve THE ORIGIN."'
+          );
+        },
+      });
     }
 
     // =========================================================================
@@ -4056,6 +5132,10 @@ export class StoryGameplaySystem {
       'fr-obs-gimbal': 'fr-obs-gimbal',
       'fr-bridge-node': 'fr-bridge-node',
       'fr-core-regulator': 'fr-core-regulator',
+      'bw-courtyard-core': 'bw-courtyard-core',
+      'bw-courtyard-girder': 'bw-courtyard-girder',
+      'bw-transit-deck': 'bw-transit-deck',
+      'bw-power-shunt': 'bw-power-shunt',
     };
     for (const object of this.magneticObjects) {
       const mapId = mapIds[object.id];
@@ -4246,6 +5326,7 @@ export class StoryGameplaySystem {
     this.activeAnchorDuration = 0;
     this.frBridgeAnchored = false;
     this.frCoreAnchored = false;
+    this.bwPowerAnchored = false;
     this.setEndingVisualState(null);
     this.syncWorldToProgress();
   }
@@ -4303,10 +5384,15 @@ export class StoryGameplaySystem {
       if (obj.id === 'fr-obs-gimbal' && (sock.id !== 'socket-fr-observatory' || !this.progress.frObservatoryScanned)) continue;
       if (obj.id === 'fr-bridge-node' && (sock.id !== 'socket-fr-bridge' || !this.progress.frBridgeScanned)) continue;
       if (obj.id === 'fr-core-regulator' && (sock.id !== 'socket-fr-core' || !this.progress.frCoreScanned)) continue;
+      if (obj.id === 'bw-courtyard-core' && (sock.id !== 'socket-bw-courtyard' || !this.progress.bwCourtyardDebrisCleared)) continue;
+      if (obj.id === 'bw-transit-deck' && (sock.id !== 'socket-bw-transit' || !this.progress.bwTransitScanned)) continue;
+      if (obj.id === 'bw-power-shunt' && (sock.id !== 'socket-bw-power' || !this.progress.bwPowerScanned)) continue;
 
       const snapRadius =
         overrideRadius ??
-        (sock.id === 'socket-fs-platform' || sock.id.startsWith('socket-fr-hall') ? 3.2 : 2.8);
+        (sock.id === 'socket-fs-platform' || sock.id.startsWith('socket-fr-hall') || sock.id === 'socket-bw-transit'
+          ? 3.2
+          : 2.8);
       const dx = refPos.x - sock.position.x;
       const dz = refPos.z - sock.position.z;
       const dy = Math.abs(refPos.y - sock.position.y);
@@ -4537,6 +5623,38 @@ export class StoryGameplaySystem {
           ? 'Regulator mounted! Apply Temporal Anchor to phase-lock the Core, then discharge Energy Pulse before it expires.'
           : 'Regulator mounted! Press [T] (Temporal Anchor) to phase-lock the Core, then press [Q] (Energy Pulse) before it expires.'
       );
+    } else if (sock.id === 'socket-bw-courtyard') {
+      this.progress.bwCourtyardRestored = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onMilestoneCue('bw_courtyard_restored');
+      this.callbacks.onStoryEvent(
+        'Courtyard Conduit Restored · Transit Gate Open',
+        'Plaza floodlights spark back to life across the overgrown courtyard, unsealing the north portal into The Collapsed Transit Network.'
+      );
+    } else if (sock.id === 'socket-bw-transit') {
+      this.progress.bwTransitBridgePlaced = true;
+      this.progress.bwTransitRestored = true;
+      obj.mesh.visible = false;
+      obj.collider.enabled = false;
+      this.callbacks.onCheckpointReached('transit_network');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onMilestoneCue('bw_transit_restored');
+      this.callbacks.onStoryEvent(
+        'Transit Chasm Span Restored · Checkpoint Saved',
+        'The collapsible viaduct deck extends across the abyss and unlocks the east bulkhead into The Exterior Power Station!'
+      );
+    } else if (sock.id === 'socket-bw-power') {
+      this.progress.bwPowerShuntPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Substation Harmonic Shunt Seated',
+        this.touchUi
+          ? 'Shunt mounted, but phase drift persists! Cast Temporal Anchor beside the Substation Synchronizer, then pulse the breaker.'
+          : 'Shunt mounted, but phase drift persists! Cast Temporal Anchor [T] beside the Substation Synchronizer, then press [Q] at the breaker.'
+      );
     }
     this.syncWorldToProgress();
     return sock;
@@ -4578,6 +5696,28 @@ export class StoryGameplaySystem {
           this.callbacks.onStoryEvent(
             'Passage Cleared · Corridor Lights Restored',
             'With the fallen girders removed, emergency circuits illuminate the Maintenance Corridor leading into The Machine Hall.'
+          );
+          this.syncWorldToProgress();
+        }
+      }
+    }
+
+    if (!this.progress.bwCourtyardDebrisCleared) {
+      const girder = this.magneticObjects.find((o) => o.id === 'bw-courtyard-girder');
+      const sock = this.magneticSockets.find((s) => s.id === 'socket-bw-courtyard');
+      if (girder && sock) {
+        const dist = Math.hypot(
+          girder.mesh.position.x - sock.position.x,
+          girder.mesh.position.z - sock.position.z
+        );
+        if (dist > 2.35) {
+          this.progress.bwCourtyardDebrisCleared = true;
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onStoryEvent(
+            'Courtyard Dais Cleared',
+            this.touchUi
+              ? 'Socket unblocked! Retrieve the Courtyard Conduit Core from the East Research Atrium with Magnet.'
+              : 'Socket unblocked! Retrieve the Courtyard Conduit Core from the East Research Atrium with Magnet [F].'
           );
           this.syncWorldToProgress();
         }
@@ -4697,6 +5837,9 @@ export class StoryGameplaySystem {
     syncLockedSocket('fr-obs-gimbal', 'socket-fr-observatory', this.progress.frObservatoryMagnetPlaced);
     syncLockedSocket('fr-bridge-node', 'socket-fr-bridge', this.progress.frBridgeMagnetPlaced);
     syncLockedSocket('fr-core-regulator', 'socket-fr-core', this.progress.frCoreMagnetPlaced);
+    syncLockedSocket('bw-courtyard-core', 'socket-bw-courtyard', this.progress.bwCourtyardRestored);
+    syncLockedSocket('bw-transit-deck', 'socket-bw-transit', this.progress.bwTransitRestored, true);
+    syncLockedSocket('bw-power-shunt', 'socket-bw-power', this.progress.bwPowerShuntPlaced);
 
     // Level 7: Fractured Reality progression gates & individual restoration states
     const frUnlocked =
@@ -4807,9 +5950,80 @@ export class StoryGameplaySystem {
     const l8Open = this.progress.level8GateOpened || this.progress.fracturedRealityCompleted;
     this.frLevel8DoorMesh.visible = !l8Open;
     this.frLevel8DoorCollider.enabled = !l8Open;
+    this.frLevel8ShieldMesh.visible = !l8Open;
+    this.frLevel8ShieldCollider.enabled = !l8Open;
     this.frReturnDoorMesh.visible = !this.progress.fracturedRealityCompleted;
     this.frReturnDoorCollider.enabled = !this.progress.fracturedRealityCompleted;
     this.frOriginSkywalkBeam.visible = !inPast && this.progress.originGateOpened;
+
+    // Level 8: Beyond the Walls independent restoration states & gates
+    this.bwGateLightMat.emissiveIntensity = this.progress.bwGateRestored ? 1.9 : 0.08;
+    this.bwGateLightMat.color.setHex(this.progress.bwGateRestored ? 0x7ef7ff : 0x3b4852);
+    this.bwGatePulseMat.color.setHex(this.progress.bwGateRestored ? 0x6ef3ff : 0xffb347);
+    this.bwGatePulseMat.emissive.setHex(this.progress.bwGateRestored ? 0x22d3ee : 0xf59e0b);
+    this.bwGateBarrierMesh.visible = !this.progress.bwGateRestored;
+    this.bwGateBarrierCollider.enabled = !this.progress.bwGateRestored;
+
+    this.bwCourtyardLightMat.emissiveIntensity = this.progress.bwCourtyardRestored ? 1.9 : 0.08;
+    this.bwCourtyardLightMat.color.setHex(this.progress.bwCourtyardRestored ? 0x7ef7ff : 0x3b4852);
+    this.bwCourtyardDoorMesh.visible = !this.progress.bwCourtyardRestored;
+    this.bwCourtyardDoorCollider.enabled = !this.progress.bwCourtyardRestored;
+
+    this.bwTransitGhostGroup.visible = this.progress.bwTransitScanned && !this.progress.bwTransitRestored;
+    this.bwTransitBridgeGroup.visible = this.progress.bwTransitRestored;
+    this.bwTransitBridgeCollider.enabled = this.progress.bwTransitRestored;
+    this.bwTransitSafetyMesh.visible = !this.progress.bwTransitRestored;
+    this.bwTransitSafetyCollider.enabled = !this.progress.bwTransitRestored;
+    this.bwTransitLightMat.emissiveIntensity = this.progress.bwTransitRestored ? 1.9 : 0.08;
+    this.bwTransitLightMat.color.setHex(this.progress.bwTransitRestored ? 0x7ef7ff : 0x3b4852);
+    this.bwTransitExitDoorMesh.visible = !this.progress.bwTransitRestored;
+    this.bwTransitExitDoorCollider.enabled = !this.progress.bwTransitRestored;
+
+    this.bwPowerGhostGroup.visible =
+      this.progress.bwPowerScanned && !this.progress.bwPowerRestored && !this.bwPowerAnchored;
+    this.bwPowerAnchorHalo.visible = this.bwPowerAnchored && !this.progress.bwPowerRestored;
+    this.bwPowerLightMat.emissiveIntensity = this.progress.bwPowerRestored
+      ? 2.2
+      : this.bwPowerAnchored
+        ? 1.4
+        : 0.08;
+    this.bwPowerLightMat.color.setHex(
+      this.progress.bwPowerRestored || this.bwPowerAnchored ? 0x7ef7ff : 0x3b4852
+    );
+    this.bwPowerPulseMat.color.setHex(
+      this.progress.bwPowerRestored
+        ? 0x6ef3ff
+        : this.bwPowerAnchored
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.bwPowerPulseMat.emissive.setHex(
+      this.progress.bwPowerRestored || this.bwPowerAnchored ? 0x22d3ee : 0xf59e0b
+    );
+    this.bwTetherCradleMat.color.setHex(
+      this.progress.magneticTetherUnlocked
+        ? 0x6ef3ff
+        : this.progress.bwPowerRestored
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.bwTetherCradleMat.emissive.setHex(
+      this.progress.magneticTetherUnlocked || this.progress.bwPowerRestored ? 0x22d3ee : 0xf59e0b
+    );
+    this.bwObsLaunchBarrierMesh.visible = !this.progress.magneticTetherUnlocked;
+    this.bwObsLaunchBarrierCollider.enabled = !this.progress.magneticTetherUnlocked;
+
+    this.bwObsLightMat.emissiveIntensity = this.progress.bwObservationActivated ? 2.2 : 0.12;
+    this.bwObsLightMat.color.setHex(this.progress.bwObservationActivated ? 0x7ef7ff : 0x3b4852);
+    this.bwObsHoloGroup.visible = this.progress.bwObservationActivated;
+    const bwDone = this.progress.beyondWallsCompleted || this.progress.bwObservationActivated;
+    this.bwReturnDoorMesh.visible = !bwDone;
+    this.bwReturnDoorCollider.enabled = !bwDone;
+    const l9Open = this.progress.level9GateOpened || bwDone;
+    this.bwL9DoorMesh.visible = !l9Open;
+    this.bwL9DoorCollider.enabled = !l9Open;
+    this.bwL9ShieldMesh.visible = true;
+    this.bwL9ShieldCollider.enabled = true;
 
     const span1Obj = this.magneticObjects.find((o) => o.id === 'fr-hall-span-1');
     if (span1Obj && this.progress.frHallSpan1Placed) {
@@ -4820,6 +6034,11 @@ export class StoryGameplaySystem {
     if (span2Obj && this.progress.frHallPlatformPositioned) {
       span2Obj.mesh.visible = false;
       span2Obj.collider.enabled = false;
+    }
+    const transitDeckObj = this.magneticObjects.find((o) => o.id === 'bw-transit-deck');
+    if (transitDeckObj && this.progress.bwTransitRestored) {
+      transitDeckObj.mesh.visible = false;
+      transitDeckObj.collider.enabled = false;
     }
 
     // Level 5: Power Surge independent environmental restoration states & gates
@@ -4969,6 +6188,21 @@ export class StoryGameplaySystem {
         this.syncObjectCollider(d2, false);
       }
     }
+
+    if (this.progress.bwCourtyardDebrisCleared) {
+      const girder = this.magneticObjects.find((o) => o.id === 'bw-courtyard-girder');
+      const sock = this.magneticSockets.find((s) => s.id === 'socket-bw-courtyard');
+      if (girder && sock) {
+        const d = Math.hypot(
+          girder.mesh.position.x - sock.position.x,
+          girder.mesh.position.z - sock.position.z
+        );
+        if (d < 2.35) {
+          girder.mesh.position.set(17.8, 1.4, -295.0);
+          this.syncObjectCollider(girder, false);
+        }
+      }
+    }
   }
 
   private getMagneticObjectivePosition(
@@ -5014,6 +6248,11 @@ export class StoryGameplaySystem {
     if (p.frObservatoryRestored) puzzlesSolved += 1;
     if (p.frBridgeRestored) puzzlesSolved += 1;
     if (p.frCoreRestored) puzzlesSolved += 1;
+    if (p.bwGateRestored) puzzlesSolved += 1;
+    if (p.bwCourtyardRestored) puzzlesSolved += 1;
+    if (p.bwTransitRestored) puzzlesSolved += 1;
+    if (p.bwPowerRestored) puzzlesSolved += 1;
+    if (p.bwObservationActivated || p.beyondWallsCompleted) puzzlesSolved += 1;
 
     const touch = this.touchUi;
 
@@ -5656,12 +6895,154 @@ export class StoryGameplaySystem {
       };
     }
 
+    if (!p.bwGateRestored) {
+      return {
+        title: 'Beyond the Walls · Power The Outer Gate',
+        detail: touch
+          ? 'Step north down the exit ramp into the open world and tap Pulse beside the Perimeter Gate Control.'
+          : 'Step north down the exit ramp into the open world and press [Q] beside the Perimeter Gate Control.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(41.5, 1.4 + 1.2, -258.0),
+      };
+    }
+
+    if (!p.bwCourtyardDebrisCleared) {
+      return {
+        title: 'Overgrown Courtyard · Clear Central Dais',
+        detail: touch
+          ? 'Enter The Overgrown Courtyard and tap Magnet to pull the fallen girder off the central Plaza Socket.'
+          : 'Enter The Overgrown Courtyard and use Magnet [F] to pull the fallen girder off the central Plaza Socket.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(14.0, 1.4 + 0.6, -292.0),
+      };
+    }
+
+    if (!p.bwCourtyardRestored) {
+      return {
+        title: 'Overgrown Courtyard · Restore Conduit Core',
+        detail: touch
+          ? 'Retrieve the Courtyard Conduit Core from the East Research Atrium and seat it with Magnet.'
+          : 'Retrieve the Courtyard Conduit Core from the East Research Atrium and seat it [F] on the Plaza Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('bw-courtyard-core', 'socket-bw-courtyard', carriedObjectId),
+      };
+    }
+
+    if (!p.bwTransitScanned) {
+      return {
+        title: 'Transit Network · Scan Collapsed Viaduct',
+        detail: touch
+          ? 'Enter The Collapsed Transit Network and tap Scan beside the chasm kiosk to map the missing span.'
+          : 'Enter The Collapsed Transit Network and press [V] beside the chasm kiosk to map the missing span.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(11.2, 1.4 + 1.1, -334.0),
+      };
+    }
+
+    if (!p.bwTransitRestored) {
+      return {
+        title: 'Transit Network · Deploy Viaduct Span',
+        detail: touch
+          ? 'Carry the spare Viaduct Deck Span with Magnet onto the chasm socket to cross east.'
+          : 'Carry the spare Viaduct Deck Span [F] onto the chasm socket to cross east.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('bw-transit-deck', 'socket-bw-transit', carriedObjectId),
+      };
+    }
+
+    if (!p.bwPowerScanned) {
+      return {
+        title: 'Exterior Power Station · Scan Substation',
+        detail: touch
+          ? 'Cross east into The Exterior Power Station and tap Scan beside the Substation Synchronizer.'
+          : 'Cross east into The Exterior Power Station and press [V] beside the Substation Synchronizer.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(72.0, 1.4 + 1.2, -336.0),
+      };
+    }
+
+    if (!p.bwPowerShuntPlaced) {
+      return {
+        title: 'Exterior Power Station · Seat Harmonic Shunt',
+        detail: touch
+          ? 'Use Magnet to mount the Substation Harmonic Shunt onto the Substation Bus Socket.'
+          : 'Use Magnet [F] to mount the Substation Harmonic Shunt onto the Substation Bus Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('bw-power-shunt', 'socket-bw-power', carriedObjectId),
+      };
+    }
+
+    if (!p.bwPowerRestored) {
+      return {
+        title: this.bwPowerAnchored
+          ? touch
+            ? 'Pulse Substation Breaker While Anchored!'
+            : 'Discharge Energy Pulse [Q] at Breaker!'
+          : touch
+            ? 'Anchor & Pulse Exterior Substation'
+            : 'Anchor [T] & Pulse [Q] Exterior Substation',
+        detail: this.bwPowerAnchored
+          ? touch
+            ? 'Step beside the adjacent Substation Breaker and tap Pulse before Temporal Anchor fades!'
+            : 'Step beside the adjacent Substation Breaker and press [Q] before Temporal Anchor fades!'
+          : touch
+            ? 'Tap Anchor beside the Substation Synchronizer, then tap Pulse at the adjacent Substation Breaker.'
+            : 'Press [T] beside the Substation Synchronizer, then press [Q] at the adjacent Substation Breaker.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(this.bwPowerAnchored ? 75.5 : 72.0, 1.4 + 1.2, -336.0),
+      };
+    }
+
+    if (!p.magneticTetherUnlocked) {
+      return {
+        title: 'Synchronize Magnetic Tether Emitter',
+        detail: touch
+          ? 'Approach the energized Calibration Cradle overlooking the north cliff and tap Use.'
+          : 'Approach the energized Calibration Cradle overlooking the north cliff and press [E].',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(70.0, 1.4 + 1.2, -356.0),
+      };
+    }
+
+    if (!p.bwObsTether1Reached) {
+      return {
+        title: touch ? 'Observation Terraces · Tether North' : 'Observation Terraces · Tether [G]',
+        detail: touch
+          ? 'Face the glowing cyan tether anchors across the chasm and tap Tether to pull up to the Mid Terrace.'
+          : 'Face the glowing cyan tether anchors across the chasm and press [G] to pull up to the Mid Terrace.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(70.0, 3.85, -366.6),
+      };
+    }
+
+    if (!p.bwObsTether2Reached) {
+      return {
+        title: touch ? 'Upper Observation Deck · Tether Ascent' : 'Upper Observation Deck · Tether [G]',
+        detail: touch
+          ? 'Target the Upper Observation Deck anchor above and tap Tether to reach the summit.'
+          : 'Target the Upper Observation Deck anchor above and press [G] to reach the summit.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(68.0, 9.85, -394.2),
+      };
+    }
+
+    if (!p.bwObservationActivated) {
+      return {
+        title: 'Observation Platform · Recover Transmission',
+        detail: touch
+          ? 'Approach the Observation Relay Terminal on the upper deck and tap Use to recover external communications.'
+          : 'Approach the Observation Relay Terminal on the upper deck and press [E] to recover external communications.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(68.0, 8.0 + 1.2, -399.0),
+      };
+    }
+
     if (!p.readOriginPurposeLog) {
       return {
-        title: 'Enter The Origin · Read Unit 07 Origin Record',
+        title: 'Return to The Origin · Read Unit 07 Record',
         detail: touch
-          ? 'Take the unsealed West Return Skywalk south to Origin Plaza, cross the viaduct, and tap Use on the archive terminal.'
-          : 'Take the unsealed West Return Skywalk south to Origin Plaza, cross the viaduct, and read the archive terminal [E].',
+          ? 'Cross the West Observation Skybridge back down into the facility, descend south to Origin Plaza, and tap Use on the archive terminal.'
+          : 'Cross the West Observation Skybridge back down into the facility, descend south to Origin Plaza, and read the archive terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-4.8, groundHeightAt(-4.8, -96.5), -96.5),
       };
@@ -5746,7 +7127,16 @@ export class StoryGameplaySystem {
             this.progress.frBridgeScanned) ||
           (carriedObjectId === 'fr-core-regulator' &&
             sock.id === 'socket-fr-core' &&
-            this.progress.frCoreScanned);
+            this.progress.frCoreScanned) ||
+          (carriedObjectId === 'bw-courtyard-core' &&
+            sock.id === 'socket-bw-courtyard' &&
+            this.progress.bwCourtyardDebrisCleared) ||
+          (carriedObjectId === 'bw-transit-deck' &&
+            sock.id === 'socket-bw-transit' &&
+            this.progress.bwTransitScanned) ||
+          (carriedObjectId === 'bw-power-shunt' &&
+            sock.id === 'socket-bw-power' &&
+            this.progress.bwPowerScanned);
         sock.ringMat.emissiveIntensity = matchingCarry
           ? 2.2 + Math.sin(elapsed * 6.5) * 0.9
           : 1.45;
@@ -5990,6 +7380,42 @@ export class StoryGameplaySystem {
         halo.rotation.x = Math.sin(elapsed * 1.2) * 0.45;
         halo.rotation.y -= dt * 1.1;
       }
+    }
+
+    // Animate Level 8 Beyond the Walls ghosts, rotors, dish, hologram & tether anchors
+    if (this.bwTransitGhostGroup.visible) {
+      this.bwTransitGhostGroup.position.y = 1.4 - 0.21 + Math.sin(elapsed * 2.2) * 0.06;
+    }
+    if (this.bwPowerGhostGroup.visible) {
+      this.bwPowerGhostGroup.rotation.y += dt * 0.65;
+    }
+    if (this.bwPowerAnchorHalo.visible) {
+      this.bwPowerAnchorHalo.rotation.z += dt * 2.1;
+    }
+    if (this.progress.bwPowerRestored) {
+      this.bwCoolingRotor1.rotation.y += dt * 2.8;
+      this.bwCoolingRotor2.rotation.y -= dt * 2.8;
+    }
+    if (this.progress.bwObservationActivated) {
+      this.bwObsDishGroup.rotation.y = Math.sin(elapsed * 0.35) * 0.45;
+      const orb = this.bwObsHoloGroup.children[0];
+      const halo = this.bwObsHoloGroup.children[1];
+      if (orb) orb.rotation.y += dt * 1.4;
+      if (halo) {
+        halo.rotation.x = Math.sin(elapsed * 1.3) * 0.4;
+        halo.rotation.y -= dt * 1.1;
+      }
+    }
+    for (let i = 0; i < this.tetherAnchors.length; i++) {
+      const a = this.tetherAnchors[i];
+      const active = a.isAvailable();
+      a.coreMesh.rotation.y += dt * (active ? 2.2 : 0.6);
+      a.haloMesh.rotation.y += dt * (active ? 1.4 : 0.4);
+      a.haloMat.color.setHex(active ? 0x38e8ff : 0x5b6a75);
+      a.haloMat.emissive.setHex(active ? 0x0ea5e9 : 0x26323a);
+      a.haloMat.emissiveIntensity = active ? 1.65 + Math.sin(elapsed * 3.5 + i) * 0.4 : 0.2;
+      a.coreMat.color.setHex(active ? 0x9ff9ff : 0x6c7c88);
+      a.coreMat.emissiveIntensity = active ? 2.1 : 0.25;
     }
 
     // Animate Origin Archive Core

@@ -52,7 +52,16 @@ export type GamePhase =
   | 'ending_cinematic'
   | 'campaign_complete';
 
-export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6' | 'level7' | 'origin';
+export type LevelId =
+  | 'level1'
+  | 'level2'
+  | 'level3'
+  | 'level4'
+  | 'level5'
+  | 'level6'
+  | 'level7'
+  | 'level8'
+  | 'origin';
 
 export type TimeState = 'present' | 'past';
 
@@ -69,6 +78,10 @@ export type CheckpointId =
   | 'fractured_reality'
   | 'fracture_core'
   | 'stabilization_control'
+  | 'beyond_walls'
+  | 'transit_network'
+  | 'exterior_power'
+  | 'observation_platform'
   | 'origin_gate'
   | 'origin_chamber';
 
@@ -172,6 +185,24 @@ export interface QuestProgress {
   fracturedRealityCompleted: boolean;
   level8GateOpened: boolean;
   readFracturedLoreLog: boolean;
+  bwGateRestored: boolean;
+  bwCourtyardDebrisCleared: boolean;
+  bwCourtyardRestored: boolean;
+  bwTransitScanned: boolean;
+  bwTransitBridgePlaced: boolean;
+  bwTransitRestored: boolean;
+  bwPowerScanned: boolean;
+  bwPowerShuntPlaced: boolean;
+  bwPowerRestored: boolean;
+  magneticTetherUnlocked: boolean;
+  bwObsTether1Reached: boolean;
+  bwObsTether2Reached: boolean;
+  bwObservationActivated: boolean;
+  beyondWallsCompleted: boolean;
+  level9GateOpened: boolean;
+  readBwUnitLog: boolean;
+  readBwMaintenanceLog: boolean;
+  readBwTransitRecord: boolean;
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
@@ -197,6 +228,11 @@ export interface QuestProgress {
   seenFrObservatoryView: boolean;
   seenFrCoreView: boolean;
   seenFrControlView: boolean;
+  seenBwGateView: boolean;
+  seenBwCourtyardView: boolean;
+  seenBwTransitView: boolean;
+  seenBwPowerView: boolean;
+  seenBwObsView: boolean;
   seenOriginGateView: boolean;
 }
 
@@ -306,6 +342,16 @@ export interface GameHudState {
     remaining: number;
     duration: number;
   } | null;
+  magneticTetherUnlocked: boolean;
+  magneticTetherCooldown: number;
+  nearbyTetherTarget: {
+    id: string;
+    label: string;
+    inRange: boolean;
+    blocked: boolean;
+    distance: number;
+  } | null;
+  activeTetherPull: boolean;
   carryingMagnetObject: string | null;
   nearbyMagnetTarget: string | null;
 

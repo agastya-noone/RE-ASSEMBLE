@@ -90,6 +90,24 @@ export function createInitialProgress(): QuestProgress {
     fracturedRealityCompleted: false,
     level8GateOpened: false,
     readFracturedLoreLog: false,
+    bwGateRestored: false,
+    bwCourtyardDebrisCleared: false,
+    bwCourtyardRestored: false,
+    bwTransitScanned: false,
+    bwTransitBridgePlaced: false,
+    bwTransitRestored: false,
+    bwPowerScanned: false,
+    bwPowerShuntPlaced: false,
+    bwPowerRestored: false,
+    magneticTetherUnlocked: false,
+    bwObsTether1Reached: false,
+    bwObsTether2Reached: false,
+    bwObservationActivated: false,
+    beyondWallsCompleted: false,
+    level9GateOpened: false,
+    readBwUnitLog: false,
+    readBwMaintenanceLog: false,
+    readBwTransitRecord: false,
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
@@ -115,6 +133,11 @@ export function createInitialProgress(): QuestProgress {
     seenFrObservatoryView: false,
     seenFrCoreView: false,
     seenFrControlView: false,
+    seenBwGateView: false,
+    seenBwCourtyardView: false,
+    seenBwTransitView: false,
+    seenBwPowerView: false,
+    seenBwObsView: false,
     seenOriginGateView: false,
   };
 }
@@ -132,6 +155,10 @@ export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
   fractured_reality: 'Level 7 · Fractured Reality',
   fracture_core: 'Level 7 · The Fracture Core',
   stabilization_control: 'Level 7 · Stabilization Control',
+  beyond_walls: 'Level 8 · Beyond the Walls',
+  transit_network: 'Level 8 · Collapsed Transit Network',
+  exterior_power: 'Level 8 · Exterior Power Station',
+  observation_platform: 'Level 8 · Observation Platform',
   origin_gate: 'Final Chapter · Origin Viaduct',
   origin_chamber: 'Final Chapter · Central AI Chamber',
 };
@@ -144,6 +171,7 @@ export const LEVEL_LABELS: Record<LevelId, string> = {
   level5: 'Level 5 · Power Surge',
   level6: 'Level 6 · The Living Archive',
   level7: 'Level 7 · Fractured Reality',
+  level8: 'Level 8 · Beyond the Walls',
   origin: 'Final Chapter · The Origin',
 };
 
@@ -160,6 +188,10 @@ const CHECKPOINT_IDS: readonly string[] = [
   'fractured_reality',
   'fracture_core',
   'stabilization_control',
+  'beyond_walls',
+  'transit_network',
+  'exterior_power',
+  'observation_platform',
   'origin_gate',
   'origin_chamber',
 ];
@@ -170,7 +202,11 @@ function isCheckpointId(value: unknown): value is CheckpointId {
 
 function inferCheckpoint(progress: QuestProgress): CheckpointId {
   if (progress.enteredOriginChamber) return 'origin_chamber';
-  if (progress.originGateOpened || progress.fracturedRealityCompleted) return 'origin_gate';
+  if (progress.originGateOpened || progress.beyondWallsCompleted) return 'origin_gate';
+  if (progress.magneticTetherUnlocked || progress.bwObsTether1Reached) return 'observation_platform';
+  if (progress.bwTransitRestored || progress.bwPowerScanned) return 'exterior_power';
+  if (progress.bwCourtyardRestored || progress.bwTransitScanned) return 'transit_network';
+  if (progress.level8GateOpened || progress.fracturedRealityCompleted) return 'beyond_walls';
   if (progress.frCoreRestored) return 'stabilization_control';
   if (progress.frBridgeRestored || progress.frCoreScanned) return 'fracture_core';
   if (progress.frEntranceUnlocked || progress.livingArchiveCompleted) return 'fractured_reality';

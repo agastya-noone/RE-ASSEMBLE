@@ -10,6 +10,8 @@ export type MusicMood =
   | 'substation-powered'
   | 'fractured'
   | 'fractured-stabilized'
+  | 'beyond-walls'
+  | 'beyond-walls-restored'
   | 'origin'
   | 'restore'
   | 'destroy';
@@ -280,7 +282,7 @@ export class SoundEffects {
   }
 
   public vibrate(
-    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'scan' | 'anchor' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
+    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'scan' | 'anchor' | 'tether' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
   ) {
     if (!this.settings.vibrationEnabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
       return;
@@ -294,6 +296,7 @@ export class SoundEffects {
       pulse: [16, 20, 28],
       scan: [10, 18, 14, 18, 20],
       anchor: [18, 22, 32],
+      tether: [16, 16, 26],
       chrono: [12, 24, 12],
       puzzle: [18, 30, 22],
       checkpoint: [24, 35, 24],
@@ -667,6 +670,68 @@ export class SoundEffects {
         this.disconnectWhenEnded([osc], [gain]);
         osc.start(start);
         osc.stop(start + 1.0);
+      });
+    });
+  }
+
+  public playMagneticTether(locked = true) {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const carrier = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const gain = ctx.createGain();
+      carrier.type = 'sawtooth';
+      harmonic.type = 'sine';
+      if (locked) {
+        carrier.frequency.setValueAtTime(160, now);
+        carrier.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+        carrier.frequency.exponentialRampToValueAtTime(340, now + 0.44);
+        harmonic.frequency.setValueAtTime(480, now);
+        harmonic.frequency.exponentialRampToValueAtTime(960, now + 0.22);
+      } else {
+        carrier.frequency.setValueAtTime(240, now);
+        carrier.frequency.exponentialRampToValueAtTime(130, now + 0.2);
+        harmonic.frequency.setValueAtTime(360, now);
+        harmonic.frequency.exponentialRampToValueAtTime(190, now + 0.2);
+      }
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(locked ? 1600 : 750, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(this.gainLevel(locked ? 0.095 : 0.055), now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (locked ? 0.48 : 0.24));
+
+      carrier.connect(filter);
+      harmonic.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([carrier, harmonic], [filter, gain]);
+      carrier.start(now);
+      harmonic.start(now);
+      carrier.stop(now + 0.5);
+      harmonic.stop(now + 0.5);
+    });
+  }
+
+  public playMagneticTetherUnlock() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const notes = [293.66, 440.0, 587.33, 880.0];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        const start = now + i * 0.2;
+        osc.frequency.setValueAtTime(freq * 0.9, start);
+        osc.frequency.exponentialRampToValueAtTime(freq, start + 0.45);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(this.gainLevel(0.08), start + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.88);
+        osc.connect(gain);
+        gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
+        osc.start(start);
+        osc.stop(start + 0.92);
       });
     });
   }
