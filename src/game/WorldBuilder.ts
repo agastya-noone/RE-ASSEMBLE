@@ -7,6 +7,7 @@ import {
   buildVegetationAndRocks,
   type AnimatedRingEntry,
 } from './landmarks/EnvironmentBuilder';
+import { buildForgottenSectorArchitecture } from './landmarks/ForgottenSectorBuilder';
 import { buildPowerStationLandmark } from './landmarks/PowerStationBuilder';
 import { buildRailwayLandmark } from './landmarks/RailwayBuilder';
 import { type PulsingMeshEntry, seededRandom } from './landmarks/shared';
@@ -78,9 +79,18 @@ export function buildAbandonedWorld(
     const powerProximity = Math.max(0, 1 - Math.hypot(x + 24, z + 18) / 16);
     const pathAwakening = Math.max(0, 1 - distToSeg(x, z, 0, 11.4, 2.8, 1.0) / 3.4);
     const pathSubstation = Math.max(0, 1 - distToSeg(x, z, -14.6, -2.0, -15.6, -15.0) / 3.6);
+    const pathDescent = Math.max(0, 1 - distToSeg(x, z, -17.8, -24.8, -24.0, -27.5) / 3.8);
+    const pathAscentExit = Math.max(0, 1 - distToSeg(x, z, -17.5, -40.5, -6.6, -41.4) / 4.2);
     const pathOrigin = Math.max(0, 1 - distToSeg(x, z, -17.5, -24.5, 0, -49.0) / 4.2);
     const pathApproach = Math.max(0, 1 - distToSeg(x, z, 0, -39.0, 0, -52.0) / 5.4);
-    const corridorProximity = Math.max(pathAwakening, pathSubstation, pathOrigin, pathApproach);
+    const corridorProximity = Math.max(
+      pathAwakening,
+      pathSubstation,
+      pathDescent,
+      pathAscentExit,
+      pathOrigin,
+      pathApproach
+    );
     const cliffFactor = y < -0.5 ? THREE.MathUtils.clamp((-y - 0.5) / 4, 0, 1) : 0;
 
     if (corridorProximity > 0.08) tmpColor.lerp(cCorridor, corridorProximity * 0.72);
@@ -144,6 +154,15 @@ export function buildAbandonedWorld(
       pulsingMeshes,
       interactables,
       assetManager
+    )
+  );
+  worldGroup.add(
+    buildForgottenSectorArchitecture(
+      mats,
+      collisions,
+      trackGeo,
+      localMaterials,
+      pulsingMeshes
     )
   );
   worldGroup.add(buildRuinsAndBuildings(mats, collisions, trackGeo, assetManager, localMaterials));

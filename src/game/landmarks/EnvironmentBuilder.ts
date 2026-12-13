@@ -1627,6 +1627,8 @@ export function buildVegetationAndRocks(
     if (z < -1.5 && z > -15.5 && Math.abs(x + 15.0) < 3.6) return true;
     // Origin Approach Plaza Corridor
     if (z < -36.5 && z > -55.0 && Math.abs(x) < 6.4) return true;
+    // Forgotten Sector excavation & entry/exit aprons
+    if (x >= -78 && x <= -15.5 && z >= -52.5 && z <= -19.5) return true;
     return false;
   };
 

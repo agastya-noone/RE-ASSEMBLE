@@ -28,6 +28,13 @@ export interface MapSnapshot {
   inactiveObjective: { name: string; timeline: TimeState } | null;
   navigation: { distance: number | null; arrowRotationDegrees: number; arrived: boolean };
   railwayOperational: boolean;
+  forgottenSector: {
+    passageCleared: boolean;
+    platformPositioned: boolean;
+    machineRestored: boolean;
+    powerTransferred: boolean;
+    terminalActivated: boolean;
+  };
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -59,17 +66,36 @@ const locations: MapLocation[] = [
   { id: 'power-core-two', level: 'level3', name: 'Power Core II', description: 'Reserve core released after the Past coolant bypass is opened.', x: -22.6, z: -19.8, kind: 'collectible', timeline: 'present', available: (p) => p.pulledPastValve && !p.core2Placed },
   { id: 'socket-two', level: 'level3', name: 'Socket II', description: 'Harmonic relay socket for Reserve Power Core II.', x: -20.4, z: -17.5, kind: 'puzzle', timeline: 'both', available: (p) => p.pulledPastValve, completed: (p) => p.core2Placed },
   { id: 'substation-checkpoint', level: 'level3', name: 'Checkpoint', description: 'Checkpoint activated when Power Core I is placed.', x: -15.2, z: -15.5, kind: 'checkpoint', timeline: 'both', available: (p) => p.core1Placed, completed: (p) => p.core1Placed },
-  { id: 'origin-access-gate', level: 'level3', name: 'Origin Access Gate', description: 'Northern viaduct gate powered by both substation cores.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: (p) => p.core2Placed, completed: (p) => p.originGateOpened },
+  { id: 'fs-descent-entrance', level: 'level3', name: 'Forgotten Sector Descent', description: 'Subterranean maintenance ramp unlocked by Substation Power Core II.', x: -24.0, z: -27.5, kind: 'exit', timeline: 'both', available: (p) => p.core2Placed, completed: (p) => p.forgottenSectorUnlocked },
 
-  { id: 'origin-archive', level: 'level4', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
-  { id: 'origin-interaction', level: 'level4', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'fs-descent', level: 'level4', name: 'The Descent', description: 'Subterranean entrance ramp leading down from Substation 02.', x: -29.0, z: -27.5, kind: 'landmark', timeline: 'both', available: always },
+  { id: 'fs-debris-gate', level: 'level4', name: 'Blocked Corridor Door', description: 'Pull both fallen steel girders away using the Magnetic Arm.', x: -36.5, z: -27.5, kind: 'puzzle', timeline: 'both', available: always, completed: (p) => p.fsPassageCleared },
+  { id: 'fs-corridor-log', level: 'level4', name: 'Sub-Grid Maintenance Log', description: 'Archived report explaining why Sector 04 was sealed.', x: -45.5, z: -25.1, kind: 'story', timeline: 'both', available: (p) => p.fsPassageCleared, completed: (p) => p.readForgottenSectorLog },
+  { id: 'fs-machine-hall', level: 'level4', name: 'The Machine Hall', description: 'Heavy industrial bay split by a deep maintenance chasm.', x: -64.9, z: -30.0, kind: 'landmark', timeline: 'both', available: (p) => p.fsPassageCleared },
+  { id: 'fs-platform-module', level: 'level4', name: 'Magnetized Span Platform', description: 'Carry this span deck onto the Chasm Anchor Socket.', x: -59.5, z: -24.2, kind: 'collectible', timeline: 'both', available: (p) => p.fsPassageCleared && !p.fsPlatformPositioned },
+  { id: 'socket-fs-platform', level: 'level4', name: 'Chasm Bridge Anchor', description: 'Socket deploying a walkable bridge across the Machine Hall trench.', x: -62.9, z: -31.0, kind: 'puzzle', timeline: 'both', available: (p) => p.fsPassageCleared, completed: (p) => p.fsPlatformPositioned },
+  { id: 'fs-rotor-coupling', level: 'level4', name: 'Magnetic Rotor Coupling', description: 'Detached coupling required to restart the Drive Press.', x: -69.5, z: -23.5, kind: 'collectible', timeline: 'both', available: (p) => p.fsPlatformPositioned && !p.fsMachineRestored },
+  { id: 'socket-fs-machine', level: 'level4', name: 'Drive Press Rotor Socket', description: 'Seat the rotor coupling to restore the Machine Hall press and south door.', x: -71.2, z: -28.0, kind: 'puzzle', timeline: 'both', available: (p) => p.fsPlatformPositioned, completed: (p) => p.fsMachineRestored },
+  { id: 'fs-power-chamber', level: 'level4', name: 'Power Transfer Chamber', description: 'Sequential high-voltage capacitor room.', x: -62.5, z: -45.0, kind: 'landmark', timeline: 'both', available: (p) => p.fsMachineRestored },
+  { id: 'fs-shunt-coil-1', level: 'level4', name: 'Primary Shunt Coil A', description: 'First relay coil for Bus Junction Socket A.', x: -69.0, z: -47.0, kind: 'collectible', timeline: 'both', available: (p) => p.fsMachineRestored && !p.fsTransferStep1 },
+  { id: 'socket-fs-relay-1', level: 'level4', name: 'Bus Junction Socket A', description: 'Step 1 of the Power Transfer sequence.', x: -62.5, z: -43.0, kind: 'puzzle', timeline: 'both', available: (p) => p.fsMachineRestored, completed: (p) => p.fsTransferStep1 },
+  { id: 'fs-shunt-coil-2', level: 'level4', name: 'Harmonic Shunt Coil B', description: 'Unsealed once Primary Shunt Coil A is connected.', x: -57.0, z: -47.0, kind: 'collectible', timeline: 'both', available: (p) => p.fsTransferStep1 && !p.fsPowerTransferred },
+  { id: 'socket-fs-relay-2', level: 'level4', name: 'Network Transfer Socket B', description: 'Step 2 of the Power Transfer sequence; unlocks The Forgotten Terminal.', x: -54.2, z: -43.0, kind: 'puzzle', timeline: 'both', available: (p) => p.fsTransferStep1, completed: (p) => p.fsPowerTransferred },
+  { id: 'forgotten-terminal-checkpoint', level: 'level4', name: 'Checkpoint', description: 'Checkpoint saved upon completing Power Transfer.', x: -49.2, z: -41.0, kind: 'checkpoint', timeline: 'both', available: (p) => p.fsPowerTransferred, completed: (p) => p.fsPowerTransferred },
+  { id: 'fs-forgotten-terminal', level: 'level4', name: 'The Forgotten Terminal', description: 'Research console that reconnects Sector 04 power to The Origin Gate.', x: -37.5, z: -40.5, kind: 'story', timeline: 'both', available: (p) => p.fsPowerTransferred, completed: (p) => p.fsTerminalActivated },
+  { id: 'fs-ascent-exit', level: 'level4', name: 'Surface Ascent Exit', description: 'East ramp returning to Origin Plaza and Level 5.', x: -22.5, z: -40.5, kind: 'exit', timeline: 'both', available: (p) => p.fsTerminalActivated, completed: (p) => p.originGateOpened },
+
+  { id: 'origin-access-gate', level: 'level5', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Forgotten Terminal.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
+  { id: 'origin-archive', level: 'level5', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'origin-interaction', level: 'level5', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
 ];
 
 const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ: number; maxZ: number }> = {
   level1: { name: 'THE AWAKENING', minX: -12, maxX: 12, minZ: 8, maxZ: 26 },
   level2: { name: 'THE FORGOTTEN RAILWAY', minX: -43, maxX: 16, minZ: -18, maxZ: 12 },
-  level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -58, maxZ: -7 },
-  level4: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
+  level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -32, maxZ: -7 },
+  level4: { name: 'THE FORGOTTEN SECTOR', minX: -78, maxX: -16, minZ: -52, maxZ: -19 },
+  level5: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
 export class MapSystem {
@@ -162,6 +188,13 @@ export class MapSystem {
         arrived,
       },
       railwayOperational: input.progress.railwayOperational,
+      forgottenSector: {
+        passageCleared: input.progress.fsPassageCleared,
+        platformPositioned: input.progress.fsPlatformPositioned,
+        machineRestored: input.progress.fsMachineRestored,
+        powerTransferred: input.progress.fsPowerTransferred,
+        terminalActivated: input.progress.fsTerminalActivated,
+      },
     };
   }
 }

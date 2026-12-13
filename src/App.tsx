@@ -60,7 +60,7 @@ const INITIAL_HUD_STATE: GameHudState = {
   objectiveDetail: 'Explore the forgotten world.',
   objectiveDirectionDegrees: null,
   puzzlesSolved: 0,
-  totalPuzzles: 4,
+  totalPuzzles: 8,
   pointerLocked: false,
   hasInteractedOnce: false,
   outOfBounds: false,

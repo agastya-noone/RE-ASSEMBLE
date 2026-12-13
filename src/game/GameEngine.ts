@@ -143,8 +143,13 @@ const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: s
     subtitle: 'Auxiliary Power Distribution',
   },
   level4: {
+    id: 'area-forgotten-sector',
+    title: 'LEVEL 4 · THE FORGOTTEN SECTOR',
+    subtitle: 'Subterranean Maintenance & Power Grid',
+  },
+  level5: {
     id: 'area-the-origin',
-    title: 'LEVEL 4 · THE ORIGIN',
+    title: 'LEVEL 5 · THE ORIGIN',
     subtitle: 'Central AI Chamber',
   },
 };
@@ -168,6 +173,8 @@ const CHECKPOINT_SPAWNS: Record<
   awakening: { x: 0, z: 18, yaw: Math.PI, camYaw: 0 },
   railway: { x: -2.5, z: 3.4, yaw: Math.PI, camYaw: 0 },
   substation: { x: -15.2, z: -15.5, yaw: Math.PI * 0.5, camYaw: Math.PI * 0.5 },
+  forgotten_sector: { x: -20.5, z: -27.5, yaw: -Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
+  forgotten_terminal: { x: -49.2, z: -41.0, yaw: -Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -451,11 +458,17 @@ export class GameEngine {
             cue === 'level1_exit' ||
             cue === 'railway_restored' ||
             cue === 'power_station_active' ||
+            cue === 'forgotten_sector_open' ||
             cue === 'origin_gate_open'
           ) {
             this.triggerRobotAnimation('victory');
           }
-          if (cue === 'railway_restored' || cue === 'core1' || cue === 'power_station_active') {
+          if (
+            cue === 'railway_restored' ||
+            cue === 'core1' ||
+            cue === 'power_station_active' ||
+            cue === 'forgotten_sector_open'
+          ) {
             this.updateMusicMood();
           }
           if (cue === 'level1_exit') {
@@ -488,16 +501,27 @@ export class GameEngine {
               new THREE.Vector3(-22.6, 1.8, -17.3),
               1.9
             );
-          } else if (cue === 'power_station_active' || cue === 'origin_gate_open') {
+          } else if (cue === 'power_station_active' || cue === 'forgotten_sector_open') {
             this.progress.seenPowerActivation = true;
             this.triggerCinematicShot(
-              'Substation 02 Online · Origin Gate Unlocked',
-              'Full harmonic output surges north along the high-voltage pylons',
-              new THREE.Vector3(-25.5, 5.8, -13.5),
-              new THREE.Vector3(-6.0, 8.2, -36.0),
-              new THREE.Vector3(-20.4, 2.2, -18.5),
+              'Substation 02 Online · Forgotten Sector Unlocked',
+              'Auxiliary current unseals the subterranean Descent north-west of Substation 02',
+              new THREE.Vector3(-21.5, 4.5, -17.5),
+              new THREE.Vector3(-19.5, 4.6, -24.0),
+              new THREE.Vector3(-20.4, 1.6, -17.5),
+              new THREE.Vector3(-24.0, 1.8, -27.5),
+              3.0
+            );
+          } else if (cue === 'origin_gate_open') {
+            this.progress.seenPowerActivation = true;
+            this.triggerCinematicShot(
+              'Subterranean Grid Restored · Origin Gate Unlocked',
+              'Full harmonic output surges from The Forgotten Sector into The Origin',
+              new THREE.Vector3(-19.0, 3.8, -41.5),
+              new THREE.Vector3(-5.0, 7.8, -38.0),
+              new THREE.Vector3(-12.0, 2.5, -43.0),
               new THREE.Vector3(0, 5.5, -55.0),
-              3.4
+              3.3
             );
           }
         },
@@ -630,13 +654,15 @@ export class GameEngine {
     this.scene.add(this.hemisphereLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffdfb0, 2.05);
-    this.sunLight.position.set(48, 52, 36);
+    this.sunLight.position.set(34, 54, -4);
+    this.sunLight.target.position.set(-14, 0, -40);
+    this.scene.add(this.sunLight.target);
     this.sunLight.castShadow = !this.isSoftwareGl && this.settings.shadowsEnabled;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 195;
-    const d = 80;
+    this.sunLight.shadow.camera.far = 210;
+    const d = 88;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -795,11 +821,20 @@ export class GameEngine {
     this.discoveredMapIds.clear();
     saved.discoveredMapIds.forEach((id) => this.discoveredMapIds.add(id));
     if (this.discoveredMapIds.size === 0) {
-      this.mapSystem.getInitialDiscoveryIds(saved.checkpoint === 'railway' ? 'level2' : saved.checkpoint === 'substation' ? 'level3' : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber' ? 'level4' : 'level1')
-        .forEach((id) => this.discoveredMapIds.add(id));
+      const initialLevel: LevelId =
+        saved.checkpoint === 'railway'
+          ? 'level2'
+          : saved.checkpoint === 'substation'
+            ? 'level3'
+            : saved.checkpoint === 'forgotten_sector' || saved.checkpoint === 'forgotten_terminal'
+              ? 'level4'
+              : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                ? 'level5'
+                : 'level1';
+      this.mapSystem.getInitialDiscoveryIds(initialLevel).forEach((id) => this.discoveredMapIds.add(id));
     }
     this.mapOpen = false;
-    // Ensure saves created prior to Level 1 exit / cinematic expansion behave seamlessly
+    // Ensure saves created prior to Level 1 exit / Level 4 Forgotten Sector expansion migrate safely
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
       this.progress.seenRailwayView = true;
@@ -807,8 +842,19 @@ export class GameEngine {
     if (this.progress.core1Placed || this.progress.core2Placed) {
       this.progress.seenSubstationView = true;
     }
+    if (this.progress.core2Placed) {
+      this.progress.forgottenSectorUnlocked = true;
+    }
     if (this.progress.enteredOriginChamber) {
+      this.progress.forgottenSectorCompleted = true;
+      this.progress.fsTerminalActivated = true;
+      this.progress.originGateOpened = true;
       this.progress.seenOriginGateView = true;
+    } else if (!this.progress.forgottenSectorCompleted) {
+      this.progress.originGateOpened = false;
+      if (saved.checkpoint === 'origin_gate') {
+        saved.checkpoint = this.progress.core2Placed ? 'forgotten_sector' : 'substation';
+      }
     }
     this.timeState = saved.timeState;
     this.world.setTimeState(this.timeState);
@@ -1382,8 +1428,14 @@ export class GameEngine {
     }
 
     let mood: Parameters<SoundEffects['startMusic']>[0];
-    if (this.currentLevelId === 'level4') {
+    if (this.currentLevelId === 'level5') {
       mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level4') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.fsMachineRestored
+          ? 'substation-powered'
+          : 'substation';
     } else if (this.currentLevelId === 'level3') {
       mood = this.timeState === 'past'
         ? 'past'
@@ -1573,8 +1625,7 @@ export class GameEngine {
     let best: MagneticObjectEntry | null = null;
     let bestDistSq = 3.8 * 3.8;
     for (const obj of this.storySystem.magneticObjects) {
-      if (obj.lockedToSocket) continue;
-      if (obj.id === 'core-2' && !this.progress.pulledPastValve) continue;
+      if (!this.storySystem.canPickUpMagneticObject(obj)) continue;
       const dSq = this.playerPos.distanceToSquared(obj.mesh.position);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
@@ -1928,9 +1979,23 @@ export class GameEngine {
     }
   }
 
+  private isInForgottenSectorBounds(): boolean {
+    const { x, y, z } = this.playerPos;
+    if (y < -0.45 && x <= -16.5 && z <= -19.5 && z >= -51.5) return true;
+    if (x <= -21.5 && z <= -23.0 && z >= -51.5) return true;
+    if (x <= -17.5 && z <= -37.5 && z >= -43.5) return true;
+    return false;
+  }
+
   private computeLevelId(): LevelId {
-    if (this.playerPos.z < -55.5) return 'level4';
-    if (this.playerPos.x < -15.5 && this.playerPos.z < -10.5 && this.playerPos.z > -26.0) {
+    if (this.isInForgottenSectorBounds()) return 'level4';
+    if (
+      this.playerPos.z < -55.5 ||
+      (this.progress.originGateOpened && this.playerPos.z < -43.5 && this.playerPos.x > -17.0)
+    ) {
+      return 'level5';
+    }
+    if (this.playerPos.x < -15.5 && this.playerPos.z < -10.5 && this.playerPos.z > -24.5) {
       return 'level3';
     }
     if (this.playerPos.z >= 11.4 && !this.progress.inspectedRailTerminal) {
@@ -1940,8 +2005,11 @@ export class GameEngine {
   }
 
   private getMapLevelId(): LevelId {
-    if (this.playerPos.z < -40) {
+    if (this.isInForgottenSectorBounds()) {
       return 'level4';
+    }
+    if (this.playerPos.z < -43.5 && this.playerPos.x > -17.5) {
+      return 'level5';
     }
     if (this.playerPos.x < -10 && this.playerPos.z > -26 && this.playerPos.z < -7.5) {
       return 'level3';
@@ -2182,7 +2250,6 @@ export class GameEngine {
       new THREE.BufferAttribute(pointPositions, 3).setUsage(THREE.DynamicDrawUsage)
     );
     pointGeometry.computeBoundingSphere();
-    pointGeometry.frustumCulled = false;
     geometries.push(pointGeometry);
     const pointMaterial = new THREE.PointsMaterial({
       color: 0xc3fbff,
@@ -2195,6 +2262,7 @@ export class GameEngine {
     });
     materials.push(pointMaterial);
     const points = new THREE.Points(pointGeometry, pointMaterial);
+    points.frustumCulled = false;
     group.add(points);
 
     const shardGeometry = new THREE.IcosahedronGeometry(0.055, 0);
@@ -2430,7 +2498,7 @@ export class GameEngine {
       return;
     }
 
-    const baseSky = this.currentLevelId === 'level4' ? _originSkyColor : _presentSkyColor;
+    const baseSky = this.currentLevelId === 'level5' ? _originSkyColor : _presentSkyColor;
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(baseSky).lerp(_pastSkyColor, this.chronoBlend);
     }
@@ -2793,10 +2861,17 @@ export class GameEngine {
       this.currentLevelId = detectedLevel;
       this.updateMusicMood();
       this.queueAreaDiscovery(detectedLevel);
-      if (detectedLevel === 'level3') {
+      if (detectedLevel === 'level3' && !this.progress.core2Placed) {
         this.checkpoint = 'substation';
         this.saveCurrentGame();
-      } else if (detectedLevel === 'level4') {
+      } else if (
+        detectedLevel === 'level4' &&
+        !this.progress.fsPowerTransferred &&
+        !this.progress.forgottenSectorCompleted
+      ) {
+        this.checkpoint = 'forgotten_sector';
+        this.saveCurrentGame();
+      } else if (detectedLevel === 'level5' && !this.progress.enteredOriginChamber) {
         this.checkpoint = 'origin_gate';
         this.saveCurrentGame();
       }
@@ -2862,6 +2937,79 @@ export class GameEngine {
           2.7
         );
       } else if (
+        this.currentLevelId === 'level4' &&
+        !this.progress.seenForgottenSectorView &&
+        this.playerPos.x < -24.5 &&
+        this.playerPos.z < -24.5 &&
+        this.playerPos.z > -30.5
+      ) {
+        this.progress.seenForgottenSectorView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Descent · Forgotten Sector',
+          'Subterranean maintenance decks sealed beneath Substation 02',
+          new THREE.Vector3(-23.0, 2.2, -27.5),
+          new THREE.Vector3(-28.5, 0.2, -27.5),
+          new THREE.Vector3(-36.5, -2.5, -27.5),
+          new THREE.Vector3(-44.0, -2.2, -27.5),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level4' &&
+        !this.progress.seenMachineHallView &&
+        this.playerPos.x < -56.5 &&
+        this.playerPos.z > -39.5 &&
+        this.playerPos.z < -20.5
+      ) {
+        this.progress.seenMachineHallView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Machine Hall',
+          'A severed assembly bay divided by an unbridged maintenance trench',
+          new THREE.Vector3(-56.8, -0.8, -25.0),
+          new THREE.Vector3(-59.5, 0.2, -29.5),
+          new THREE.Vector3(-64.9, -3.0, -31.0),
+          new THREE.Vector3(-72.5, -1.6, -28.0),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level4' &&
+        !this.progress.seenPowerTransferView &&
+        this.playerPos.z < -39.8 &&
+        this.playerPos.x < -51.0
+      ) {
+        this.progress.seenPowerTransferView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Power Transfer Chamber',
+          'High-voltage capacitor banks waiting for sequential shunt coupling',
+          new THREE.Vector3(-70.5, -0.8, -40.2),
+          new THREE.Vector3(-66.0, -0.4, -44.0),
+          new THREE.Vector3(-62.5, -2.6, -43.0),
+          new THREE.Vector3(-54.2, -2.4, -43.0),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level4' &&
+        !this.progress.seenForgottenTerminalView &&
+        this.playerPos.x > -50.2 &&
+        this.playerPos.x < -28.0 &&
+        this.playerPos.z < -35.5 &&
+        this.playerPos.z > -45.5 &&
+        this.playerPos.y < -1.5
+      ) {
+        this.progress.seenForgottenTerminalView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Forgotten Terminal',
+          'An ancient research link connecting Sector 04 back to The Origin',
+          new THREE.Vector3(-48.5, -1.2, -41.0),
+          new THREE.Vector3(-43.0, -0.6, -40.5),
+          new THREE.Vector3(-37.5, -1.8, -40.5),
+          new THREE.Vector3(-29.0, -1.4, -40.5),
+          2.6
+        );
+      } else if (
         !this.progress.seenOriginGateView &&
         this.playerPos.z < -38.5 &&
         Math.abs(this.playerPos.x) < 16.0
@@ -2880,7 +3028,7 @@ export class GameEngine {
           2.8
         );
       } else if (
-        this.currentLevelId === 'level4' &&
+        this.currentLevelId === 'level5' &&
         !this.progress.enteredOriginChamber &&
         this.playerPos.z < -91.5
       ) {
@@ -3061,7 +3209,7 @@ export class GameEngine {
           : obj.detail,
       objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
-      totalPuzzles: 4,
+      totalPuzzles: 8,
 
       pointerLocked: this.pointerLocked,
       hasInteractedOnce: this.hasInteractedOnce,

@@ -36,12 +36,25 @@ export function createInitialProgress(): QuestProgress {
     core1Placed: false,
     pulledPastValve: false,
     core2Placed: false,
+    forgottenSectorUnlocked: false,
+    fsPassageCleared: false,
+    fsPlatformPositioned: false,
+    fsMachineRestored: false,
+    fsTransferStep1: false,
+    fsPowerTransferred: false,
+    fsTerminalActivated: false,
+    forgottenSectorCompleted: false,
+    readForgottenSectorLog: false,
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
     seenRailwayView: false,
     seenSubstationView: false,
     seenPowerActivation: false,
+    seenForgottenSectorView: false,
+    seenMachineHallView: false,
+    seenPowerTransferView: false,
+    seenForgottenTerminalView: false,
     seenOriginGateView: false,
   };
 }
@@ -50,21 +63,26 @@ export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
   awakening: 'Level 1 · The Awakening',
   railway: 'Level 2 · The Forgotten Railway',
   substation: 'Level 3 · Substation 02',
-  origin_gate: 'Level 4 · Origin Viaduct',
-  origin_chamber: 'Level 4 · Central AI Chamber',
+  forgotten_sector: 'Level 4 · The Forgotten Sector',
+  forgotten_terminal: 'Level 4 · The Forgotten Terminal',
+  origin_gate: 'Level 5 · Origin Viaduct',
+  origin_chamber: 'Level 5 · Central AI Chamber',
 };
 
 export const LEVEL_LABELS: Record<LevelId, string> = {
   level1: 'Level 1 · The Awakening',
   level2: 'Level 2 · The Forgotten Railway',
   level3: 'Level 3 · Substation 02',
-  level4: 'Level 4 · The Origin',
+  level4: 'Level 4 · The Forgotten Sector',
+  level5: 'Level 5 · The Origin',
 };
 
 const CHECKPOINT_IDS: readonly string[] = [
   'awakening',
   'railway',
   'substation',
+  'forgotten_sector',
+  'forgotten_terminal',
   'origin_gate',
   'origin_chamber',
 ];
@@ -75,7 +93,9 @@ function isCheckpointId(value: unknown): value is CheckpointId {
 
 function inferCheckpoint(progress: QuestProgress): CheckpointId {
   if (progress.enteredOriginChamber) return 'origin_chamber';
-  if (progress.originGateOpened || progress.core2Placed) return 'origin_gate';
+  if (progress.originGateOpened || progress.forgottenSectorCompleted) return 'origin_gate';
+  if (progress.fsPowerTransferred || progress.fsTerminalActivated) return 'forgotten_terminal';
+  if (progress.forgottenSectorUnlocked || progress.core2Placed) return 'forgotten_sector';
   if (progress.core1Placed) return 'substation';
   if (progress.returnedToolToEngineer || progress.railwayOperational || progress.inspectedRailTerminal) {
     return 'railway';

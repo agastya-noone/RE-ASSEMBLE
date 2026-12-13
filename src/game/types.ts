@@ -52,11 +52,18 @@ export type GamePhase =
   | 'ending_cinematic'
   | 'campaign_complete';
 
-export type LevelId = 'level1' | 'level2' | 'level3' | 'level4';
+export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5';
 
 export type TimeState = 'present' | 'past';
 
-export type CheckpointId = 'awakening' | 'railway' | 'substation' | 'origin_gate' | 'origin_chamber';
+export type CheckpointId =
+  | 'awakening'
+  | 'railway'
+  | 'substation'
+  | 'forgotten_sector'
+  | 'forgotten_terminal'
+  | 'origin_gate'
+  | 'origin_chamber';
 
 export type TutorialStepId =
   | 'look'
@@ -104,12 +111,25 @@ export interface QuestProgress {
   core1Placed: boolean;
   pulledPastValve: boolean;
   core2Placed: boolean;
+  forgottenSectorUnlocked: boolean;
+  fsPassageCleared: boolean;
+  fsPlatformPositioned: boolean;
+  fsMachineRestored: boolean;
+  fsTransferStep1: boolean;
+  fsPowerTransferred: boolean;
+  fsTerminalActivated: boolean;
+  forgottenSectorCompleted: boolean;
+  readForgottenSectorLog: boolean;
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
   seenRailwayView: boolean;
   seenSubstationView: boolean;
   seenPowerActivation: boolean;
+  seenForgottenSectorView: boolean;
+  seenMachineHallView: boolean;
+  seenPowerTransferView: boolean;
+  seenForgottenTerminalView: boolean;
   seenOriginGateView: boolean;
 }
 

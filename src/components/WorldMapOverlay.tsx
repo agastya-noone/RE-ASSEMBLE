@@ -121,6 +121,49 @@ function AerialFeatures({ map }: { map: MapSnapshot }) {
     );
   }
 
+  if (map.level === 'level4') {
+    const fs = map.forgottenSector;
+    const entryApron = mapRect(map, -21, -27.5, 6, 5.4);
+    const descentRamp = mapRect(map, -30.5, -27.5, 13, 5.4);
+    const corridor = mapRect(map, -46.5, -27.5, 19, 6);
+    const machineHallEast = mapRect(map, -59.2, -30, 6.4, 19);
+    const chasmTrench = mapRect(map, -64.9, -30, 5.0, 19);
+    const machineHallWest = mapRect(map, -71.7, -30, 8.6, 19);
+    const deployedBridge = mapRect(map, -64.9, -31.0, 5.5, 4.0);
+    const drivePress = mapRect(map, -73.2, -28.0, 2.8, 3.6);
+    const powerChamber = mapRect(map, -62.5, -44.75, 23, 10.5);
+    const forgottenTerminalRoom = mapRect(map, -38.0, -40.25, 20, 9.5);
+    const terminalDais = point(-37.5, -40.5);
+    const ascentRamp = mapRect(map, -22.75, -40.5, 10.5, 5.0);
+    return (
+      <g aria-label="The Forgotten Sector subterranean layout">
+        <path d={mapPath(map, [[-18, -24.5], [-18, -27.5]])} fill="none" stroke="#40504b" strokeWidth={3.2 * scale} strokeLinecap="round" />
+        <path d={mapPath(map, [[-17.5, -40.5], [-11, -43.5]])} fill="none" stroke="#40504b" strokeWidth={3.0 * scale} strokeLinecap="round" />
+        <rect {...entryApron} fill="#35454a" stroke="#7c8b8d" strokeWidth={0.2 * scale} />
+        <rect {...descentRamp} fill="#2c3e45" stroke="#7c8b8d" strokeWidth={0.2 * scale} />
+        <rect {...corridor} fill={fs.passageCleared ? '#314c54' : '#293940'} stroke={fs.passageCleared ? '#6ee7ef' : '#7c8b8d'} strokeWidth={0.22 * scale} />
+        <rect {...machineHallEast} fill={fs.machineRestored ? '#314c54' : '#2b3b42'} stroke="#7f9195" strokeWidth={0.2 * scale} />
+        <rect {...chasmTrench} fill="#141e24" stroke="#465961" strokeWidth={0.18 * scale} />
+        <rect {...machineHallWest} fill={fs.machineRestored ? '#314c54' : '#2b3b42'} stroke="#7f9195" strokeWidth={0.2 * scale} />
+        {fs.platformPositioned ? (
+          <rect {...deployedBridge} fill="#255d69" stroke="#7ef7ff" strokeWidth={0.24 * scale} />
+        ) : (
+          <rect {...deployedBridge} fill="none" stroke="#f0aa53" strokeWidth={0.18 * scale} strokeDasharray={`${0.4 * scale} ${0.35 * scale}`} />
+        )}
+        <rect {...drivePress} rx={0.25 * scale} fill={fs.machineRestored ? '#1e6871' : '#4a585c'} stroke={fs.machineRestored ? '#7ef7ff' : '#9ca8a6'} strokeWidth={0.2 * scale} />
+        <rect {...powerChamber} fill={fs.powerTransferred ? '#2e4a54' : '#27373e'} stroke={fs.powerTransferred ? '#6ee7ef' : '#7f9195'} strokeWidth={0.2 * scale} />
+        <rect {...forgottenTerminalRoom} fill={fs.terminalActivated ? '#2b4f5a' : '#25363f'} stroke={fs.terminalActivated ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...ascentRamp} fill="#34484d" stroke={fs.terminalActivated ? '#7ef7ff' : '#7c8b8d'} strokeWidth={0.2 * scale} />
+        <circle cx={terminalDais.x} cy={terminalDais.y} r={2.3 * scale} fill={fs.terminalActivated ? '#1d6975' : '#20323a'} stroke={fs.terminalActivated ? '#84f7ff' : '#eab354'} strokeWidth={0.24 * scale} />
+        <text x={point(-34, -31.8).x} y={point(-34, -31.8).y} className="map-feature-label">THE DESCENT</text>
+        <text x={point(-52, -31.8).x} y={point(-52, -31.8).y} className="map-feature-label">CORRIDOR</text>
+        <text x={point(-75, -21.8).x} y={point(-75, -21.8).y} className="map-feature-label">MACHINE HALL</text>
+        <text x={point(-72, -49.2).x} y={point(-72, -49.2).y} className="map-feature-label">POWER TRANSFER</text>
+        <text x={point(-46.5, -46.2).x} y={point(-46.5, -46.2).y} className="map-feature-label">FORGOTTEN TERMINAL</text>
+      </g>
+    );
+  }
+
   const plaza = point(0, -52);
   const chamber = point(0, -104);
   const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);

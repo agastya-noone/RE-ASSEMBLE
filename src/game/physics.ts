@@ -2,38 +2,14 @@ import * as THREE from 'three';
 import type { BoxCollider, CylinderCollider } from './types';
 
 export const PLAYABLE_BOUNDS = {
-  minX: -52,
+  minX: -80,
   maxX: 52,
   minZ: -124,
   maxZ: 38,
-  abyssY: -5.5,
+  abyssY: -9.5,
 };
 
-/**
- * Deterministic ground height function shared by terrain mesh, prop placement,
- * player ground collision, and camera anti-clipping.
- */
-export function groundHeightAt(x: number, z: number): number {
-  const onNorthBridge = Math.abs(x) < 4.55 && z <= -57.5 && z >= -90.5;
-  const distChamber = Math.hypot(x, z + 104);
-  const onOriginChamber = distChamber <= 15.2;
-
-  if (onOriginChamber || onNorthBridge) {
-    return 0.22;
-  }
-
-  // Check if outside the main industrial plateau shelf -> drops into the chasm
-  const edgeX = Math.max(0, Math.abs(x) - 50);
-  const edgeSouth = Math.max(0, z - 36);
-  const edgeNorth = Math.max(0, -60 - z);
-
-  const dropDist = Math.max(edgeX, edgeSouth, edgeNorth);
-  if (dropDist > 0.001) {
-    // Smooth cliff drop into the outer industrial canyon
-    return -Math.min(18, dropDist * 2.1);
-  }
-
-  // Gentle organic terrain undulation
+function plateauHeightAt(x: number, z: number): number {
   let h =
     Math.sin(x * 0.065) * Math.cos(z * 0.055) * 0.32 +
     Math.sin(x * 0.14 + 1.2) * Math.sin(z * 0.12) * 0.14;
@@ -64,6 +40,128 @@ export function groundHeightAt(x: number, z: number): number {
   if (distRail < 3.6 && x > -46 && x < 44) {
     const railBlend = 1 - THREE.MathUtils.smoothstep(distRail, 1.5, 3.6);
     h += railBlend * 0.38;
+  }
+
+  return h;
+}
+
+/**
+ * Computes walkable height inside Level 4 (The Forgotten Sector), or null if outside its footprint.
+ */
+function forgottenSectorFloorHeight(x: number, z: number): number | null {
+  // Entry landing outside Descent Bulkhead (-24..-18, -30.2..-24.8)
+  if (x >= -24.0 && x <= -18.0 && z >= -30.2 && z <= -24.8) {
+    return 0.15;
+  }
+
+  // 1. The Descent sloping concrete ramp (-37..-24, -30.2..-24.8)
+  if (x >= -37.0 && x < -24.0 && z >= -30.2 && z <= -24.8) {
+    const t = THREE.MathUtils.clamp((-24.0 - x) / 13.0, 0, 1);
+    return THREE.MathUtils.lerp(0.15, -3.6, t);
+  }
+
+  // 2. Maintenance Corridor (-56..-37, -30.5..-24.5)
+  if (x >= -56.0 && x < -37.0 && z >= -30.5 && z <= -24.5) {
+    return -3.6;
+  }
+
+  // 3. The Machine Hall (-76..-56, -39.5..-20.5) with sunken chasm trench (-67.4..-62.4)
+  if (x >= -76.0 && x < -56.0 && z >= -39.5 && z <= -20.5) {
+    if (x > -67.4 && x < -62.4) {
+      return -11.0;
+    }
+    return -3.6;
+  }
+
+  // Machine Hall -> Power Transfer connecting gateway (-73.5..-67.4, -40.5..-39.5)
+  if (x >= -73.5 && x <= -67.4 && z >= -40.5 && z < -39.5) {
+    return -3.6;
+  }
+
+  // 4. Power Transfer Chamber (-74..-51, -50..-39.5)
+  if (x >= -74.0 && x <= -51.0 && z >= -50.0 && z <= -39.5) {
+    return -3.6;
+  }
+
+  // Power Transfer -> Forgotten Terminal passage (-51..-48, -44.2..-37.8)
+  if (x > -51.0 && x < -48.0 && z >= -44.2 && z <= -37.8) {
+    return -3.6;
+  }
+
+  // 5. The Forgotten Terminal Chamber (-48..-28, -45.0..-35.5)
+  if (x >= -48.0 && x <= -28.0 && z >= -45.0 && z <= -35.5) {
+    return -3.6;
+  }
+
+  // Terminal Ascent Ramp emerging near Origin Approach (-28..-17.5, -43.0..-38.0)
+  if (x > -28.0 && x <= -17.5 && z >= -43.0 && z <= -38.0) {
+    const t = THREE.MathUtils.clamp((x - -28.0) / 10.5, 0, 1);
+    const exitY = plateauHeightAt(-17.5, THREE.MathUtils.clamp(z, -43.0, -38.0));
+    return THREE.MathUtils.lerp(-3.6, exitY, t);
+  }
+
+  return null;
+}
+
+/**
+ * Distance outside the sunken Forgotten Sector plateau footprint (-50..-24) for smooth trench banks.
+ */
+function forgottenSectorExcavationMargin(x: number, z: number): number | null {
+  // Corridor/Descent excavation trench (-50..-25, -31..-24.6)
+  if (x >= -50.5 && x <= -24.5 && z >= -32.8 && z <= -24.2) {
+    const dz = Math.max(0, -30.2 - z, z - -24.8);
+    if (dz <= 2.4) return dz / 2.4;
+  }
+  // Forgotten Terminal + Ascent excavation trench (-50..-18, -46.8..-33.8)
+  if (x >= -50.5 && x <= -18.0 && z >= -46.8 && z <= -33.8) {
+    const dz = Math.max(0, -45.0 - z, z - -35.5);
+    if (dz <= 2.0) return dz / 2.0;
+  }
+  return null;
+}
+
+/**
+ * Deterministic ground height function shared by terrain mesh, prop placement,
+ * player ground collision, and camera anti-clipping.
+ */
+export function groundHeightAt(x: number, z: number): number {
+  const onNorthBridge = Math.abs(x) < 4.55 && z <= -57.5 && z >= -90.5;
+  const distChamber = Math.hypot(x, z + 104);
+  const onOriginChamber = distChamber <= 15.2;
+
+  if (onOriginChamber || onNorthBridge) {
+    return 0.22;
+  }
+
+  const sectorH = forgottenSectorFloorHeight(x, z);
+  if (sectorH !== null) {
+    return sectorH;
+  }
+
+  // Check if outside the main industrial plateau shelf -> drops into the chasm
+  const edgeX = Math.max(0, Math.abs(x) - 50);
+  const edgeSouth = Math.max(0, z - 36);
+  const edgeNorth = Math.max(0, -60 - z);
+
+  const dropDist = Math.max(edgeX, edgeSouth, edgeNorth);
+  if (dropDist > 0.001) {
+    // Smooth cliff drop into the outer industrial canyon
+    return -Math.min(18, dropDist * 2.1);
+  }
+
+  let h = plateauHeightAt(x, z);
+
+  // Carve smooth retaining banks into the plateau around the subterranean excavation so terrain never clips floors
+  const rimT = forgottenSectorExcavationMargin(x, z);
+  if (rimT !== null) {
+    const targetFloor =
+      x > -24.5 && z > -33
+        ? THREE.MathUtils.lerp(0.15, -3.6, THREE.MathUtils.clamp((-24.0 - x) / 13.0, 0, 1))
+        : x > -28.0 && z < -33
+          ? THREE.MathUtils.lerp(-3.6, plateauHeightAt(-17.5, -40.5), THREE.MathUtils.clamp((x - -28.0) / 10.5, 0, 1))
+          : -3.6;
+    const smooth = THREE.MathUtils.smoothstep(rimT, 0, 1);
+    h = THREE.MathUtils.lerp(targetFloor - 0.15, h, smooth);
   }
 
   return h;
