@@ -29,6 +29,7 @@ import type {
   LevelId,
   QuestProgress,
   SaveData,
+  ScanInspectionHudState,
   TimeState,
   TutorialHudState,
   TutorialStepId,
@@ -103,6 +104,13 @@ const ABILITY_UNLOCK_CINEMATICS = {
     announcementSubtitle: 'ENERGY PULSE',
     announcementBody: 'Your systems have evolved.',
   },
+  scanner: {
+    duration: 5.0,
+    announcementDuration: 3.0,
+    announcementTitle: 'NEW ABILITY UNLOCKED',
+    announcementSubtitle: 'TEMPORAL SCANNER',
+    announcementBody: 'Reveals echoes of damaged architecture.',
+  },
 } as const;
 type AbilityUnlockKey = keyof typeof ABILITY_UNLOCK_CINEMATICS;
 const MODEL_ASSET_TOTAL = Object.keys(MODEL_ASSET_MANIFEST).length;
@@ -161,8 +169,13 @@ const AREA_DISCOVERIES: Record<LevelId, { id: string; title: string; subtitle: s
     subtitle: 'Central Power Generation Facility',
   },
   level6: {
+    id: 'area-living-archive',
+    title: 'LEVEL 6 · THE LIVING ARCHIVE',
+    subtitle: 'Subterranean Research Repository',
+  },
+  level7: {
     id: 'area-the-origin',
-    title: 'LEVEL 6 · THE ORIGIN',
+    title: 'LEVEL 7 · THE ORIGIN',
     subtitle: 'Central AI Chamber',
   },
 };
@@ -190,6 +203,8 @@ const CHECKPOINT_SPAWNS: Record<
   forgotten_terminal: { x: -49.2, z: -41.0, yaw: Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
   power_surge: { x: 18.5, z: -43.5, yaw: Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
   reactor_chamber: { x: 78.5, z: -55.0, yaw: Math.PI, camYaw: 0 },
+  living_archive: { x: 34.0, z: -77.5, yaw: Math.PI, camYaw: 0 },
+  archive_core: { x: 30.5, z: -107.2, yaw: Math.PI, camYaw: 0 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -292,6 +307,7 @@ export class GameEngine {
   private chronoBlend = 0; // 0 = present, 1 = past
   private chronoCooldown = 0;
   private energyPulseCooldown = 0;
+  private temporalScannerCooldown = 0;
   private checkpoint: CheckpointId = 'awakening';
   private completedEndings: EndingChoice[] = [];
   private endingChoice: EndingChoice | null = null;
@@ -368,10 +384,18 @@ export class GameEngine {
   private pulseVfxTimer = 0;
   private readonly pulseVfxDuration = 0.78;
   private readonly pulseVfxOrigin = new THREE.Vector3();
+  private scanVfxGroup: THREE.Group | null = null;
+  private scanPrimaryRing: THREE.Mesh | null = null;
+  private scanSecondaryRing: THREE.Mesh | null = null;
+  private scanBurstPoints: THREE.Points | null = null;
+  private scanBurstPositions: Float32Array | null = null;
+  private scanVfxTimer = 0;
+  private readonly scanVfxDuration = 0.88;
   private endingCinematicTimer = 0;
 
   // Interaction & UI state
   private activeLog: { title: string; text: string } | null = null;
+  private activeScanInspection: ScanInspectionHudState | null = null;
   private logTimer = 0;
   private checkpointNotice: string | null = null;
   private checkpointNoticeTimer = 0;
@@ -470,6 +494,10 @@ export class GameEngine {
             this.progress.energyPulseUnlocked = true;
             this.sound.playEnergyPulseUnlock();
             this.triggerAbilityUnlockCinematic('pulse');
+          } else if (ability === 'scanner') {
+            this.progress.temporalScannerUnlocked = true;
+            this.sound.playTemporalScannerUnlock();
+            this.triggerAbilityUnlockCinematic('scanner');
           }
           this.saveCurrentGame();
           this.pushHudState(true);
@@ -494,6 +522,11 @@ export class GameEngine {
             cue === 'ps_network_restored' ||
             cue === 'ps_reactor_stabilized' ||
             cue === 'ps_observatory_powered' ||
+            cue === 'la_security_restored' ||
+            cue === 'la_storage_powered' ||
+            cue === 'la_memory_restored' ||
+            cue === 'la_experiment_restored' ||
+            cue === 'la_core_restored' ||
             cue === 'origin_gate_open'
           ) {
             this.triggerRobotAnimation('victory');
@@ -507,7 +540,12 @@ export class GameEngine {
             cue === 'ps_turbine_restored' ||
             cue === 'ps_network_restored' ||
             cue === 'ps_reactor_stabilized' ||
-            cue === 'ps_observatory_powered'
+            cue === 'ps_observatory_powered' ||
+            cue === 'la_security_restored' ||
+            cue === 'la_storage_powered' ||
+            cue === 'la_memory_restored' ||
+            cue === 'la_experiment_restored' ||
+            cue === 'la_core_restored'
           ) {
             this.updateMusicMood();
           }
@@ -593,14 +631,35 @@ export class GameEngine {
               new THREE.Vector3(57.2, 1.6, -61.5),
               2.8
             );
-          } else if (cue === 'ps_observatory_powered' || cue === 'origin_gate_open') {
+          } else if (cue === 'ps_observatory_powered') {
             this.progress.seenPowerActivation = true;
             this.triggerCinematicShot(
-              'Central Power Restored · Origin Gate Unlocked',
-              'Full harmonic output surges from The Control Observatory into The Origin',
-              new THREE.Vector3(36.0, 5.2, -64.0),
-              new THREE.Vector3(15.0, 7.4, -55.0),
-              new THREE.Vector3(31.5, 3.8, -64.0),
+              'Central Control Restored · The Living Archive Unlocked',
+              'Power surges north — step through the Observatory bulkhead into Level 6',
+              new THREE.Vector3(36.0, 5.2, -62.0),
+              new THREE.Vector3(34.0, 5.2, -71.0),
+              new THREE.Vector3(34.0, 4.2, -74.5),
+              new THREE.Vector3(34.0, 4.2, -82.0),
+              2.9
+            );
+          } else if (cue === 'la_core_restored') {
+            this.triggerCinematicShot(
+              'Main Archive Core Online',
+              'Scan Damaged Research Recording 09-Delta west of the Core',
+              new THREE.Vector3(36.5, 5.4, -96.5),
+              new THREE.Vector3(32.0, 5.0, -94.0),
+              new THREE.Vector3(30.5, 4.4, -100.0),
+              new THREE.Vector3(25.6, 3.8, -101.2),
+              2.7
+            );
+          } else if (cue === 'origin_gate_open') {
+            this.progress.seenPowerActivation = true;
+            this.triggerCinematicShot(
+              'Recording Reconstructed · Origin Gate Unlocked',
+              'Harmonic energy bridges from The Living Archive across the chasm into The Origin',
+              new THREE.Vector3(24.5, 6.2, -98.0),
+              new THREE.Vector3(12.0, 7.6, -72.0),
+              new THREE.Vector3(15.0, 5.8, -77.5),
               new THREE.Vector3(0, 5.5, -55.0),
               3.2
             );
@@ -710,6 +769,7 @@ export class GameEngine {
     this.robot.root.rotation.y = this.playerYaw;
     this.scene.add(this.robot.root);
     this.initEnergyPulseVfx();
+    this.initTemporalScanVfx();
 
     this.computeDesiredCamera(_currentLookTarget, _currentCamPos);
     this.camera.position.copy(_currentCamPos);
@@ -867,8 +927,11 @@ export class GameEngine {
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
+    this.temporalScannerCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
+    this.scanVfxTimer = 0;
+    if (this.scanVfxGroup) this.scanVfxGroup.visible = false;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
     this.activeCinematic = null;
@@ -878,6 +941,7 @@ export class GameEngine {
     this.endingCinematicTimer = 0;
     this.playTimeSeconds = 0;
     this.activeLog = null;
+    this.activeScanInspection = null;
     this.checkpointNotice = null;
     this.checkpointNoticeTimer = 0;
     this.carriedMagnetObj = null;
@@ -915,13 +979,15 @@ export class GameEngine {
               ? 'level4'
               : saved.checkpoint === 'power_surge' || saved.checkpoint === 'reactor_chamber'
                 ? 'level5'
-                : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                : saved.checkpoint === 'living_archive' || saved.checkpoint === 'archive_core'
                   ? 'level6'
-                  : 'level1';
+                  : saved.checkpoint === 'origin_gate' || saved.checkpoint === 'origin_chamber'
+                    ? 'level7'
+                    : 'level1';
       this.mapSystem.getInitialDiscoveryIds(initialLevel).forEach((id) => this.discoveredMapIds.add(id));
     }
     this.mapOpen = false;
-    // Ensure saves created prior to Level 4/5 expansions migrate safely
+    // Ensure saves created prior to Level 4/5/6 expansions migrate safely
     if (this.progress.inspectedRailTerminal || this.progress.railwayOperational) {
       this.progress.awakeningBridgeActivated = true;
       this.progress.seenRailwayView = true;
@@ -939,6 +1005,10 @@ export class GameEngine {
     if (this.progress.psReactorStabilized) {
       this.progress.energyPulseUnlocked = true;
     }
+    if (this.progress.psObservatoryPowered) {
+      this.progress.powerSurgeCompleted = true;
+      this.progress.laEntranceUnlocked = true;
+    }
     if (this.progress.enteredOriginChamber) {
       this.progress.forgottenSectorCompleted = true;
       this.progress.fsTerminalActivated = true;
@@ -947,16 +1017,22 @@ export class GameEngine {
       this.progress.energyPulseUnlocked = true;
       this.progress.psObservatoryPowered = true;
       this.progress.powerSurgeCompleted = true;
+      this.progress.laEntranceUnlocked = true;
+      this.progress.temporalScannerUnlocked = true;
+      this.progress.laRecordingReconstructed = true;
+      this.progress.livingArchiveCompleted = true;
       this.progress.originGateOpened = true;
       this.progress.seenOriginGateView = true;
-    } else if (!this.progress.powerSurgeCompleted) {
+    } else if (!this.progress.livingArchiveCompleted) {
       this.progress.originGateOpened = false;
       if (saved.checkpoint === 'origin_gate') {
-        saved.checkpoint = this.progress.psApproachUnlocked
-          ? 'power_surge'
-          : this.progress.core2Placed
-            ? 'forgotten_sector'
-            : 'substation';
+        saved.checkpoint = this.progress.laEntranceUnlocked
+          ? 'living_archive'
+          : this.progress.psApproachUnlocked
+            ? 'power_surge'
+            : this.progress.core2Placed
+              ? 'forgotten_sector'
+              : 'substation';
       }
     }
     this.timeState = saved.timeState;
@@ -964,8 +1040,12 @@ export class GameEngine {
     this.chronoBlend = this.timeState === 'past' ? 1 : 0;
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
+    this.temporalScannerCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
+    this.scanVfxTimer = 0;
+    if (this.scanVfxGroup) this.scanVfxGroup.visible = false;
+    this.activeScanInspection = null;
     this.checkpoint = saved.checkpoint;
     this.completedEndings = saved.completedEndings;
     this.playTimeSeconds = saved.playTimeSeconds;
@@ -1206,8 +1286,12 @@ export class GameEngine {
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
     this.energyPulseCooldown = 0;
+    this.temporalScannerCooldown = 0;
     this.pulseVfxTimer = 0;
     if (this.pulseVfxGroup) this.pulseVfxGroup.visible = false;
+    this.scanVfxTimer = 0;
+    if (this.scanVfxGroup) this.scanVfxGroup.visible = false;
+    this.activeScanInspection = null;
     this.checkpoint = 'awakening';
     this.currentLevelId = 'level1';
     this.queueAreaDiscovery('level1');
@@ -1475,6 +1559,40 @@ export class GameEngine {
     this.pushHudState(true);
   }
 
+  public activateTemporalScanner() {
+    if (
+      this.areaTransition ||
+      this.activeCinematic?.kind === 'abilityUnlock' ||
+      this.mapOpen ||
+      (this.phase !== 'tutorial' && this.phase !== 'gameplay')
+    ) return;
+    if (!this.progress.temporalScannerUnlocked || this.temporalScannerCooldown > 0) return;
+
+    this.temporalScannerCooldown = 1.2;
+    this.triggerRobotAnimation('scan');
+    this.triggerTemporalScanVfx(this.playerPos);
+    const inspection = this.storySystem.triggerTemporalScan(this.playerPos);
+    this.sound.playTemporalScanner(Boolean(inspection));
+    this.sound.vibrate('scan');
+    if (inspection) {
+      this.activeScanInspection = inspection;
+      this.saveCurrentGame();
+    } else {
+      this.showLog(
+        'Temporal Scanner Sweep',
+        'No damaged archive machinery or encrypted monuments nearby. Approach a target rig or crystal dais and scan again.',
+        3.6
+      );
+    }
+    this.pushHudState(true);
+  }
+
+  public dismissScanInspection() {
+    if (!this.activeScanInspection) return;
+    this.activeScanInspection = null;
+    this.pushHudState(true);
+  }
+
   public setTouchMove(right: number, forward: number) {
     if (this.areaTransition || this.activeCinematic?.kind === 'abilityUnlock') {
       this.touchMoveX = 0;
@@ -1536,6 +1654,7 @@ export class GameEngine {
 
   private enterEndingPhase() {
     this.dropCarriedObject(true);
+    this.activeScanInspection = null;
     this.exitPointerLock();
     this.clearKeys();
     this.phase = 'ending';
@@ -1556,8 +1675,16 @@ export class GameEngine {
     }
 
     let mood: Parameters<SoundEffects['startMusic']>[0];
-    if (this.currentLevelId === 'level6') {
+    if (this.currentLevelId === 'level7') {
       mood = this.timeState === 'past' ? 'past' : 'origin';
+    } else if (this.currentLevelId === 'level6') {
+      mood = this.timeState === 'past'
+        ? 'past'
+        : this.progress.laCorePowered
+          ? 'origin'
+          : this.progress.laStoragePowered
+            ? 'substation-powered'
+            : 'substation';
     } else if (this.currentLevelId === 'level5') {
       mood = this.timeState === 'past'
         ? 'past'
@@ -1783,7 +1910,43 @@ export class GameEngine {
 
     this.storySystem.syncObjectCollider(obj, false);
     this.storySystem.updateBlockadeCheck();
-    this.storySystem.checkSocketSnap(obj, this.playerPos);
+    const droppedSocket = this.storySystem.checkSocketSnap(obj, this.playerPos);
+    if (!resetHome && !droppedSocket) {
+      if (
+        obj.id === 'la-memory-node-beta' &&
+        Math.hypot(this.playerPos.x - 68.0, this.playerPos.z - -114.0) < 4.5
+      ) {
+        this.showLog(
+          'Incompatible Component · BETA',
+          'Fractured Resonator BETA is thermally destabilized and cannot synchronize with the Memory Matrix. Retrieve Harmonic Prism ALPHA instead.',
+          5.0
+        );
+      } else if (
+        obj.id === 'la-memory-node-alpha' &&
+        !this.progress.laMemoryScanned &&
+        Math.hypot(this.playerPos.x - 68.0, this.playerPos.z - -114.0) < 4.5
+      ) {
+        this.showLog(
+          'Temporal Calibration Needed',
+          this.isTouchUiActive()
+            ? 'Tap Scan beside the Memory Matrix first to inspect the historical echo before seating Harmonic Prism ALPHA.'
+            : 'Press [V] beside the Memory Matrix first to inspect the historical echo before seating Harmonic Prism ALPHA.',
+          5.0
+        );
+      } else if (
+        obj.id === 'la-exp-stabilizer' &&
+        !this.progress.laExperimentScanned &&
+        Math.hypot(this.playerPos.x - 36.5, this.playerPos.z - -122.0) < 4.5
+      ) {
+        this.showLog(
+          'Blueprint Scan Required',
+          this.isTouchUiActive()
+            ? 'Tap Scan beside the Chrono-Lattice Testbed first to expose its historical assembly points.'
+            : 'Press [V] beside the Chrono-Lattice Testbed first to expose its historical assembly points.',
+          5.0
+        );
+      }
+    }
     this.sound.playMagnetGrab(false);
     this.saveCurrentGame();
   }
@@ -2048,6 +2211,8 @@ export class GameEngine {
           this.triggerMagneticArm();
         } else if (e.code === 'KeyQ') {
           this.activateEnergyPulse();
+        } else if (e.code === 'KeyV') {
+          this.activateTemporalScanner();
         }
       }
     }
@@ -2179,8 +2344,14 @@ export class GameEngine {
     return false;
   }
 
+  private isInLivingArchiveBounds(): boolean {
+    const { x, y, z } = this.playerPos;
+    return y >= 1.8 && x >= 20.0 && x <= 85.5 && z >= -135.5 && z <= -74.45;
+  }
+
   private computeLevelId(): LevelId {
     if (this.isInForgottenSectorBounds()) return 'level4';
+    if (this.isInLivingArchiveBounds()) return 'level6';
     if (this.isInPowerSurgeBounds()) return 'level5';
     if (
       this.playerPos.z < -55.5 ||
@@ -2189,7 +2360,7 @@ export class GameEngine {
         this.playerPos.x > -17.0 &&
         this.playerPos.x < 9.0)
     ) {
-      return 'level6';
+      return 'level7';
     }
     if (this.playerPos.x < -15.5 && this.playerPos.z < -10.5 && this.playerPos.z > -24.5) {
       return 'level3';
@@ -2204,11 +2375,14 @@ export class GameEngine {
     if (this.isInForgottenSectorBounds()) {
       return 'level4';
     }
+    if (this.isInLivingArchiveBounds()) {
+      return 'level6';
+    }
     if (this.isInPowerSurgeBounds()) {
       return 'level5';
     }
     if (this.playerPos.z < -43.5 && this.playerPos.x > -17.5 && this.playerPos.x < 9.0) {
-      return 'level6';
+      return 'level7';
     }
     if (this.playerPos.x < -10 && this.playerPos.z > -26 && this.playerPos.z < -7.5) {
       return 'level3';
@@ -2388,8 +2562,8 @@ export class GameEngine {
     const toPos = fromPos
       .clone()
       .sub(focus)
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), ability === 'pulse' ? -0.18 : 0.16)
-      .multiplyScalar(ability === 'pulse' ? 0.56 : 0.62)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), ability === 'pulse' || ability === 'scanner' ? -0.18 : 0.16)
+      .multiplyScalar(ability === 'pulse' || ability === 'scanner' ? 0.56 : 0.62)
       .add(focus);
     toPos.y = Math.max(toPos.y, focus.y + 0.45);
 
@@ -2403,7 +2577,7 @@ export class GameEngine {
       this.robot.triggerInteractPulse();
       this.robot.setUnlockChargeBoost(0);
     }
-    this.triggerRobotAnimation(ability === 'pulse' ? 'interaction' : 'magnet');
+    this.triggerRobotAnimation(ability === 'scanner' ? 'scan' : ability === 'pulse' ? 'interaction' : 'magnet');
     this.activeCinematic = {
       kind: 'abilityUnlock',
       ability,
@@ -2422,17 +2596,23 @@ export class GameEngine {
 
   private createMagnetAwakeningEffect(ability: AbilityUnlockKey): MagnetAwakeningEffect {
     const group = new THREE.Group();
-    group.name = ability === 'pulse' ? 'EnergyPulseAwakeningEffect' : 'MagneticAbilityAwakeningEffect';
+    group.name =
+      ability === 'pulse'
+        ? 'EnergyPulseAwakeningEffect'
+        : ability === 'scanner'
+          ? 'TemporalScannerAwakeningEffect'
+          : 'MagneticAbilityAwakeningEffect';
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const rings: THREE.Mesh[] = [];
 
     for (let i = 0; i < 2; i++) {
-      const geometry = new THREE.TorusGeometry(ability === 'pulse' ? 0.85 : 0.72, ability === 'pulse' ? 0.028 : 0.018, 8, 48);
-      if (i === 0 || ability === 'pulse') geometry.rotateX(-Math.PI / 2);
+      const wide = ability === 'pulse' || ability === 'scanner';
+      const geometry = new THREE.TorusGeometry(wide ? 0.85 : 0.72, wide ? 0.026 : 0.018, 8, 48);
+      if (i === 0 || wide) geometry.rotateX(-Math.PI / 2);
       geometries.push(geometry);
       const material = new THREE.MeshBasicMaterial({
-        color: i === 0 ? 0x5df4ff : 0x258bff,
+        color: ability === 'scanner' ? (i === 0 ? 0x67f5ff : 0x38bdf8) : i === 0 ? 0x5df4ff : 0x258bff,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -2440,13 +2620,13 @@ export class GameEngine {
       });
       materials.push(material);
       const ring = new THREE.Mesh(geometry, material);
-      ring.position.y = ability === 'pulse' ? 0.48 + i * 0.35 : i === 0 ? 0.06 : 0.9;
+      ring.position.y = wide ? 0.48 + i * 0.42 : i === 0 ? 0.06 : 0.9;
       ring.rotation.y = i * 0.45;
       group.add(ring);
       rings.push(ring);
     }
 
-    const particleCount = ability === 'pulse' ? 28 : 18;
+    const particleCount = ability === 'pulse' || ability === 'scanner' ? 28 : 18;
     const pointPositions = new Float32Array(particleCount * 3);
     const pointGeometry = new THREE.BufferGeometry();
     pointGeometry.setAttribute(
@@ -2556,6 +2736,43 @@ export class GameEngine {
   private updateMagnetAwakeningEffect(ability: AbilityUnlockKey, elapsed: number, dt: number) {
     const effect = this.magnetAwakeningEffect;
     if (!effect) return;
+
+    if (ability === 'scanner') {
+      const scanWave = THREE.MathUtils.clamp(elapsed / 2.2, 0, 1);
+      const sweepElapsed = Math.max(0, elapsed - 1.9);
+      const sweepProgress = THREE.MathUtils.clamp(sweepElapsed / 2.6, 0, 1);
+      if (this.robot instanceof RobotCharacter) {
+        this.robot.setUnlockChargeBoost(Math.sin(scanWave * Math.PI * 0.5) * (1 - sweepProgress * 0.45));
+      }
+      if (elapsed >= 2.15 && !this.pulseUnlockBurstFired) {
+        this.pulseUnlockBurstFired = true;
+        this.triggerRobotAnimation('scan');
+        this.sound.playTemporalScanner(true);
+        this.sound.vibrate('scan');
+      }
+      effect.rings.forEach((ring, index) => {
+        const ringU = THREE.MathUtils.clamp((sweepElapsed - index * 0.25) / 2.0, 0, 1);
+        const material = ring.material as THREE.MeshBasicMaterial;
+        material.opacity = elapsed >= 1.9 ? Math.sin(ringU * Math.PI) * 0.85 : 0;
+        ring.scale.setScalar(0.35 + ringU * (index === 0 ? 5.2 : 3.8));
+        ring.position.y = 0.25 + Math.sin(elapsed * 2.2 + index) * 0.55 + 0.65;
+      });
+      const particleMaterial = effect.points.material as THREE.PointsMaterial;
+      particleMaterial.opacity =
+        THREE.MathUtils.smoothstep(elapsed / 0.35, 0, 1) *
+        (1 - THREE.MathUtils.smoothstep((elapsed - 4.3) / 0.6, 0, 1)) *
+        0.88;
+      const count = effect.pointPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + elapsed * 1.4;
+        const r = elapsed < 1.9 ? 0.72 : 0.72 + sweepProgress * 4.4;
+        effect.pointPositions[i * 3] = Math.cos(angle) * r;
+        effect.pointPositions[i * 3 + 1] = 0.5 + (i % 5) * 0.22;
+        effect.pointPositions[i * 3 + 2] = Math.sin(angle) * r;
+      }
+      (effect.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      return;
+    }
 
     if (ability === 'pulse') {
       const chargePhase = THREE.MathUtils.clamp(elapsed / 2.65, 0, 1);
@@ -2823,6 +3040,122 @@ export class GameEngine {
     this.pulseBurstPositions = null;
   }
 
+  private initTemporalScanVfx() {
+    const group = new THREE.Group();
+    group.name = 'TemporalScannerLiveVfx';
+    group.visible = false;
+
+    const primaryGeo = new THREE.RingGeometry(0.85, 1.0, 48);
+    primaryGeo.rotateX(-Math.PI / 2);
+    const primaryMat = new THREE.MeshBasicMaterial({
+      color: 0x38f2ff,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const primaryRing = new THREE.Mesh(primaryGeo, primaryMat);
+    primaryRing.position.y = 0.35;
+    group.add(primaryRing);
+
+    const secondaryGeo = new THREE.TorusGeometry(0.95, 0.025, 8, 48);
+    secondaryGeo.rotateX(-Math.PI / 2);
+    const secondaryMat = new THREE.MeshBasicMaterial({
+      color: 0x93f5ff,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const secondaryRing = new THREE.Mesh(secondaryGeo, secondaryMat);
+    secondaryRing.position.y = 1.05;
+    group.add(secondaryRing);
+
+    const ptCount = 24;
+    const ptPositions = new Float32Array(ptCount * 3);
+    const ptGeo = new THREE.BufferGeometry();
+    ptGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(ptPositions, 3).setUsage(THREE.DynamicDrawUsage)
+    );
+    const ptMat = new THREE.PointsMaterial({
+      color: 0xbef9ff,
+      size: 0.075,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    const ptPoints = new THREE.Points(ptGeo, ptMat);
+    ptPoints.frustumCulled = false;
+    group.add(ptPoints);
+
+    this.scene.add(group);
+    this.scanVfxGroup = group;
+    this.scanPrimaryRing = primaryRing;
+    this.scanSecondaryRing = secondaryRing;
+    this.scanBurstPoints = ptPoints;
+    this.scanBurstPositions = ptPositions;
+  }
+
+  private triggerTemporalScanVfx(origin: THREE.Vector3) {
+    if (!this.scanVfxGroup) return;
+    this.scanVfxGroup.position.copy(origin);
+    this.scanVfxGroup.visible = true;
+    this.scanVfxTimer = this.scanVfxDuration;
+  }
+
+  private updateTemporalScanVfx(dt: number) {
+    if (!this.scanVfxGroup || this.scanVfxTimer <= 0) return;
+    this.scanVfxTimer = Math.max(0, this.scanVfxTimer - dt);
+    const u = 1 - this.scanVfxTimer / this.scanVfxDuration;
+    if (this.scanVfxTimer <= 0) {
+      this.scanVfxGroup.visible = false;
+      return;
+    }
+
+    const fade = (1 - u) * Math.min(1, u * 6);
+    if (this.scanPrimaryRing) {
+      this.scanPrimaryRing.scale.setScalar(0.5 + u * 7.6);
+      (this.scanPrimaryRing.material as THREE.MeshBasicMaterial).opacity = fade * 0.78;
+    }
+    if (this.scanSecondaryRing) {
+      this.scanSecondaryRing.scale.setScalar(0.45 + u * 6.5);
+      this.scanSecondaryRing.position.y = 0.45 + u * 1.35;
+      (this.scanSecondaryRing.material as THREE.MeshBasicMaterial).opacity = fade * 0.72;
+    }
+    if (this.scanBurstPoints && this.scanBurstPositions) {
+      const count = this.scanBurstPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 - u * 1.1;
+        const r = 0.45 + u * 7.2;
+        this.scanBurstPositions[i * 3] = Math.cos(ang) * r;
+        this.scanBurstPositions[i * 3 + 1] = 0.4 + (i % 4) * 0.3 + Math.sin(u * Math.PI) * 0.4;
+        this.scanBurstPositions[i * 3 + 2] = Math.sin(ang) * r;
+      }
+      (this.scanBurstPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.scanBurstPoints.material as THREE.PointsMaterial).opacity = fade * 0.9;
+    }
+  }
+
+  private disposeTemporalScanVfx() {
+    if (!this.scanVfxGroup) return;
+    this.scanVfxGroup.removeFromParent();
+    this.scanPrimaryRing?.geometry.dispose();
+    (this.scanPrimaryRing?.material as THREE.Material | undefined)?.dispose();
+    this.scanSecondaryRing?.geometry.dispose();
+    (this.scanSecondaryRing?.material as THREE.Material | undefined)?.dispose();
+    this.scanBurstPoints?.geometry.dispose();
+    (this.scanBurstPoints?.material as THREE.Material | undefined)?.dispose();
+    this.scanVfxGroup = null;
+    this.scanPrimaryRing = null;
+    this.scanSecondaryRing = null;
+    this.scanBurstPoints = null;
+    this.scanBurstPositions = null;
+  }
+
   private startNextQueuedCinematicShot() {
     const queuedShot = this.pendingCinematicShots.shift();
     if (!queuedShot) {
@@ -2878,7 +3211,9 @@ export class GameEngine {
     }
 
     const baseSky =
-      this.currentLevelId === 'level6' || this.currentLevelId === 'level5'
+      this.currentLevelId === 'level7' ||
+      this.currentLevelId === 'level6' ||
+      this.currentLevelId === 'level5'
         ? _originSkyColor
         : _presentSkyColor;
     if (this.scene.background instanceof THREE.Color) {
@@ -3045,7 +3380,11 @@ export class GameEngine {
     if (this.energyPulseCooldown > 0) {
       this.energyPulseCooldown = Math.max(0, this.energyPulseCooldown - dt);
     }
+    if (this.temporalScannerCooldown > 0) {
+      this.temporalScannerCooldown = Math.max(0, this.temporalScannerCooldown - dt);
+    }
     this.updateEnergyPulseVfx(dt);
+    this.updateTemporalScanVfx(dt);
 
     this.updateAtmosphere(dt);
 
@@ -3258,6 +3597,7 @@ export class GameEngine {
     const detectedLevel = this.computeLevelId();
     if (detectedLevel !== this.currentLevelId) {
       this.currentLevelId = detectedLevel;
+      this.activeScanInspection = null;
       this.updateMusicMood();
       this.queueAreaDiscovery(detectedLevel);
       if (detectedLevel === 'level3' && !this.progress.core2Placed) {
@@ -3277,7 +3617,14 @@ export class GameEngine {
       ) {
         this.checkpoint = 'power_surge';
         this.saveCurrentGame();
-      } else if (detectedLevel === 'level6' && !this.progress.enteredOriginChamber) {
+      } else if (
+        detectedLevel === 'level6' &&
+        !this.progress.laExperimentRestored &&
+        !this.progress.livingArchiveCompleted
+      ) {
+        this.checkpoint = 'living_archive';
+        this.saveCurrentGame();
+      } else if (detectedLevel === 'level7' && !this.progress.enteredOriginChamber) {
         this.checkpoint = 'origin_gate';
         this.saveCurrentGame();
       }
@@ -3504,6 +3851,91 @@ export class GameEngine {
           2.7
         );
       } else if (
+        this.currentLevelId === 'level6' &&
+        !this.progress.seenLaEntranceView &&
+        this.playerPos.z <= -76.2
+      ) {
+        this.progress.seenLaEntranceView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Level 6 · The Living Archive',
+          'A dormant research vault preserving the facility’s pre-disaster truth',
+          new THREE.Vector3(34.0, 5.2, -74.5),
+          new THREE.Vector3(34.0, 6.0, -79.0),
+          new THREE.Vector3(34.0, 4.2, -83.0),
+          new THREE.Vector3(36.8, 4.0, -85.5),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level6' &&
+        !this.progress.seenLaVaultView &&
+        this.playerPos.x >= 45.0 &&
+        this.playerPos.z >= -102.0
+      ) {
+        this.progress.seenLaVaultView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Data Storage Vault',
+          'Row upon row of dark archival servers wait for cryo-bus restoration',
+          new THREE.Vector3(44.5, 5.0, -86.0),
+          new THREE.Vector3(52.0, 5.8, -88.0),
+          new THREE.Vector3(58.0, 4.2, -91.0),
+          new THREE.Vector3(59.5, 3.8, -94.5),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level6' &&
+        !this.progress.seenLaMemoryView &&
+        this.playerPos.z <= -103.5 &&
+        this.playerPos.x >= 52.0
+      ) {
+        this.progress.seenLaMemoryView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Memory Chamber',
+          'Synchronize the Temporal Scanner to read echoes of damaged hardware',
+          new THREE.Vector3(60.0, 5.0, -103.5),
+          new THREE.Vector3(63.5, 5.8, -108.0),
+          new THREE.Vector3(68.0, 4.2, -114.0),
+          new THREE.Vector3(68.0, 4.5, -116.0),
+          2.7
+        );
+      } else if (
+        this.currentLevelId === 'level6' &&
+        !this.progress.seenLaExperimentView &&
+        this.playerPos.x <= 50.5 &&
+        this.playerPos.z <= -110.5
+      ) {
+        this.progress.seenLaExperimentView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'Experimental Records',
+          'Chrono-Lattice containment bays overlooking The Origin chasm',
+          new THREE.Vector3(50.5, 5.2, -119.0),
+          new THREE.Vector3(43.5, 5.8, -120.5),
+          new THREE.Vector3(36.5, 4.2, -122.0),
+          new THREE.Vector3(24.0, 4.8, -120.0),
+          2.6
+        );
+      } else if (
+        this.currentLevelId === 'level6' &&
+        !this.progress.seenLaCoreView &&
+        this.playerPos.x <= 40.5 &&
+        this.playerPos.z >= -109.2 &&
+        this.playerPos.z <= -90.5
+      ) {
+        this.progress.seenLaCoreView = true;
+        this.saveCurrentGame();
+        this.triggerCinematicShot(
+          'The Archive Core',
+          'Restore the Archive Core and scan the damaged research recording beyond the glass',
+          new THREE.Vector3(30.5, 5.4, -108.5),
+          new THREE.Vector3(32.5, 5.8, -104.5),
+          new THREE.Vector3(30.5, 4.8, -100.0),
+          new THREE.Vector3(10.0, 5.5, -102.0),
+          2.7
+        );
+      } else if (
         !this.progress.seenOriginGateView &&
         this.playerPos.z < -38.5 &&
         Math.abs(this.playerPos.x) < 16.0
@@ -3522,7 +3954,7 @@ export class GameEngine {
           2.8
         );
       } else if (
-        this.currentLevelId === 'level6' &&
+        this.currentLevelId === 'level7' &&
         !this.progress.enteredOriginChamber &&
         this.playerPos.z < -91.5
       ) {
@@ -3692,6 +4124,8 @@ export class GameEngine {
       magneticArmUnlocked: this.progress.magneticArmUnlocked,
       energyPulseUnlocked: this.progress.energyPulseUnlocked,
       energyPulseCooldown: this.energyPulseCooldown,
+      temporalScannerUnlocked: this.progress.temporalScannerUnlocked,
+      temporalScannerCooldown: this.temporalScannerCooldown,
       carryingMagnetObject: this.carriedMagnetObj?.label ?? null,
       nearbyMagnetTarget: this.nearbyMagnetObj?.label ?? null,
 
@@ -3705,7 +4139,7 @@ export class GameEngine {
           : obj.detail,
       objectiveDirectionDegrees,
       puzzlesSolved: obj.puzzlesSolved,
-      totalPuzzles: 12,
+      totalPuzzles: 17,
 
       pointerLocked: this.pointerLocked,
       hasInteractedOnce: this.hasInteractedOnce,
@@ -3719,6 +4153,7 @@ export class GameEngine {
           }
         : null,
       activeLog: this.activeLog,
+      activeScanInspection: this.activeScanInspection,
       discoveredCount,
       totalInteractables: this.allInteractables.length,
       endingChoice: this.endingChoice,
@@ -3825,6 +4260,7 @@ export class GameEngine {
     this.timer.dispose();
     this.sound.dispose();
     this.disposeEnergyPulseVfx();
+    this.disposeTemporalScanVfx();
     this.robot.dispose();
     this.storySystem.dispose();
     this.world.dispose();

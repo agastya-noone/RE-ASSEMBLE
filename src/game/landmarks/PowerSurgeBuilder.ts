@@ -368,8 +368,10 @@ export function buildPowerSurgeArchitecture(
   addBox('ps-obs-floor', 34.0, OBS_Y - 0.35, -66.0, 24.4, 0.7, 16.4, mats.concreteWeathered, false);
   addBox('ps-obs-plinth', 34.0, 1.15, -66.0, 23.6, 2.3, 15.6, mats.concreteDark, false);
 
-  // Observatory Walls (North, South, East leaving ramp opening, West leaving return ramp opening)
-  addBox('ps-obs-wall-n', 34.0, OBS_Y + 2.6, -74.45, 24.8, 5.4, 0.9, mats.concreteDark, true);
+  // Observatory Walls (North gateway x = 30.5..37.5 -> Level 6 Living Archive, South, East ramp, West return ramp)
+  addBox('ps-obs-wall-nw', 26.05, OBS_Y + 2.6, -74.45, 8.9, 5.4, 0.9, mats.concreteDark, true);
+  addBox('ps-obs-wall-ne', 41.95, OBS_Y + 2.6, -74.45, 8.9, 5.4, 0.9, mats.concreteDark, true);
+  addBox('ps-obs-lintel-n', 34.0, OBS_Y + 5.15, -74.45, 8.2, 1.0, 1.05, mats.steelDark, false);
   addBox('ps-obs-wall-s', 34.0, OBS_Y + 2.6, -57.55, 24.8, 5.4, 0.9, mats.concreteDark, true);
   addBox('ps-obs-wall-en', 46.0, OBS_Y + 2.6, -71.0, 0.9, 5.4, 7.6, mats.concreteDark, true);
   addBox('ps-obs-wall-es', 46.0, OBS_Y + 2.6, -59.0, 0.9, 5.4, 3.2, mats.concreteDark, true);

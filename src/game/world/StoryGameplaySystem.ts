@@ -7,6 +7,7 @@ import type {
   EndingChoice,
   InteractableTarget,
   QuestProgress,
+  ScanInspectionHudState,
   TimeState,
 } from '../types';
 
@@ -41,9 +42,22 @@ export interface EnergyPulseTarget {
   onIncompatibleHint?: () => void;
 }
 
+export interface TemporalScanTarget {
+  id: string;
+  title: string;
+  era: string;
+  position: THREE.Vector3;
+  range: number;
+  ghostGroup: THREE.Group;
+  isAvailable: () => boolean;
+  isResolved: () => boolean;
+  getInspection: () => ScanInspectionHudState;
+  onScan: () => void;
+}
+
 export interface GameplayCallbacks {
   onStoryEvent: (title: string, description: string) => void;
-  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse') => void;
+  onUnlockAbility: (ability: 'chrono' | 'magnetic' | 'pulse' | 'scanner') => void;
   onCheckpointReached: (checkpoint: CheckpointId) => void;
   onMilestoneCue: (
     cue:
@@ -57,6 +71,11 @@ export interface GameplayCallbacks {
       | 'ps_network_restored'
       | 'ps_reactor_stabilized'
       | 'ps_observatory_powered'
+      | 'la_security_restored'
+      | 'la_storage_powered'
+      | 'la_memory_restored'
+      | 'la_experiment_restored'
+      | 'la_core_restored'
       | 'origin_gate_open'
   ) => void;
   onTriggerEnding: () => void;
@@ -108,6 +127,7 @@ export class StoryGameplaySystem {
   public readonly magneticObjects: MagneticObjectEntry[] = [];
   public readonly magneticSockets: MagneticSocketEntry[] = [];
   public readonly pulseTargets: EnergyPulseTarget[] = [];
+  public readonly scanTargets: TemporalScanTarget[] = [];
   public readonly interactables: InteractableTarget[] = [];
 
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -180,6 +200,34 @@ export class StoryGameplaySystem {
   private readonly psObsExitDoorMesh: THREE.Mesh;
   private readonly psOriginFeederBeam: THREE.Mesh;
 
+  // Level 6: The Living Archive dynamic props, doors & independent restoration layers
+  private readonly laEntranceDoorMesh: THREE.Mesh;
+  private readonly laSecurityLightMat: THREE.MeshStandardMaterial;
+  private readonly laSecurityPulseMat: THREE.MeshStandardMaterial;
+  private readonly laVaultDoorMesh: THREE.Mesh;
+  private readonly laStorageLightMat: THREE.MeshStandardMaterial;
+  private readonly laStoragePulseMat: THREE.MeshStandardMaterial;
+  private readonly laStorageConduitsGroup = new THREE.Group();
+  private readonly laVaultExitDoorMesh: THREE.Mesh;
+  private readonly laScannerCradleMat: THREE.MeshStandardMaterial;
+  private readonly laMemoryGhostGroup = new THREE.Group();
+  private readonly laMemoryHologramGroup = new THREE.Group();
+  private readonly laMemoryLightMat: THREE.MeshStandardMaterial;
+  private readonly laMemoryExitDoorMesh: THREE.Mesh;
+  private readonly laExperimentGhostGroup = new THREE.Group();
+  private readonly laExperimentRotorGroup = new THREE.Group();
+  private readonly laExperimentLightMat: THREE.MeshStandardMaterial;
+  private readonly laExperimentPulseMat: THREE.MeshStandardMaterial;
+  private readonly laExperimentExitDoorMesh: THREE.Mesh;
+  private readonly laCoreOrb: THREE.Mesh;
+  private readonly laCoreRing1: THREE.Mesh;
+  private readonly laCoreRing2: THREE.Mesh;
+  private readonly laCoreLightMat: THREE.MeshStandardMaterial;
+  private readonly laCorePulseMat: THREE.MeshStandardMaterial;
+  private readonly laRecordingGhostGroup = new THREE.Group();
+  private readonly laCoreReturnDoorMesh: THREE.Mesh;
+  private readonly laOriginBridgeBeam: THREE.Mesh;
+
   // Dynamic colliders toggled by timeline / puzzles
   private readonly level1ExitCollider: BoxCollider;
   private readonly railBridgeCollider: BoxCollider;
@@ -199,6 +247,12 @@ export class StoryGameplaySystem {
   private readonly psNetworkExitDoorCollider: BoxCollider;
   private readonly psReactorExitDoorCollider: BoxCollider;
   private readonly psObsExitDoorCollider: BoxCollider;
+  private readonly laEntranceDoorCollider: BoxCollider;
+  private readonly laVaultDoorCollider: BoxCollider;
+  private readonly laVaultExitDoorCollider: BoxCollider;
+  private readonly laMemoryExitDoorCollider: BoxCollider;
+  private readonly laExperimentExitDoorCollider: BoxCollider;
+  private readonly laCoreReturnDoorCollider: BoxCollider;
 
   // Origin door references found from scene world group
   private doorLeft: THREE.Object3D | null = null;
@@ -2033,14 +2087,14 @@ export class StoryGameplaySystem {
       onPulse: () => {
         this.progress.psObservatoryPowered = true;
         this.progress.powerSurgeCompleted = true;
-        this.progress.originGateOpened = true;
-        this.callbacks.onCheckpointReached('origin_gate');
+        this.progress.laEntranceUnlocked = true;
+        this.callbacks.onCheckpointReached('living_archive');
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onElectricalSurgeSound?.();
         this.callbacks.onMilestoneCue('ps_observatory_powered');
         this.callbacks.onStoryEvent(
-          'Central Power Facility Online · Origin Gate Unlocked!',
-          'Full harmonic power surges from the Observatory Spire into The Origin Access Gate! Take the west Observatory ramp down onto Origin Plaza to enter Level 6: The Origin.'
+          'Central Power Facility Online · Living Archive Unsealed!',
+          'Observatory telemetry unseals a buried research wing beyond the north gateway! Proceed north from The Control Observatory into Level 6: The Living Archive.'
         );
         this.syncWorldToProgress();
       },
@@ -2086,7 +2140,702 @@ export class StoryGameplaySystem {
     }
 
     // =========================================================================
-    // 8. LEVEL 6: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
+    // 8. LEVEL 6: THE LIVING ARCHIVE — TEMPORAL SCANNER + 5 CONNECTED CHAMBERS
+    // =========================================================================
+    const LA_Y = 2.65;
+
+    const laHoloGhostMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6ef3ff,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 1.55,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.2,
+        depthWrite: false,
+      })
+    );
+    const laHoloWireMat = trackMat(
+      new THREE.LineBasicMaterial({
+        color: 0x9cf8ff,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    const laGhostOutline = (geo: THREE.BufferGeometry): THREE.Group => {
+      const wrap = new THREE.Group();
+      const fill = new THREE.Mesh(geo, laHoloGhostMat);
+      const edges = new THREE.LineSegments(track(new THREE.EdgesGeometry(geo)), laHoloWireMat);
+      wrap.add(fill, edges);
+      return wrap;
+    };
+
+    // Level 6 Entrance Door (Observatory -> Archive Entrance at x = 34.0, z = -74.45)
+    this.laEntranceDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.2, 4.4, 0.48)),
+      barrierAmberMat
+    );
+    this.laEntranceDoorMesh.position.set(34.0, LA_Y + 2.2, -74.45);
+    this.root.add(this.laEntranceDoorMesh);
+    this.laEntranceDoorCollider = {
+      id: 'la-entrance-door',
+      minX: 30.3,
+      maxX: 37.7,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -74.9,
+      maxZ: -74.0,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laEntranceDoorCollider);
+
+    // AREA A: ARCHIVE ENTRANCE — Lore Console, Security System Lights & Puzzle 1 (Energy Pulse)
+    this.laSecurityLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.3,
+      })
+    );
+    this.laSecurityPulseMat = trackMat(mats.amberBeacon.clone());
+    for (const ax of [28.0, 40.0]) {
+      const bankStrip = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.24, 2.2, 8.6)),
+        this.laSecurityLightMat
+      );
+      bankStrip.position.set(ax, LA_Y + 2.2, -82.0);
+      this.root.add(bankStrip);
+    }
+
+    const laEntryLogTerm = createFloorTerminal(30.2, LA_Y, -79.5, mats, track, activeCyanMat);
+    laEntryLogTerm.rotation.y = 0.65;
+    this.root.add(laEntryLogTerm);
+    this.collisions.addCylinder({
+      id: 'la-entry-log-col',
+      x: 30.2,
+      z: -79.5,
+      radius: 0.55,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.0,
+    });
+    this.interactables.push({
+      id: 'la-entrance-log',
+      label: 'Read Archive Reception Manifest',
+      title: 'The Living Archive · Facility Registry',
+      description: 'Manifest detailing the research vault beneath the facility.',
+      position: new THREE.Vector3(30.2, LA_Y + 1.1, -79.5),
+      radius: 3.0,
+      activated: false,
+      isAvailable: () => this.progress.laEntranceUnlocked || this.progress.powerSurgeCompleted,
+      onActivate: () => {
+        this.progress.readArchiveLoreLog = true;
+        this.callbacks.onStoryEvent(
+          'Living Archive · Manifest 01',
+          '"Sector 06 preserves pre-disaster records of The Origin and experimental temporal field trials. Security isolation remains engaged—discharge an Energy Pulse into the foyer relay to restore archive access."'
+        );
+      },
+    });
+
+    // Puzzle 1: Entrance Security Relay (36.8, LA_Y, -85.5)
+    const laSecurityTerm = createFloorTerminal(36.8, LA_Y, -85.5, mats, track, this.laSecurityPulseMat);
+    const laSecDish = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.45, 0.06, 8, 20)),
+      this.laSecurityPulseMat
+    );
+    laSecDish.position.set(0, 1.8, 0);
+    laSecurityTerm.add(laSecDish);
+    laSecurityTerm.rotation.y = -Math.PI * 0.4;
+    this.root.add(laSecurityTerm);
+    this.collisions.addCylinder({
+      id: 'la-sec-term-col',
+      x: 36.8,
+      z: -85.5,
+      radius: 0.58,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.1,
+    });
+    this.pulseTargets.push({
+      id: 'pulse-la-security',
+      label: 'Archive Security Authentication Relay',
+      position: new THREE.Vector3(36.8, LA_Y + 1.2, -85.5),
+      range: 6.2,
+      isCompatible: () =>
+        this.progress.energyPulseUnlocked &&
+        (this.progress.laEntranceUnlocked || this.progress.powerSurgeCompleted),
+      isActivated: () => this.progress.laSecurityRestored,
+      onPulse: () => {
+        this.progress.laSecurityRestored = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('la_security_restored');
+        this.callbacks.onStoryEvent(
+          'Archive Access Restored',
+          'Foyer authentication relays come back online! Proceed east into The Data Storage Vault.'
+        );
+        this.syncWorldToProgress();
+      },
+    });
+
+    // Vault Entrance Door (x = 41.45, z = -86.0)
+    this.laVaultDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 6.2)),
+      mats.steelDark
+    );
+    this.laVaultDoorMesh.position.set(41.45, LA_Y + 2.2, -86.0);
+    this.root.add(this.laVaultDoorMesh);
+    this.laVaultDoorCollider = {
+      id: 'la-vault-door',
+      minX: 41.0,
+      maxX: 41.9,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -89.2,
+      maxZ: -82.8,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laVaultDoorCollider);
+
+    // AREA B: DATA STORAGE VAULT — Server Network Lights, Magnetic Core + Pulse Terminal (Puzzle 2)
+    this.laStorageLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.08,
+        roughness: 0.28,
+      })
+    );
+    this.laStoragePulseMat = trackMat(mats.amberBeacon.clone());
+    for (const [rx, rz] of [
+      [48.2, -97.5],
+      [48.2, -92.5],
+      [48.2, -80.8],
+      [65.8, -97.5],
+      [65.8, -90.0],
+      [65.8, -82.5],
+    ] as const) {
+      const rackHolo = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.56, 0.24, 2.56)),
+        this.laStorageLightMat
+      );
+      rackHolo.position.set(rx, LA_Y + 1.85, rz);
+      this.root.add(rackHolo);
+    }
+
+    addPsConnectorModule('la-storage-core', 'Cryo-Magnetic Storage Module', 'relay', 62.2, LA_Y, -82.0, 0x2f7d99);
+    addPsSocket('socket-la-storage', 'Vault Data Bus Socket', 59.5, LA_Y, -93.8);
+    addPsBusBeam(this.laStorageConduitsGroup, 59.5, LA_Y + 3.4, -93.8, 54.5, LA_Y + 3.4, -97.5);
+    addPsBusBeam(this.laStorageConduitsGroup, 54.5, LA_Y + 3.4, -97.5, 60.0, LA_Y + 3.4, -102.0);
+    this.laStorageConduitsGroup.visible = false;
+    this.root.add(this.laStorageConduitsGroup);
+
+    const laVaultTerm = createFloorTerminal(54.5, LA_Y, -97.5, mats, track, this.laStoragePulseMat);
+    const laVaultRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.46, 0.06, 8, 20)),
+      this.laStoragePulseMat
+    );
+    laVaultRing.position.set(0, 1.82, 0);
+    laVaultTerm.add(laVaultRing);
+    this.root.add(laVaultTerm);
+    this.collisions.addCylinder({
+      id: 'la-vault-term-col',
+      x: 54.5,
+      z: -97.5,
+      radius: 0.58,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.1,
+    });
+    this.pulseTargets.push({
+      id: 'pulse-la-vault',
+      label: 'Data Vault Master Terminal',
+      position: new THREE.Vector3(54.5, LA_Y + 1.2, -97.5),
+      range: 6.4,
+      isCompatible: () => this.progress.energyPulseUnlocked && this.progress.laStorageMagnetPlaced,
+      isActivated: () => this.progress.laStoragePowered,
+      onPulse: () => {
+        this.progress.laStoragePowered = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('la_storage_powered');
+        this.callbacks.onStoryEvent(
+          'Data Storage Vault Energized',
+          'Server banks illuminate across the vault! The north archway into The Memory Chamber is unsealed.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Vault Storage Bus Offline',
+          'Use your Magnetic Arm to seat the Cryo-Magnetic Storage Module into the Vault Data Bus Socket first, then discharge Energy Pulse.'
+        );
+      },
+    });
+
+    this.laVaultExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(7.2, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.laVaultExitDoorMesh.position.set(60.0, LA_Y + 2.2, -102.0);
+    this.root.add(this.laVaultExitDoorMesh);
+    this.laVaultExitDoorCollider = {
+      id: 'la-vault-exit-door',
+      minX: 56.3,
+      maxX: 63.7,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -102.5,
+      maxZ: -101.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laVaultExitDoorCollider);
+
+    // AREA C: THE MEMORY CHAMBER — Temporal Scanner Unlock + Puzzle 3 (Scan + Magnet Reconstruction)
+    this.laScannerCradleMat = trackMat(activeCyanMat.clone());
+    const scannerCradle = createFloorTerminal(60.2, LA_Y, -106.5, mats, track, this.laScannerCradleMat);
+    const scannerOrb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.32, 1)), this.laScannerCradleMat);
+    scannerOrb.position.set(0, 1.85, 0);
+    scannerCradle.add(scannerOrb);
+    this.root.add(scannerCradle);
+    this.collisions.addCylinder({
+      id: 'la-scanner-cradle-col',
+      x: 60.2,
+      z: -106.5,
+      radius: 0.62,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.2,
+    });
+    this.interactables.push({
+      id: 'la-unlock-temporal-scanner',
+      label: 'Synchronize Temporal Scanner Module',
+      title: 'Memory Chamber · Optic Temporal Scanner',
+      description: 'Awaken optical reconstruction sensors capable of revealing echoes of undamaged machines.',
+      position: new THREE.Vector3(60.2, LA_Y + 1.2, -106.5),
+      radius: 3.2,
+      activated: false,
+      isAvailable: () => this.progress.laStoragePowered && !this.progress.temporalScannerUnlocked,
+      onActivate: () => {
+        this.progress.temporalScannerUnlocked = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onUnlockAbility('scanner');
+        this.callbacks.onStoryEvent(
+          'Temporal Scanner Acquired',
+          this.touchUi
+            ? 'Your optical sensor evolved into the Temporal Scanner! Tap Scan near damaged archive machinery to inspect historical configurations — it reveals what is missing so you can restore it manually.'
+            : 'Your optical sensor evolved into the Temporal Scanner! Press [V] near damaged archive machinery to inspect historical configurations — it reveals what is missing so you can restore it manually.'
+        );
+        this.syncWorldToProgress();
+      },
+    });
+
+    // Memory Matrix Dais at (68.0, LA_Y + 0.22, -114.0)
+    const MEM_Y = LA_Y + 0.22;
+    this.laMemoryLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.1,
+        roughness: 0.25,
+      })
+    );
+    for (const [px, pz] of [
+      [56.5, -106.0],
+      [79.5, -106.0],
+      [56.5, -122.8],
+      [79.5, -122.8],
+    ] as const) {
+      const strip = new THREE.Mesh(track(new THREE.BoxGeometry(1.54, 0.22, 1.54)), this.laMemoryLightMat);
+      strip.position.set(px, LA_Y + 1.8, pz);
+      this.root.add(strip);
+    }
+
+    addPsSocket('socket-la-memory', 'Memory Matrix Core Socket', 68.0, MEM_Y, -114.0);
+    // Scattered Memory Prisms: Alpha (correct lattice) & Beta (decayed/corrupted shard)
+    addPsConnectorModule('la-memory-node-alpha', 'Harmonic Prism ALPHA (Crisp Blue Lattice)', 'coupling', 78.2, LA_Y, -109.2, 0x2899b8);
+    addPsConnectorModule('la-memory-node-beta', 'Fractured Resonator BETA (Decayed Amber)', 'coupling', 78.2, LA_Y, -119.5, 0x996528);
+
+    // Ghost historical hologram revealed when Temporal Scanner inspects Memory Matrix
+    this.laMemoryGhostGroup.position.set(68.0, MEM_Y + 0.2, -114.0);
+    this.laMemoryGhostGroup.add(laGhostOutline(track(new THREE.CylinderGeometry(0.48, 0.54, 1.3, 6))));
+    const memGhostTop = laGhostOutline(track(new THREE.OctahedronGeometry(0.65, 1)));
+    memGhostTop.position.y = 2.05;
+    const memGhostRing = laGhostOutline(track(new THREE.TorusGeometry(1.55, 0.08, 8, 24)));
+    memGhostRing.position.y = 2.05;
+    this.laMemoryGhostGroup.add(memGhostTop, memGhostRing);
+    this.laMemoryGhostGroup.visible = false;
+    this.root.add(this.laMemoryGhostGroup);
+
+    // Restored holographic memory diorama once Alpha Prism is mounted
+    this.laMemoryHologramGroup.position.set(68.0, MEM_Y + 2.25, -114.0);
+    const memHoloCore = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.75, 1)), activeCyanMat);
+    const memHoloHalo1 = new THREE.Mesh(track(new THREE.TorusGeometry(1.55, 0.075, 8, 28)), activeCyanMat);
+    const memHoloHalo2 = new THREE.Mesh(track(new THREE.TorusGeometry(2.1, 0.055, 8, 28)), activeCyanMat);
+    this.laMemoryHologramGroup.add(memHoloCore, memHoloHalo1, memHoloHalo2);
+    this.laMemoryHologramGroup.visible = false;
+    this.root.add(this.laMemoryHologramGroup);
+
+    this.scanTargets.push({
+      id: 'scan-la-memory',
+      title: 'Memory Projection Matrix',
+      era: 'Historical Layer · Pre-Disaster Cycle 14',
+      position: new THREE.Vector3(68.0, MEM_Y + 1.0, -114.0),
+      range: 7.5,
+      ghostGroup: this.laMemoryGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked,
+      isResolved: () => this.progress.laMemoryRestored,
+      getInspection: () => ({
+        id: 'scan-la-memory',
+        title: 'Memory Projection Matrix',
+        era: 'Archive Echo · Pre-Disaster Cycle 14',
+        summary: 'Holographic projection lattice missing its primary crystalline coupler.',
+        diagnosis: this.progress.laMemoryRestored
+          ? 'Harmonic Prism ALPHA verified and online. Memory displays restored.'
+          : 'Spectral trace identifies Harmonic Prism ALPHA (cool cyan hex-lattice) as the only compatible frequency key. BETA shard is destabilized.',
+        nextAction: this.progress.laMemoryRestored
+          ? 'Proceed west into Experimental Records.'
+          : 'Locate Harmonic Prism ALPHA in the east alcoves and seat it manually with Magnet.',
+        resolved: this.progress.laMemoryRestored,
+      }),
+      onScan: () => {
+        const firstScan = !this.progress.laMemoryScanned;
+        this.progress.laMemoryScanned = true;
+        if (firstScan) {
+          this.callbacks.onPuzzleSolvedSound();
+        }
+        this.syncWorldToProgress();
+      },
+    });
+
+    this.laMemoryExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.45, 4.4, 7.2)),
+      mats.steelDark
+    );
+    this.laMemoryExitDoorMesh.position.set(52.0, LA_Y + 2.2, -119.0);
+    this.root.add(this.laMemoryExitDoorMesh);
+    this.laMemoryExitDoorCollider = {
+      id: 'la-memory-exit-door',
+      minX: 51.5,
+      maxX: 52.5,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -122.7,
+      maxZ: -115.3,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laMemoryExitDoorCollider);
+
+    // AREA D: EXPERIMENTAL RECORDS — Puzzle 4 (Temporal Scanner + Magnet + Energy Pulse)
+    this.laExperimentLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.1,
+        roughness: 0.28,
+      })
+    );
+    this.laExperimentPulseMat = trackMat(mats.amberBeacon.clone());
+    for (const rx of [26.5, 46.5]) {
+      const labStrip = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.56, 0.24, 2.56)),
+        this.laExperimentLightMat
+      );
+      labStrip.position.set(rx, LA_Y + 1.85, -131.5);
+      this.root.add(labStrip);
+    }
+
+    addPsConnectorModule('la-exp-stabilizer', 'Harmonic Containment Stabilizer', 'coupling', 45.2, LA_Y, -126.5, 0x388da8);
+    addPsSocket('socket-la-exp', 'Experimental Rig Socket', 36.5, LA_Y, -122.0);
+
+    // Ghost 3D schematic of the intact Temporal Containment Testbed
+    this.laExperimentGhostGroup.position.set(36.5, LA_Y + 0.15, -122.0);
+    const expGhostCol = laGhostOutline(track(new THREE.CylinderGeometry(0.55, 0.72, 1.5, 8)));
+    expGhostCol.position.y = 0.75;
+    const expGhostRing1 = laGhostOutline(track(new THREE.TorusGeometry(1.65, 0.08, 8, 24)));
+    expGhostRing1.position.y = 2.15;
+    const expGhostRing2 = laGhostOutline(track(new THREE.TorusGeometry(2.15, 0.06, 8, 24)));
+    expGhostRing2.position.y = 2.15;
+    expGhostRing2.rotation.x = Math.PI / 2;
+    this.laExperimentGhostGroup.add(expGhostCol, expGhostRing1, expGhostRing2);
+    this.laExperimentGhostGroup.visible = false;
+    this.root.add(this.laExperimentGhostGroup);
+
+    // Restored animated Experimental Research Rotor
+    this.laExperimentRotorGroup.position.set(36.5, LA_Y + 2.25, -122.0);
+    const expCoreOrb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.68, 1)), activeCyanMat);
+    const expRingA = new THREE.Mesh(track(new THREE.TorusGeometry(1.55, 0.09, 8, 28)), activeCyanMat);
+    const expRingB = new THREE.Mesh(track(new THREE.TorusGeometry(2.05, 0.075, 8, 28)), this.laExperimentLightMat);
+    this.laExperimentRotorGroup.add(expCoreOrb, expRingA, expRingB);
+    this.laExperimentRotorGroup.visible = false;
+    this.root.add(this.laExperimentRotorGroup);
+
+    const laExpTerm = createFloorTerminal(31.8, LA_Y, -122.0, mats, track, this.laExperimentPulseMat);
+    const laExpDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.45, 0.06, 8, 20)), this.laExperimentPulseMat);
+    laExpDish.position.set(0, 1.82, 0);
+    laExpTerm.add(laExpDish);
+    laExpTerm.rotation.y = Math.PI * 0.5;
+    this.root.add(laExpTerm);
+    this.collisions.addCylinder({
+      id: 'la-exp-term-col',
+      x: 31.8,
+      z: -122.0,
+      radius: 0.58,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.1,
+    });
+
+    this.scanTargets.push({
+      id: 'scan-la-experiment',
+      title: 'Temporal Field Testbed Rig',
+      era: 'Experiment Blueprint · Chrono-Lattice 04',
+      position: new THREE.Vector3(36.5, LA_Y + 1.2, -122.0),
+      range: 7.5,
+      ghostGroup: this.laExperimentGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked,
+      isResolved: () => this.progress.laExperimentRestored,
+      getInspection: () => ({
+        id: 'scan-la-experiment',
+        title: 'Chrono-Lattice Testbed Blueprint',
+        era: 'Experimental Log · Project Origin Precursor',
+        summary: 'Damaged temporal containment rig requires two-stage physical & energy reconstruction.',
+        diagnosis: this.progress.laExperimentRestored
+          ? 'Containment rings synchronized and transmitting experiment telemetry.'
+          : 'Ghost schematic reveals missing central Harmonic Containment Stabilizer AND discharged Resonance Capacitor beside the testbed.',
+        nextAction: this.progress.laExperimentRestored
+          ? 'Step south into The Archive Core.'
+          : !this.progress.laExperimentMagnetPlaced
+            ? '1) Seat Harmonic Stabilizer with Magnet. 2) Energize Capacitor with Energy Pulse.'
+            : 'Emit an Energy Pulse beside the adjacent Resonance Capacitor to ignite containment.',
+        resolved: this.progress.laExperimentRestored,
+      }),
+      onScan: () => {
+        const firstScan = !this.progress.laExperimentScanned;
+        this.progress.laExperimentScanned = true;
+        if (firstScan) this.callbacks.onPuzzleSolvedSound();
+        this.syncWorldToProgress();
+      },
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-la-experiment',
+      label: 'Experimental Resonance Capacitor',
+      position: new THREE.Vector3(31.8, LA_Y + 1.2, -122.0),
+      range: 6.4,
+      isCompatible: () =>
+        this.progress.energyPulseUnlocked &&
+        this.progress.laExperimentScanned &&
+        this.progress.laExperimentMagnetPlaced,
+      isActivated: () => this.progress.laExperimentRestored,
+      onPulse: () => {
+        this.progress.laExperimentRestored = true;
+        this.callbacks.onCheckpointReached('archive_core');
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('la_experiment_restored');
+        this.callbacks.onStoryEvent(
+          'Experimental Research Equipment Restored · Checkpoint Saved',
+          'Temporal containment rings lock into resonance! Proceed south into The Archive Core.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Experimental Rig Uncalibrated',
+          !this.progress.laExperimentScanned
+            ? 'Use your Temporal Scanner first on the central testbed to reconstruct its missing hardware blueprint.'
+            : 'Seat the Harmonic Containment Stabilizer into the Central Testbed Socket with Magnet first.'
+        );
+      },
+    });
+
+    this.laExperimentExitDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(6.2, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.laExperimentExitDoorMesh.position.set(30.5, LA_Y + 2.2, -110.0);
+    this.root.add(this.laExperimentExitDoorMesh);
+    this.laExperimentExitDoorCollider = {
+      id: 'la-experiment-exit-door',
+      minX: 27.3,
+      maxX: 33.7,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -110.5,
+      maxZ: -109.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laExperimentExitDoorCollider);
+
+    // AREA E: THE ARCHIVE CORE — Puzzle 5 (Magnet + Pulse + Temporal Scan Historical Recording)
+    const CORE_Y = LA_Y + 0.22;
+    this.laCoreLightMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4852,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 0.14,
+        roughness: 0.22,
+      })
+    );
+    this.laCorePulseMat = trackMat(mats.amberBeacon.clone());
+
+    const corePed = new THREE.Mesh(track(new THREE.CylinderGeometry(1.15, 1.4, 1.2, 16)), mats.originMonolith);
+    corePed.position.set(30.5, CORE_Y + 0.6, -100.0);
+    this.root.add(corePed);
+    this.laCoreOrb = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.95, 1)), this.laCoreLightMat);
+    this.laCoreOrb.position.set(30.5, CORE_Y + 2.6, -100.0);
+    this.laCoreRing1 = new THREE.Mesh(track(new THREE.TorusGeometry(1.85, 0.1, 10, 28)), mats.steelBrushed);
+    this.laCoreRing1.position.set(30.5, CORE_Y + 2.6, -100.0);
+    this.laCoreRing2 = new THREE.Mesh(track(new THREE.TorusGeometry(2.4, 0.1, 10, 28)), this.laCoreLightMat);
+    this.laCoreRing2.position.set(30.5, CORE_Y + 2.6, -100.0);
+    this.root.add(this.laCoreOrb, this.laCoreRing1, this.laCoreRing2);
+    this.collisions.addCylinder({
+      id: 'la-core-pillar-col',
+      x: 30.5,
+      z: -100.0,
+      radius: 1.5,
+      minY: CORE_Y - 0.2,
+      maxY: CORE_Y + 4.5,
+    });
+
+    addPsConnectorModule('la-core-coupler', 'Central Archive Bridge Coupler', 'relay', 24.5, LA_Y, -94.0, 0x3894b3);
+    addPsSocket('socket-la-core', 'Archive Core Data Socket', 30.5, CORE_Y, -96.5);
+
+    const laCoreTerm = createFloorTerminal(35.2, LA_Y, -100.0, mats, track, this.laCorePulseMat);
+    const laCoreDish = new THREE.Mesh(track(new THREE.TorusGeometry(0.46, 0.06, 8, 20)), this.laCorePulseMat);
+    laCoreDish.position.set(0, 1.85, 0);
+    laCoreTerm.add(laCoreDish);
+    laCoreTerm.rotation.y = -Math.PI * 0.5;
+    this.root.add(laCoreTerm);
+    this.collisions.addCylinder({
+      id: 'la-core-term-col',
+      x: 35.2,
+      z: -100.0,
+      radius: 0.58,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.1,
+    });
+
+    this.pulseTargets.push({
+      id: 'pulse-la-archive-core',
+      label: 'Archive Core Activation Synchronizer',
+      position: new THREE.Vector3(35.2, LA_Y + 1.2, -100.0),
+      range: 6.4,
+      isCompatible: () => this.progress.energyPulseUnlocked && this.progress.laCoreMagnetPlaced,
+      isActivated: () => this.progress.laCorePowered,
+      onPulse: () => {
+        this.progress.laCorePowered = true;
+        this.callbacks.onPuzzleSolvedSound();
+        this.callbacks.onElectricalSurgeSound?.();
+        this.callbacks.onMilestoneCue('la_core_restored');
+        this.callbacks.onStoryEvent(
+          'Main Archive Core Online!',
+          this.touchUi
+            ? 'Central Archive power is restored! Approach the Damaged Research Recording monument west of the Core and tap Scan to reconstruct the lost pre-disaster record.'
+            : 'Central Archive power is restored! Approach the Damaged Research Recording monument west of the Core and press [V] to reconstruct the lost pre-disaster record.'
+        );
+        this.syncWorldToProgress();
+      },
+      onIncompatibleHint: () => {
+        this.callbacks.onStoryEvent(
+          'Archive Core Data Bus Disconnected',
+          'Use your Magnetic Arm to seat the Central Archive Bridge Coupler into the Core Data Socket first, then discharge an Energy Pulse.'
+        );
+      },
+    });
+
+    // Damaged Research Recording Monument at (25.6, LA_Y, -101.2)
+    const recMonument = createFloorTerminal(25.6, LA_Y, -101.2, mats, track, activeCyanMat);
+    recMonument.rotation.y = Math.PI * 0.35;
+    this.root.add(recMonument);
+    this.collisions.addCylinder({
+      id: 'la-rec-monument-col',
+      x: 25.6,
+      z: -101.2,
+      radius: 0.58,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 2.1,
+    });
+
+    this.laRecordingGhostGroup.position.set(25.6, LA_Y + 2.15, -101.2);
+    const recPrism = laGhostOutline(track(new THREE.OctahedronGeometry(0.56, 1)));
+    const recRingA = laGhostOutline(track(new THREE.TorusGeometry(0.95, 0.05, 8, 22)));
+    const recRingB = laGhostOutline(track(new THREE.TorusGeometry(1.28, 0.04, 8, 22)));
+    recRingB.rotation.x = Math.PI * 0.4;
+    this.laRecordingGhostGroup.add(recPrism, recRingA, recRingB);
+    this.laRecordingGhostGroup.visible = false;
+    this.root.add(this.laRecordingGhostGroup);
+
+    this.scanTargets.push({
+      id: 'scan-la-recording',
+      title: 'Damaged Research Recording 09-Delta',
+      era: 'Encrypted Echo · Disaster T-Minus 00:04',
+      position: new THREE.Vector3(25.6, LA_Y + 1.2, -101.2),
+      range: 6.8,
+      ghostGroup: this.laRecordingGhostGroup,
+      isAvailable: () => this.progress.temporalScannerUnlocked && this.progress.laCorePowered,
+      isResolved: () => this.progress.laRecordingReconstructed,
+      getInspection: () => ({
+        id: 'scan-la-recording',
+        title: 'Reconstructed Recording · Protocol 09-Delta',
+        era: 'Final Archival Log · Pre-Collapse',
+        summary: 'Experimental temporal stabilization inside The Origin caused cascading reality fractures.',
+        diagnosis:
+          '"When Project CHRONO-LATTICE reached critical harmonic load, The Origin did not shut down — space-time fractured into unsynchronized layers. WARNING: Level 7 Resonance detected — FRACTURED REALITY."',
+        nextAction: 'Archive restored and Origin Gate unlocked! Take the unsealed south return shutter back through the Observatory ramp down to Origin Plaza.',
+        resolved: true,
+      }),
+      onScan: () => {
+        if (!this.progress.laRecordingReconstructed) {
+          this.progress.laRecordingReconstructed = true;
+          this.progress.livingArchiveCompleted = true;
+          this.progress.originGateOpened = true;
+          this.callbacks.onCheckpointReached('origin_gate');
+          this.callbacks.onPuzzleSolvedSound();
+          this.callbacks.onElectricalSurgeSound?.();
+          this.callbacks.onMilestoneCue('origin_gate_open');
+          this.callbacks.onStoryEvent(
+            'Archive Recording Reconstructed · Origin Gate Unlocked!',
+            '"CHRONO-LATTICE overloads fractured time itself... echoes bleed across layers toward FRACTURED REALITY." Full harmonic energy surges from The Archive Core across the chasm into The Origin Gate! Exit south via the Return Bulkhead and descend onto Origin Plaza.'
+          );
+          this.syncWorldToProgress();
+        }
+      },
+    });
+
+    // Archive Core -> Area A Return Shutter (x = 30.5, z = -90.0)
+    this.laCoreReturnDoorMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(5.2, 4.4, 0.45)),
+      mats.steelDark
+    );
+    this.laCoreReturnDoorMesh.position.set(30.5, LA_Y + 2.2, -90.0);
+    this.root.add(this.laCoreReturnDoorMesh);
+    this.laCoreReturnDoorCollider = {
+      id: 'la-core-return-door',
+      minX: 27.8,
+      maxX: 33.2,
+      minY: LA_Y - 0.2,
+      maxY: LA_Y + 4.8,
+      minZ: -90.5,
+      maxZ: -89.5,
+      enabled: true,
+    };
+    this.collisions.addBox(this.laCoreReturnDoorCollider);
+
+    // Panoramic Energy Conduit Beam from Archive Core Roof (30.5, 8.2, -100) -> Origin Gate (0, 5.5, -55)
+    {
+      const p1 = new THREE.Vector3(30.5, LA_Y + 5.6, -100.0);
+      const p2 = new THREE.Vector3(0, 5.5, -55.0);
+      this.laOriginBridgeBeam = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.18, 0.18, p1.distanceTo(p2), 10)),
+        activeCyanMat
+      );
+      this.laOriginBridgeBeam.position.copy(p1).add(p2).multiplyScalar(0.5);
+      _tmpDir.copy(p2).sub(p1).normalize();
+      this.laOriginBridgeBeam.quaternion.setFromUnitVectors(_up, _tmpDir);
+      this.laOriginBridgeBeam.visible = false;
+      this.root.add(this.laOriginBridgeBeam);
+    }
+
+    // =========================================================================
+    // 9. LEVEL 7: THE ORIGIN — CENTRAL AI CHAMBER TERMINAL, ARCHIVE CORE & ENDINGS
     // =========================================================================
     const chamberY = groundHeightAt(0, -104);
 
@@ -2208,6 +2957,10 @@ export class StoryGameplaySystem {
       'ps-connector-b': 'ps-connector-b',
       'ps-reactor-stabilizer': 'ps-reactor-stabilizer',
       'ps-obs-breaker': 'ps-obs-breaker',
+      'la-storage-core': 'la-storage-core',
+      'la-memory-node-alpha': 'la-memory-node-alpha',
+      'la-exp-stabilizer': 'la-exp-stabilizer',
+      'la-core-coupler': 'la-core-coupler',
     };
     for (const object of this.magneticObjects) {
       const mapId = mapIds[object.id];
@@ -2240,6 +2993,38 @@ export class StoryGameplaySystem {
       }
     }
     return triggeredAny;
+  }
+
+  public triggerTemporalScan(originPos: THREE.Vector3): ScanInspectionHudState | null {
+    if (!this.progress.temporalScannerUnlocked) return null;
+
+    let closestTarget: TemporalScanTarget | null = null;
+    let closestDist = Infinity;
+    for (const target of this.scanTargets) {
+      if (!target.isAvailable()) continue;
+      const dist = originPos.distanceTo(target.position);
+      if (dist <= target.range && dist < closestDist) {
+        closestDist = dist;
+        closestTarget = target;
+      }
+    }
+
+    if (!closestTarget) return null;
+
+    if (closestTarget.id === 'scan-la-recording' && !this.progress.laCorePowered) {
+      return {
+        id: 'scan-la-recording-offline',
+        title: 'Damaged Research Recording 09-Delta',
+        era: 'Signal Unreadable · Archive Core Offline',
+        summary: 'Optical scanner detects encrypted memory fragments, but carrier power is missing.',
+        diagnosis: 'Archive Core data bus is still unpowered; optical reconstruction cannot decode recording.',
+        nextAction: 'Seat the Central Bridge Coupler with Magnet and emit an Energy Pulse at the Core Synchronizer first.',
+        resolved: false,
+      };
+    }
+
+    closestTarget.onScan();
+    return closestTarget.getInspection();
   }
 
   public setState(timeState: TimeState, progress: QuestProgress) {
@@ -2328,6 +3113,11 @@ export class StoryGameplaySystem {
       if (obj.id === 'ps-connector-b' && sock.id !== 'socket-ps-conn-b') continue;
       if (obj.id === 'ps-reactor-stabilizer' && sock.id !== 'socket-ps-reactor') continue;
       if (obj.id === 'ps-obs-breaker' && sock.id !== 'socket-ps-obs-breaker') continue;
+      if (obj.id === 'la-storage-core' && sock.id !== 'socket-la-storage') continue;
+      if (obj.id === 'la-memory-node-alpha' && (sock.id !== 'socket-la-memory' || !this.progress.laMemoryScanned)) continue;
+      if (obj.id === 'la-memory-node-beta') continue;
+      if (obj.id === 'la-exp-stabilizer' && (sock.id !== 'socket-la-exp' || !this.progress.laExperimentScanned)) continue;
+      if (obj.id === 'la-core-coupler' && sock.id !== 'socket-la-core') continue;
 
       const snapRadius = overrideRadius ?? (sock.id === 'socket-fs-platform' ? 3.2 : 2.8);
       const dx = refPos.x - sock.position.x;
@@ -2467,6 +3257,45 @@ export class StoryGameplaySystem {
         this.touchUi
           ? 'Control bus linked! Stand before the Central Control Core and tap Pulse to ignite the main power grid.'
           : 'Control bus linked! Stand before the Central Control Core and press [Q] to ignite the main power grid.'
+      );
+    } else if (sock.id === 'socket-la-storage') {
+      this.progress.laStorageMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Storage Module Seated',
+        this.touchUi
+          ? 'Vault bus linked! Stand beside the Vault Master Terminal and tap Pulse to restore the Data Storage Network.'
+          : 'Vault bus linked! Stand beside the Vault Master Terminal and press [Q] to restore the Data Storage Network.'
+      );
+    } else if (sock.id === 'socket-la-memory') {
+      this.progress.laMemoryRestored = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onMilestoneCue('la_memory_restored');
+      this.callbacks.onStoryEvent(
+        'Memory Reconstruction Complete',
+        'Harmonic Prism ALPHA locks into resonance! Holographic memory displays awaken across the chamber and the west passage to Experimental Records opens.'
+      );
+    } else if (sock.id === 'socket-la-exp') {
+      this.progress.laExperimentMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Harmonic Stabilizer Seated',
+        this.touchUi
+          ? 'Containment frame restored! Stand beside the Resonance Capacitor and tap Pulse to activate the experimental rig.'
+          : 'Containment frame restored! Stand beside the Resonance Capacitor and press [Q] to activate the experimental rig.'
+      );
+    } else if (sock.id === 'socket-la-core') {
+      this.progress.laCoreMagnetPlaced = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Archive Core Data Bridge Connected',
+        this.touchUi
+          ? 'Central data link established! Tap Pulse beside the Archive Core Synchronizer to power the main archive.'
+          : 'Central data link established! Press [Q] beside the Archive Core Synchronizer to power the main archive.'
       );
     }
     this.syncWorldToProgress();
@@ -2619,6 +3448,10 @@ export class StoryGameplaySystem {
     syncLockedSocket('ps-connector-b', 'socket-ps-conn-b', this.progress.psNetworkRestored);
     syncLockedSocket('ps-reactor-stabilizer', 'socket-ps-reactor', this.progress.psReactorStabilized);
     syncLockedSocket('ps-obs-breaker', 'socket-ps-obs-breaker', this.progress.psObservatoryMagnetPlaced);
+    syncLockedSocket('la-storage-core', 'socket-la-storage', this.progress.laStorageMagnetPlaced);
+    syncLockedSocket('la-memory-node-alpha', 'socket-la-memory', this.progress.laMemoryRestored);
+    syncLockedSocket('la-exp-stabilizer', 'socket-la-exp', this.progress.laExperimentMagnetPlaced);
+    syncLockedSocket('la-core-coupler', 'socket-la-core', this.progress.laCoreMagnetPlaced);
 
     // Level 5: Power Surge independent environmental restoration states & gates
     const psUnlocked = this.progress.psApproachUnlocked || this.progress.forgottenSectorCompleted;
@@ -2660,7 +3493,7 @@ export class StoryGameplaySystem {
     this.psObsScreenMat.color.setHex(this.progress.psObservatoryPowered ? 0x7ef7ff : 0x2a3942);
     this.psObsExitDoorMesh.visible = !this.progress.psObservatoryPowered;
     this.psObsExitDoorCollider.enabled = !this.progress.psObservatoryPowered;
-    this.psOriginFeederBeam.visible = !inPast && this.progress.psObservatoryPowered;
+    this.psOriginFeederBeam.visible = !inPast && this.progress.originGateOpened;
     if (this.progress.psObservatoryPowered) {
       this.psObsPulseReceiverMat.color.setHex(0x6ef3ff);
       this.psObsPulseReceiverMat.emissive.setHex(0x22d3ee);
@@ -2674,6 +3507,69 @@ export class StoryGameplaySystem {
       this.psObsPulseReceiverMat.emissive.setHex(0xf59e0b);
       this.psObsPulseReceiverMat.emissiveIntensity = 1.2;
     }
+
+    // Level 6: The Living Archive independent environmental restoration layers & doors
+    const laUnlocked = this.progress.laEntranceUnlocked || this.progress.powerSurgeCompleted;
+    this.laEntranceDoorMesh.visible = !laUnlocked;
+    this.laEntranceDoorCollider.enabled = !laUnlocked;
+
+    this.laSecurityLightMat.emissiveIntensity = this.progress.laSecurityRestored ? 1.9 : 0.08;
+    this.laSecurityLightMat.color.setHex(this.progress.laSecurityRestored ? 0x7ef7ff : 0x3b4852);
+    this.laVaultDoorMesh.visible = !this.progress.laSecurityRestored;
+    this.laVaultDoorCollider.enabled = !this.progress.laSecurityRestored;
+    this.laSecurityPulseMat.color.setHex(this.progress.laSecurityRestored ? 0x6ef3ff : 0xffb347);
+    this.laSecurityPulseMat.emissive.setHex(this.progress.laSecurityRestored ? 0x22d3ee : 0xf59e0b);
+
+    this.laStorageLightMat.emissiveIntensity = this.progress.laStoragePowered ? 2.0 : 0.08;
+    this.laStorageLightMat.color.setHex(this.progress.laStoragePowered ? 0x7ef7ff : 0x3b4852);
+    this.laStorageConduitsGroup.visible = this.progress.laStoragePowered;
+    this.laVaultExitDoorMesh.visible = !this.progress.laStoragePowered;
+    this.laVaultExitDoorCollider.enabled = !this.progress.laStoragePowered;
+    this.laStoragePulseMat.color.setHex(
+      this.progress.laStoragePowered ? 0x6ef3ff : this.progress.laStorageMagnetPlaced ? 0x9ff9ff : 0xffb347
+    );
+    this.laStoragePulseMat.emissive.setHex(
+      this.progress.laStoragePowered || this.progress.laStorageMagnetPlaced ? 0x22d3ee : 0xf59e0b
+    );
+
+    this.laMemoryGhostGroup.visible = this.progress.laMemoryScanned && !this.progress.laMemoryRestored;
+    this.laMemoryHologramGroup.visible = this.progress.laMemoryRestored;
+    this.laMemoryLightMat.emissiveIntensity = this.progress.laMemoryRestored ? 2.1 : 0.1;
+    this.laMemoryLightMat.color.setHex(this.progress.laMemoryRestored ? 0x7ef7ff : 0x3b4852);
+    this.laMemoryExitDoorMesh.visible = !this.progress.laMemoryRestored;
+    this.laMemoryExitDoorCollider.enabled = !this.progress.laMemoryRestored;
+
+    this.laExperimentGhostGroup.visible =
+      this.progress.laExperimentScanned && !this.progress.laExperimentRestored;
+    this.laExperimentRotorGroup.visible = this.progress.laExperimentRestored;
+    this.laExperimentLightMat.emissiveIntensity = this.progress.laExperimentRestored ? 2.1 : 0.1;
+    this.laExperimentLightMat.color.setHex(this.progress.laExperimentRestored ? 0x7ef7ff : 0x3b4852);
+    this.laExperimentExitDoorMesh.visible = !this.progress.laExperimentRestored;
+    this.laExperimentExitDoorCollider.enabled = !this.progress.laExperimentRestored;
+    this.laExperimentPulseMat.color.setHex(
+      this.progress.laExperimentRestored
+        ? 0x6ef3ff
+        : this.progress.laExperimentMagnetPlaced
+          ? 0x9ff9ff
+          : 0xffb347
+    );
+    this.laExperimentPulseMat.emissive.setHex(
+      this.progress.laExperimentRestored || this.progress.laExperimentMagnetPlaced ? 0x22d3ee : 0xf59e0b
+    );
+
+    this.laCoreLightMat.emissiveIntensity = this.progress.laCorePowered ? 2.3 : 0.14;
+    this.laCoreLightMat.color.setHex(this.progress.laCorePowered ? 0x7ef7ff : 0x3b4852);
+    this.laCorePulseMat.color.setHex(
+      this.progress.laCorePowered ? 0x6ef3ff : this.progress.laCoreMagnetPlaced ? 0x9ff9ff : 0xffb347
+    );
+    this.laCorePulseMat.emissive.setHex(
+      this.progress.laCorePowered || this.progress.laCoreMagnetPlaced ? 0x22d3ee : 0xf59e0b
+    );
+    this.laRecordingGhostGroup.visible = this.progress.laRecordingReconstructed;
+    const laDone = this.progress.livingArchiveCompleted || this.progress.laRecordingReconstructed;
+    this.laCoreReturnDoorMesh.visible = !laDone;
+    this.laCoreReturnDoorCollider.enabled = !laDone;
+    this.laOriginBridgeBeam.visible = !inPast && this.progress.originGateOpened;
 
     // Ensure platform mesh hides cleanly when deployed bridge is active
     const platObj = this.magneticObjects.find((o) => o.id === 'fs-bridge-platform');
@@ -2739,6 +3635,11 @@ export class StoryGameplaySystem {
     if (p.psNetworkRestored) puzzlesSolved += 1;
     if (p.psReactorStabilized) puzzlesSolved += 1;
     if (p.psObservatoryPowered) puzzlesSolved += 1;
+    if (p.laSecurityRestored) puzzlesSolved += 1;
+    if (p.laStoragePowered) puzzlesSolved += 1;
+    if (p.laMemoryRestored) puzzlesSolved += 1;
+    if (p.laExperimentRestored) puzzlesSolved += 1;
+    if (p.livingArchiveCompleted || p.laRecordingReconstructed) puzzlesSolved += 1;
 
     const touch = this.touchUi;
 
@@ -3061,26 +3962,158 @@ export class StoryGameplaySystem {
       return {
         title: 'Ignite Central Control Core (Pulse)',
         detail: touch
-          ? 'Stand beside the Central Control Core and tap Pulse to restore power to The Origin Gate.'
-          : 'Stand beside the Central Control Core and press [Q] to emit an Energy Pulse and unlock The Origin Gate.',
+          ? 'Stand beside the Central Control Core and tap Pulse to unlock Level 6: The Living Archive.'
+          : 'Stand beside the Central Control Core and press [Q] to emit an Energy Pulse and unlock Level 6: The Living Archive.',
         puzzlesSolved,
         targetPos: new THREE.Vector3(31.5, 2.65 + 1.2, -64.0),
       };
     }
 
+    if (!p.laSecurityRestored) {
+      return {
+        title: 'Archive Entrance · Restore Security Access',
+        detail: touch
+          ? 'Step north from the Observatory into The Living Archive and tap Pulse beside the Security Relay.'
+          : 'Step north from the Observatory into The Living Archive and press [Q] beside the Security Relay.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(36.8, 2.65 + 1.2, -85.5),
+      };
+    }
+
+    if (!p.laStorageMagnetPlaced) {
+      return {
+        title: 'Data Storage Vault · Insert Storage Module',
+        detail: touch
+          ? 'Proceed east into the Data Storage Vault and tap Magnet to seat the Cryo-Magnetic Storage Module.'
+          : 'Proceed east into the Data Storage Vault and use Magnet [F] to seat the Cryo-Magnetic Storage Module.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('la-storage-core', 'socket-la-storage', carriedObjectId),
+      };
+    }
+
+    if (!p.laStoragePowered) {
+      return {
+        title: 'Data Storage Vault · Activate Master Terminal',
+        detail: touch
+          ? 'Approach the Vault Master Terminal and tap Pulse to bring the server banks online.'
+          : 'Approach the Vault Master Terminal and press [Q] to emit an Energy Pulse.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(54.5, 2.65 + 1.2, -97.5),
+      };
+    }
+
+    if (!p.temporalScannerUnlocked) {
+      return {
+        title: 'The Memory Chamber · Synchronize Temporal Scanner',
+        detail: touch
+          ? 'Pass north into The Memory Chamber and tap Use on the Optic Scanner Calibration Cradle.'
+          : 'Pass north into The Memory Chamber and inspect the Optic Scanner Calibration Cradle [E].',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(60.2, 2.65 + 1.2, -106.5),
+      };
+    }
+
+    if (!p.laMemoryScanned) {
+      return {
+        title: 'Memory Matrix · Inspect with Temporal Scanner',
+        detail: touch
+          ? 'Approach the central Memory Projection Matrix and tap Scan to reveal its missing component echo.'
+          : 'Approach the central Memory Projection Matrix and press [V] to scan its historical configuration.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(68.0, 2.65 + 1.2, -114.0),
+      };
+    }
+
+    if (!p.laMemoryRestored) {
+      return {
+        title: 'Memory Reconstruction · Insert Harmonic Prism ALPHA',
+        detail: touch
+          ? 'Retrieve Harmonic Prism ALPHA from the east bay and tap Magnet to mount it in the Central Matrix.'
+          : 'Retrieve Harmonic Prism ALPHA from the east bay and seat it [F] in the Central Matrix.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('la-memory-node-alpha', 'socket-la-memory', carriedObjectId),
+      };
+    }
+
+    if (!p.laExperimentScanned) {
+      return {
+        title: 'Experimental Records · Scan Testbed Blueprint',
+        detail: touch
+          ? 'Step west into Experimental Records and tap Scan beside the damaged Containment Testbed.'
+          : 'Step west into Experimental Records and press [V] beside the damaged Containment Testbed.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(36.5, 2.65 + 1.2, -122.0),
+      };
+    }
+
+    if (!p.laExperimentMagnetPlaced) {
+      return {
+        title: 'Experimental Records · Seat Containment Stabilizer',
+        detail: touch
+          ? 'Carry the Harmonic Containment Stabilizer with Magnet into the Central Testbed Socket.'
+          : 'Carry the Harmonic Containment Stabilizer [F] into the Central Testbed Socket.',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('la-exp-stabilizer', 'socket-la-exp', carriedObjectId),
+      };
+    }
+
+    if (!p.laExperimentRestored) {
+      return {
+        title: 'Experimental Records · Energize Resonance Capacitor',
+        detail: touch
+          ? 'Stand beside the adjacent Resonance Capacitor and tap Pulse to restart containment.'
+          : 'Stand beside the adjacent Resonance Capacitor and press [Q] to restart containment.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(31.8, 2.65 + 1.2, -122.0),
+      };
+    }
+
+    if (!p.laCoreMagnetPlaced) {
+      return {
+        title: 'The Archive Core · Connect Bridge Coupler',
+        detail: touch
+          ? 'Enter The Archive Core south of the lab and tap Magnet to connect the Central Bridge Coupler.'
+          : 'Enter The Archive Core south of the lab and connect the Central Bridge Coupler [F].',
+        puzzlesSolved,
+        targetPos: this.getMagneticObjectivePosition('la-core-coupler', 'socket-la-core', carriedObjectId),
+      };
+    }
+
+    if (!p.laCorePowered) {
+      return {
+        title: 'The Archive Core · Synchronize Main Archive',
+        detail: touch
+          ? 'Stand before the Core Activation Synchronizer and tap Pulse to restore the Archive Core.'
+          : 'Stand before the Core Activation Synchronizer and press [Q] to restore the Archive Core.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(35.2, 2.65 + 1.2, -100.0),
+      };
+    }
+
+    if (!p.laRecordingReconstructed) {
+      return {
+        title: 'Archive Core · Reconstruct Damaged Recording',
+        detail: touch
+          ? 'Approach the Damaged Research Recording monument west of the Core and tap Scan to reveal the disaster truth.'
+          : 'Approach the Damaged Research Recording monument west of the Core and press [V] to reconstruct it.',
+        puzzlesSolved,
+        targetPos: new THREE.Vector3(25.6, 2.65 + 1.2, -101.2),
+      };
+    }
+
     if (!p.readOriginPurposeLog) {
       return {
-        title: 'Enter Level 6 · Read Unit 07 Origin Record',
+        title: 'Enter Level 7 · Read Unit 07 Origin Record',
         detail: touch
-          ? 'Descend the west ramp to Origin Plaza, cross the viaduct past the open gate, and tap Use on the archive terminal.'
-          : 'Descend the west ramp to Origin Plaza, cross the viaduct past the open gate, and read the archive terminal [E].',
+          ? 'Return south through the Observatory ramp to Origin Plaza, cross the viaduct, and tap Use on the archive terminal.'
+          : 'Return south through the Observatory ramp to Origin Plaza, cross the viaduct, and read the archive terminal [E].',
         puzzlesSolved,
         targetPos: new THREE.Vector3(-4.8, groundHeightAt(-4.8, -96.5), -96.5),
       };
     }
 
     return {
-      title: 'Level 6 · The Origin Central AI Chamber',
+      title: 'Level 7 · The Origin Central AI Chamber',
       detail: touch
         ? 'Approach the Directive Core inside The Origin Central AI Chamber and tap Use.'
         : 'Approach the Directive Core inside The Origin Central AI Chamber and interface [E].',
@@ -3139,7 +4172,15 @@ export class StoryGameplaySystem {
           (carriedObjectId === 'ps-connector-a' && sock.id === 'socket-ps-conn-a') ||
           (carriedObjectId === 'ps-connector-b' && sock.id === 'socket-ps-conn-b') ||
           (carriedObjectId === 'ps-reactor-stabilizer' && sock.id === 'socket-ps-reactor') ||
-          (carriedObjectId === 'ps-obs-breaker' && sock.id === 'socket-ps-obs-breaker');
+          (carriedObjectId === 'ps-obs-breaker' && sock.id === 'socket-ps-obs-breaker') ||
+          (carriedObjectId === 'la-storage-core' && sock.id === 'socket-la-storage') ||
+          (carriedObjectId === 'la-memory-node-alpha' &&
+            sock.id === 'socket-la-memory' &&
+            this.progress.laMemoryScanned) ||
+          (carriedObjectId === 'la-exp-stabilizer' &&
+            sock.id === 'socket-la-exp' &&
+            this.progress.laExperimentScanned) ||
+          (carriedObjectId === 'la-core-coupler' && sock.id === 'socket-la-core');
         sock.ringMat.emissiveIntensity = matchingCarry
           ? 2.2 + Math.sin(elapsed * 6.5) * 0.9
           : 1.45;
@@ -3222,6 +4263,55 @@ export class StoryGameplaySystem {
         holo.rotation.y += dt * 1.3;
         holo.position.y = 5.25 + Math.sin(elapsed * 2.2) * 0.12;
       }
+    }
+
+    // Animate Level 6 Living Archive ghosts, holograms & core rings
+    if (this.laMemoryGhostGroup.visible) {
+      this.laMemoryGhostGroup.rotation.y += dt * 0.65;
+      this.laMemoryGhostGroup.position.y = 2.65 + 0.42 + Math.sin(elapsed * 2.2) * 0.06;
+    }
+    if (this.laMemoryHologramGroup.visible) {
+      const core = this.laMemoryHologramGroup.children[0];
+      const halo1 = this.laMemoryHologramGroup.children[1];
+      const halo2 = this.laMemoryHologramGroup.children[2];
+      if (core) core.rotation.y += dt * 1.4;
+      if (halo1) {
+        halo1.rotation.x += dt * 0.95;
+        halo1.rotation.y -= dt * 0.8;
+      }
+      if (halo2) {
+        halo2.rotation.z += dt * 1.1;
+        halo2.rotation.x = Math.cos(elapsed * 1.2) * 0.6;
+      }
+    }
+    if (this.laExperimentGhostGroup.visible) {
+      this.laExperimentGhostGroup.rotation.y -= dt * 0.55;
+    }
+    if (this.laExperimentRotorGroup.visible) {
+      const orb = this.laExperimentRotorGroup.children[0];
+      const rA = this.laExperimentRotorGroup.children[1];
+      const rB = this.laExperimentRotorGroup.children[2];
+      if (orb) orb.rotation.y += dt * 1.5;
+      if (rA) {
+        rA.rotation.x += dt * 1.3;
+        rA.rotation.y += dt * 0.8;
+      }
+      if (rB) {
+        rB.rotation.z -= dt * 1.15;
+        rB.rotation.x -= dt * 0.7;
+      }
+    }
+    if (this.progress.laCorePowered) {
+      this.laCoreOrb.rotation.y += dt * 1.4;
+      this.laCoreOrb.position.y = 2.87 + 2.6 + Math.sin(elapsed * 2.2) * 0.12;
+      this.laCoreRing1.rotation.x += dt * 1.25;
+      this.laCoreRing1.rotation.y += dt * 0.85;
+      this.laCoreRing2.rotation.z -= dt * 1.05;
+      this.laCoreRing2.rotation.y += dt * 1.15;
+    }
+    if (this.laRecordingGhostGroup.visible) {
+      this.laRecordingGhostGroup.rotation.y += dt * 0.95;
+      this.laRecordingGhostGroup.position.y = 2.65 + 2.15 + Math.sin(elapsed * 2.4) * 0.08;
     }
 
     // Animate Origin Archive Core

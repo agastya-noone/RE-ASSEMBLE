@@ -278,7 +278,7 @@ export class SoundEffects {
   }
 
   public vibrate(
-    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
+    kind: 'interaction' | 'pickup' | 'magnet' | 'pulse' | 'scan' | 'chrono' | 'puzzle' | 'checkpoint' | 'story'
   ) {
     if (!this.settings.vibrationEnabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
       return;
@@ -290,6 +290,7 @@ export class SoundEffects {
       pickup: 22,
       magnet: 14,
       pulse: [16, 20, 28],
+      scan: [10, 18, 14, 18, 20],
       chrono: [12, 24, 12],
       puzzle: [18, 30, 22],
       checkpoint: [24, 35, 24],
@@ -543,6 +544,60 @@ export class SoundEffects {
       this.disconnectWhenEnded([shimmer], [shimmerGain]);
       shimmer.start(now);
       shimmer.stop(now + 4.85);
+    });
+  }
+
+  public playTemporalScanner(hitTarget = false) {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const carrier = ctx.createOscillator();
+      const ping = ctx.createOscillator();
+      const gain = ctx.createGain();
+      carrier.type = 'sine';
+      ping.type = 'triangle';
+
+      carrier.frequency.setValueAtTime(340, now);
+      carrier.frequency.exponentialRampToValueAtTime(hitTarget ? 1180 : 760, now + 0.34);
+      carrier.frequency.exponentialRampToValueAtTime(hitTarget ? 920 : 420, now + 0.56);
+
+      ping.frequency.setValueAtTime(hitTarget ? 880 : 540, now + 0.14);
+      ping.frequency.exponentialRampToValueAtTime(hitTarget ? 1480 : 660, now + 0.42);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(this.gainLevel(0.085), now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
+
+      carrier.connect(gain);
+      ping.connect(gain);
+      gain.connect(this.effectsBus!);
+      this.disconnectWhenEnded([carrier, ping], [gain]);
+      carrier.start(now);
+      ping.start(now + 0.14);
+      carrier.stop(now + 0.6);
+      ping.stop(now + 0.52);
+    });
+  }
+
+  public playTemporalScannerUnlock() {
+    this.safePlay((ctx) => {
+      const now = ctx.currentTime;
+      const notes = [392, 523.25, 659.25, 987.77];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const start = now + i * 0.18;
+        osc.frequency.setValueAtTime(freq, start);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, start + 0.45);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(this.gainLevel(0.075), start + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.72);
+        osc.connect(gain);
+        gain.connect(this.effectsBus!);
+        this.disconnectWhenEnded([osc], [gain]);
+        osc.start(start);
+        osc.stop(start + 0.76);
+      });
     });
   }
 

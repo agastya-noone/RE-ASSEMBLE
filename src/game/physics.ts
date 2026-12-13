@@ -3,8 +3,8 @@ import type { BoxCollider, CylinderCollider } from './types';
 
 export const PLAYABLE_BOUNDS = {
   minX: -80,
-  maxX: 94,
-  minZ: -124,
+  maxX: 96,
+  minZ: -146,
   maxZ: 38,
   abyssY: -9.5,
 };
@@ -170,6 +170,43 @@ function powerSurgeFloorHeight(x: number, z: number): number | null {
 }
 
 /**
+ * Computes walkable height inside Level 6 (The Living Archive), or null if outside its footprint.
+ */
+function livingArchiveFloorHeight(x: number, z: number): number | null {
+  // Area A: Archive Entrance (x = 27.0..41.0, z = -90.0..-74.0, y = 2.65)
+  if (x >= 27.0 && x <= 41.0 && z >= -90.0 && z <= -74.0) {
+    return 2.65;
+  }
+
+  // East Link Corridor A -> B (x = 41.0..45.0, z = -89.0..-83.0, y = 2.65)
+  if (x > 41.0 && x < 45.0 && z >= -89.0 && z <= -83.0) {
+    return 2.65;
+  }
+
+  // Area B: Data Storage Vault (x = 45.0..69.0, z = -102.0..-78.0, y = 2.65)
+  if (x >= 45.0 && x <= 69.0 && z >= -102.0 && z <= -78.0) {
+    return 2.65;
+  }
+
+  // Area C: The Memory Chamber (x = 52.0..84.0, z = -126.0..-102.0, y = 2.65)
+  if (x >= 52.0 && x <= 84.0 && z >= -126.0 && z < -102.0) {
+    return 2.65;
+  }
+
+  // Area D: Experimental Records (x = 21.0..52.0, z = -134.0..-110.0, y = 2.65)
+  if (x >= 21.0 && x < 52.0 && z >= -134.0 && z <= -110.0) {
+    return 2.65;
+  }
+
+  // Area E: The Archive Core (x = 21.0..40.0, z = -110.0..-90.0, y = 2.65)
+  if (x >= 21.0 && x <= 40.0 && z > -110.0 && z < -90.0) {
+    return 2.65;
+  }
+
+  return null;
+}
+
+/**
  * Deterministic ground height function shared by terrain mesh, prop placement,
  * player ground collision, and camera anti-clipping.
  */
@@ -190,6 +227,11 @@ export function groundHeightAt(x: number, z: number): number {
   const powerSurgeH = powerSurgeFloorHeight(x, z);
   if (powerSurgeH !== null) {
     return powerSurgeH;
+  }
+
+  const livingArchiveH = livingArchiveFloorHeight(x, z);
+  if (livingArchiveH !== null) {
+    return livingArchiveH;
   }
 
   // Check if outside the main industrial plateau shelf -> drops into the chasm

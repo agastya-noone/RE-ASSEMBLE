@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Clock, Hand, Magnet, Zap } from 'lucide-react';
+import { ArrowUp, Clock, Hand, Magnet, ScanEye, Zap } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MobileTouchControlsProps {
@@ -10,6 +10,7 @@ interface MobileTouchControlsProps {
   onActivateChrono: () => void;
   onTriggerMagnet: () => void;
   onActivatePulse: () => void;
+  onActivateScanner: () => void;
 }
 
 const STICK_RADIUS = 42;
@@ -22,6 +23,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onActivateChrono,
   onTriggerMagnet,
   onActivatePulse,
+  onActivateScanner,
 }) => {
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
@@ -174,9 +176,36 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         )}
 
         <div className="flex items-end gap-2.5">
-          {/* Secondary abilities column (Energy Pulse + Magnetic Arm + Chrono-Anchor) */}
-          {(hud.chronoUnlocked || hud.magneticArmUnlocked || hud.energyPulseUnlocked) && (
-            <div className="mobile-controls-abilities flex flex-col items-end gap-2">
+          {/* Secondary abilities grid (Temporal Scanner + Energy Pulse + Magnetic Arm + Chrono-Anchor) */}
+          {(hud.chronoUnlocked ||
+            hud.magneticArmUnlocked ||
+            hud.energyPulseUnlocked ||
+            hud.temporalScannerUnlocked) && (
+            <div className="mobile-controls-abilities flex max-w-[7rem] flex-wrap-reverse justify-end gap-2">
+              {hud.temporalScannerUnlocked && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onActivateScanner();
+                  }}
+                  aria-label="Activate Temporal Scanner"
+                  className={`flex h-12 w-12 touch-manipulation flex-col items-center justify-center rounded-full border text-[10px] font-semibold transition-transform active:scale-92 cursor-pointer ${
+                    hud.temporalScannerCooldown > 0
+                      ? 'border-cyan-400/30 bg-[#0b151f]/70 text-cyan-300/65'
+                      : 'border-cyan-300 bg-cyan-400/28 text-cyan-100 shadow-lg'
+                  }`}
+                >
+                  <ScanEye className="h-4 w-4" />
+                  <span className="mt-0.5 leading-none">
+                    {hud.temporalScannerCooldown > 0
+                      ? `${hud.temporalScannerCooldown.toFixed(1)}s`
+                      : 'Scan'}
+                  </span>
+                </button>
+              )}
+
               {hud.energyPulseUnlocked && (
                 <button
                   type="button"

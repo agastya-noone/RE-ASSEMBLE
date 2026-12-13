@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ScanEye,
 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { formatDistance } from '../game/MapSystem';
@@ -30,6 +31,8 @@ interface GameHudProps {
   onActivateChrono: () => void;
   onTriggerMagnet: () => void;
   onActivatePulse: () => void;
+  onActivateScanner: () => void;
+  onDismissScanInspection: () => void;
   onSkipTutorial: () => void;
   onPreviousTutorial: () => void;
   onNextTutorial: () => void;
@@ -48,6 +51,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActivateChrono,
   onTriggerMagnet,
   onActivatePulse,
+  onActivateScanner,
+  onDismissScanInspection,
   onSkipTutorial,
   onPreviousTutorial,
   onNextTutorial,
@@ -287,6 +292,42 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
+      {/* Temporal Scanner Diagnostic Card (leaves center 3D viewport unobstructed) */}
+      {hud.activeScanInspection && !hud.outOfBounds && (
+        <aside
+          aria-label="Temporal scanner diagnostic readout"
+          className="pointer-events-auto fixed left-3 top-[5.25rem] z-10 max-h-[54vh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-cyan-300/40 px-3.5 py-3 pr-10 shadow-2xl sm:left-6 sm:top-24 touch-scroll-panel"
+          style={{ backgroundColor: 'rgba(8, 17, 26, 0.92)' }}
+        >
+          <button
+            type="button"
+            onClick={onDismissScanInspection}
+            aria-label="Close temporal scan readout"
+            className="absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-cyan-300 uppercase">
+            <ScanEye className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{hud.activeScanInspection.era}</span>
+          </div>
+          <h3 className="mt-1 font-display text-xs sm:text-sm font-bold text-slate-50">
+            {hud.activeScanInspection.title}
+          </h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+            {hud.activeScanInspection.summary}
+          </p>
+          <div className="mt-2 rounded-lg border border-cyan-400/20 bg-cyan-400/8 px-2.5 py-2">
+            <p className="text-[11px] font-medium leading-relaxed text-cyan-100">
+              {hud.activeScanInspection.diagnosis}
+            </p>
+          </div>
+          <p className="mt-2 text-[11px] font-medium text-amber-200">
+            Next: {hud.activeScanInspection.nextAction}
+          </p>
+        </aside>
+      )}
+
       {/* Interactive Tutorial Step Banner */}
       {hud.phase === 'tutorial' && hud.tutorial && !hud.outOfBounds && (
         <div
@@ -503,9 +544,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* Desktop Unlocked Ability Bar */}
         {!touchActive &&
-          (hud.chronoUnlocked || hud.magneticArmUnlocked || hud.energyPulseUnlocked) &&
+          (hud.chronoUnlocked ||
+            hud.magneticArmUnlocked ||
+            hud.energyPulseUnlocked ||
+            hud.temporalScannerUnlocked) &&
           !hud.outOfBounds && (
-          <div className="pointer-events-auto flex items-center gap-2">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
             {hud.chronoUnlocked && (
               <button
                 type="button"
@@ -560,6 +604,28 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
                 <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
                   Q
+                </kbd>
+              </button>
+            )}
+
+            {hud.temporalScannerUnlocked && (
+              <button
+                type="button"
+                onClick={onActivateScanner}
+                className={`flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  hud.temporalScannerCooldown > 0
+                    ? 'border-cyan-400/25 bg-[#0b1219]/75 text-cyan-300/65'
+                    : 'border-cyan-300/55 bg-[#0b1219]/85 text-cyan-100 hover:border-cyan-200'
+                }`}
+              >
+                <ScanEye className="h-3.5 w-3.5 text-cyan-300" />
+                <span>
+                  {hud.temporalScannerCooldown > 0
+                    ? `Scanner (${hud.temporalScannerCooldown.toFixed(1)}s)`
+                    : 'Temporal Scanner'}
+                </span>
+                <kbd className="rounded border border-white/20 px-1.5 py-0.5 font-mono-tabular text-[10px]">
+                  V
                 </kbd>
               </button>
             )}
@@ -640,6 +706,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                       Q
                     </kbd>
                     <span>Energy Pulse</span>
+                  </span>
+                )}
+                {hud.temporalScannerUnlocked && (
+                  <span className="flex items-center gap-1.5 whitespace-nowrap">
+                    <kbd className="rounded border border-white/20 bg-white/8 px-1.5 py-0.5 font-mono-tabular text-[11px] text-slate-100">
+                      V
+                    </kbd>
+                    <span>Temporal Scanner</span>
                   </span>
                 )}
                 <span className="flex items-center gap-1.5 whitespace-nowrap">

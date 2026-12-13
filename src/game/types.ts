@@ -52,7 +52,7 @@ export type GamePhase =
   | 'ending_cinematic'
   | 'campaign_complete';
 
-export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6';
+export type LevelId = 'level1' | 'level2' | 'level3' | 'level4' | 'level5' | 'level6' | 'level7';
 
 export type TimeState = 'present' | 'past';
 
@@ -64,6 +64,8 @@ export type CheckpointId =
   | 'forgotten_terminal'
   | 'power_surge'
   | 'reactor_chamber'
+  | 'living_archive'
+  | 'archive_core'
   | 'origin_gate'
   | 'origin_chamber';
 
@@ -133,6 +135,21 @@ export interface QuestProgress {
   psObservatoryPowered: boolean;
   powerSurgeCompleted: boolean;
   readPowerSurgeLog: boolean;
+  laEntranceUnlocked: boolean;
+  laSecurityRestored: boolean;
+  laStorageMagnetPlaced: boolean;
+  laStoragePowered: boolean;
+  temporalScannerUnlocked: boolean;
+  laMemoryScanned: boolean;
+  laMemoryRestored: boolean;
+  laExperimentScanned: boolean;
+  laExperimentMagnetPlaced: boolean;
+  laExperimentRestored: boolean;
+  laCoreMagnetPlaced: boolean;
+  laCorePowered: boolean;
+  laRecordingReconstructed: boolean;
+  livingArchiveCompleted: boolean;
+  readArchiveLoreLog: boolean;
   originGateOpened: boolean;
   enteredOriginChamber: boolean;
   readOriginPurposeLog: boolean;
@@ -148,6 +165,11 @@ export interface QuestProgress {
   seenPsNetworkView: boolean;
   seenPsReactorView: boolean;
   seenPsObservatoryView: boolean;
+  seenLaEntranceView: boolean;
+  seenLaVaultView: boolean;
+  seenLaMemoryView: boolean;
+  seenLaExperimentView: boolean;
+  seenLaCoreView: boolean;
   seenOriginGateView: boolean;
 }
 
@@ -216,6 +238,16 @@ export interface EndingCinematicHudState {
   progress: number; // 0..1
 }
 
+export interface ScanInspectionHudState {
+  id: string;
+  title: string;
+  era: string;
+  summary: string;
+  diagnosis: string;
+  nextAction: string;
+  resolved: boolean;
+}
+
 export interface GameHudState {
   phase: GamePhase;
   previousActivePhase: 'tutorial' | 'gameplay';
@@ -237,6 +269,8 @@ export interface GameHudState {
   magneticArmUnlocked: boolean;
   energyPulseUnlocked: boolean;
   energyPulseCooldown: number;
+  temporalScannerUnlocked: boolean;
+  temporalScannerCooldown: number;
   carryingMagnetObject: string | null;
   nearbyMagnetTarget: string | null;
 
@@ -262,6 +296,7 @@ export interface GameHudState {
     title: string;
     text: string;
   } | null;
+  activeScanInspection: ScanInspectionHudState | null;
   discoveredCount: number;
   totalInteractables: number;
 

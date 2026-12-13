@@ -56,6 +56,21 @@ export function createInitialProgress(): QuestProgress {
     psObservatoryPowered: false,
     powerSurgeCompleted: false,
     readPowerSurgeLog: false,
+    laEntranceUnlocked: false,
+    laSecurityRestored: false,
+    laStorageMagnetPlaced: false,
+    laStoragePowered: false,
+    temporalScannerUnlocked: false,
+    laMemoryScanned: false,
+    laMemoryRestored: false,
+    laExperimentScanned: false,
+    laExperimentMagnetPlaced: false,
+    laExperimentRestored: false,
+    laCoreMagnetPlaced: false,
+    laCorePowered: false,
+    laRecordingReconstructed: false,
+    livingArchiveCompleted: false,
+    readArchiveLoreLog: false,
     originGateOpened: false,
     enteredOriginChamber: false,
     readOriginPurposeLog: false,
@@ -71,6 +86,11 @@ export function createInitialProgress(): QuestProgress {
     seenPsNetworkView: false,
     seenPsReactorView: false,
     seenPsObservatoryView: false,
+    seenLaEntranceView: false,
+    seenLaVaultView: false,
+    seenLaMemoryView: false,
+    seenLaExperimentView: false,
+    seenLaCoreView: false,
     seenOriginGateView: false,
   };
 }
@@ -83,8 +103,10 @@ export const CHECKPOINT_LABELS: Record<CheckpointId, string> = {
   forgotten_terminal: 'Level 4 · The Forgotten Terminal',
   power_surge: 'Level 5 · Power Surge',
   reactor_chamber: 'Level 5 · Reactor Chamber',
-  origin_gate: 'Level 6 · Origin Viaduct',
-  origin_chamber: 'Level 6 · Central AI Chamber',
+  living_archive: 'Level 6 · The Living Archive',
+  archive_core: 'Level 6 · The Archive Core',
+  origin_gate: 'Level 7 · Origin Viaduct',
+  origin_chamber: 'Level 7 · Central AI Chamber',
 };
 
 export const LEVEL_LABELS: Record<LevelId, string> = {
@@ -93,7 +115,8 @@ export const LEVEL_LABELS: Record<LevelId, string> = {
   level3: 'Level 3 · Substation 02',
   level4: 'Level 4 · The Forgotten Sector',
   level5: 'Level 5 · Power Surge',
-  level6: 'Level 6 · The Origin',
+  level6: 'Level 6 · The Living Archive',
+  level7: 'Level 7 · The Origin',
 };
 
 const CHECKPOINT_IDS: readonly string[] = [
@@ -104,6 +127,8 @@ const CHECKPOINT_IDS: readonly string[] = [
   'forgotten_terminal',
   'power_surge',
   'reactor_chamber',
+  'living_archive',
+  'archive_core',
   'origin_gate',
   'origin_chamber',
 ];
@@ -114,7 +139,9 @@ function isCheckpointId(value: unknown): value is CheckpointId {
 
 function inferCheckpoint(progress: QuestProgress): CheckpointId {
   if (progress.enteredOriginChamber) return 'origin_chamber';
-  if (progress.originGateOpened || progress.powerSurgeCompleted) return 'origin_gate';
+  if (progress.originGateOpened || progress.livingArchiveCompleted) return 'origin_gate';
+  if (progress.laExperimentRestored || progress.laCoreMagnetPlaced) return 'archive_core';
+  if (progress.laEntranceUnlocked || progress.powerSurgeCompleted) return 'living_archive';
   if (progress.psNetworkRestored || progress.psReactorStabilized) return 'reactor_chamber';
   if (progress.psApproachUnlocked || progress.forgottenSectorCompleted) return 'power_surge';
   if (progress.fsPowerTransferred || progress.fsTerminalActivated) return 'forgotten_terminal';

@@ -368,6 +368,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'R', action: 'Activate Chrono-Anchor to shift between Present and Past timelines' },
     { key: 'F / Click', action: 'Use Magnetic Arm to grab, carry, and release steel crates or cores' },
     { key: 'Q', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
+    { key: 'V', action: 'Trigger Temporal Scanner to inspect damaged archive machinery (once unlocked)' },
     { key: 'ESC', action: 'Release pointer lock and open the Pause Menu' },
   ];
 
@@ -379,6 +380,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
     { key: 'Chrono', action: 'Shift between Present and Past timelines once unlocked' },
     { key: 'Magnet', action: 'Grab, carry, and drop magnetized steel crates or cores' },
     { key: 'Pulse', action: 'Emit Energy Pulse wave to activate compatible relays (once unlocked)' },
+    { key: 'Scan', action: 'Trigger Temporal Scanner to inspect damaged machinery (once unlocked)' },
     { key: 'Pause', action: 'Open the Pause Menu, Settings, or checkpoint respawn' },
   ];
 
@@ -414,8 +416,9 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
           Guide maintenance robot Unit R-07 across the collapsed sector toward{' '}
           <strong className="font-semibold text-cyan-200">The Origin</strong>. Use the{' '}
           <strong className="font-semibold text-amber-200">Chrono-Anchor</strong> to repair pivotal
-          moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>{' '}
-          and <strong className="font-semibold text-cyan-200">Energy Pulse</strong>,
+          moments in the past, unlock the <strong className="font-semibold text-cyan-200">Magnetic Arm</strong>,{' '}
+          <strong className="font-semibold text-cyan-200">Energy Pulse</strong>, and{' '}
+          <strong className="font-semibold text-cyan-200">Temporal Scanner</strong>,
           and restore power to open the northern gate.
         </p>
 

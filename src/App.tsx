@@ -53,6 +53,8 @@ const INITIAL_HUD_STATE: GameHudState = {
   magneticArmUnlocked: false,
   energyPulseUnlocked: false,
   energyPulseCooldown: 0,
+  temporalScannerUnlocked: false,
+  temporalScannerCooldown: 0,
   carryingMagnetObject: null,
   nearbyMagnetTarget: null,
   checkpoint: 'awakening',
@@ -62,14 +64,15 @@ const INITIAL_HUD_STATE: GameHudState = {
   objectiveDetail: 'Explore the forgotten world.',
   objectiveDirectionDegrees: null,
   puzzlesSolved: 0,
-  totalPuzzles: 12,
+  totalPuzzles: 17,
   pointerLocked: false,
   hasInteractedOnce: false,
   outOfBounds: false,
   nearbyInteractable: null,
   activeLog: null,
+  activeScanInspection: null,
   discoveredCount: 0,
-  totalInteractables: 11,
+  totalInteractables: 20,
   endingChoice: null,
   endingCompleted: false,
   endingCinematic: null,
@@ -428,6 +431,14 @@ export default function App() {
     engineRef.current?.activateEnergyPulse();
   }, []);
 
+  const handleActivateScanner = useCallback(() => {
+    engineRef.current?.activateTemporalScanner();
+  }, []);
+
+  const handleDismissScanInspection = useCallback(() => {
+    engineRef.current?.dismissScanInspection();
+  }, []);
+
   const handleChooseEnding = useCallback((choice: EndingChoice) => {
     engineRef.current?.chooseEnding(choice);
   }, []);
@@ -518,6 +529,8 @@ export default function App() {
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
           onActivatePulse={handleActivatePulse}
+          onActivateScanner={handleActivateScanner}
+          onDismissScanInspection={handleDismissScanInspection}
           onSkipTutorial={handleSkipTutorial}
           onPreviousTutorial={handlePreviousTutorial}
           onNextTutorial={handleNextTutorial}
@@ -535,6 +548,7 @@ export default function App() {
           onActivateChrono={handleActivateChrono}
           onTriggerMagnet={handleTriggerMagnet}
           onActivatePulse={handleActivatePulse}
+          onActivateScanner={handleActivateScanner}
         />
       )}
 

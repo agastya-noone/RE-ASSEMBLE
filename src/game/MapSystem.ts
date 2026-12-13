@@ -43,6 +43,19 @@ export interface MapSnapshot {
     observatoryMagnetPlaced: boolean;
     observatoryPowered: boolean;
   };
+  livingArchive: {
+    securityRestored: boolean;
+    storageMagnetPlaced: boolean;
+    storagePowered: boolean;
+    scannerUnlocked: boolean;
+    memoryScanned: boolean;
+    memoryRestored: boolean;
+    experimentScanned: boolean;
+    experimentRestored: boolean;
+    coreMagnetPlaced: boolean;
+    corePowered: boolean;
+    recordingReconstructed: boolean;
+  };
 }
 
 interface MapLocation extends Omit<MapMarker, 'status'> {
@@ -114,9 +127,30 @@ const locations: MapLocation[] = [
   { id: 'pulse-observatory-core', level: 'level5', name: 'Central Control Pulse Receiver', description: 'Discharge Energy Pulse once the breaker is seated to unlock The Origin.', x: 31.5, z: -64.0, kind: 'puzzle', timeline: 'both', available: (p) => p.psObservatoryMagnetPlaced, completed: (p) => p.psObservatoryPowered },
   { id: 'ps-origin-link', level: 'level5', name: 'Origin Plaza Return Ramp', description: 'West descent back to Origin Plaza and The Origin Access Gate.', x: 11.5, z: -52.0, kind: 'exit', timeline: 'both', available: (p) => p.psObservatoryPowered, completed: (p) => p.originGateOpened },
 
-  { id: 'origin-access-gate', level: 'level6', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Control Observatory.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
-  { id: 'origin-archive', level: 'level6', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
-  { id: 'origin-interaction', level: 'level6', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'la-entrance', level: 'level6', name: 'Archive Entrance', description: 'Secured reception chamber connected north of The Control Observatory.', x: 34.0, z: -82.25, kind: 'landmark', timeline: 'both', available: always },
+  { id: 'la-entrance-log', level: 'level6', name: 'Archive Reception Manifest', description: 'Registry log detailing Sector 06 preservation vaults.', x: 30.2, z: -79.5, kind: 'story', timeline: 'both', available: always, completed: (p) => p.readArchiveLoreLog },
+  { id: 'la-security-relay', level: 'level6', name: 'Archive Security Relay', description: 'Emit an Energy Pulse beside this relay to unlock the Data Storage Vault.', x: 36.8, z: -85.5, kind: 'puzzle', timeline: 'both', available: always, completed: (p) => p.laSecurityRestored },
+  { id: 'la-data-vault', level: 'level6', name: 'Data Storage Vault', description: 'Dual-aisle cryo server vault storing pre-disaster archive banks.', x: 57.0, z: -90.0, kind: 'landmark', timeline: 'both', available: (p) => p.laSecurityRestored },
+  { id: 'la-storage-core', level: 'level6', name: 'Cryo-Magnetic Storage Module', description: 'Metallic storage core beside the northeast vault rack.', x: 62.2, z: -82.0, kind: 'collectible', timeline: 'both', available: (p) => p.laSecurityRestored && !p.laStorageMagnetPlaced },
+  { id: 'socket-la-storage', level: 'level6', name: 'Vault Data Bus Socket', description: 'Seat the Storage Module with Magnetic Arm before pulsing the vault terminal.', x: 59.5, z: -93.8, kind: 'puzzle', timeline: 'both', available: (p) => p.laSecurityRestored, completed: (p) => p.laStorageMagnetPlaced },
+  { id: 'pulse-la-vault', level: 'level6', name: 'Data Vault Master Terminal', description: 'Discharge Energy Pulse here once the Storage Module is seated.', x: 54.5, z: -97.5, kind: 'puzzle', timeline: 'both', available: (p) => p.laStorageMagnetPlaced, completed: (p) => p.laStoragePowered },
+  { id: 'la-memory-chamber', level: 'level6', name: 'The Memory Chamber', description: 'Octagonal holographic atrium housing the Memory Projection Matrix.', x: 68.0, z: -114.0, kind: 'landmark', timeline: 'both', available: (p) => p.laStoragePowered },
+  { id: 'la-scanner-cradle', level: 'level6', name: 'Optic Scanner Cradle', description: 'Synchronize your Temporal Scanner upgrade at this cradle.', x: 60.2, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.laStoragePowered, completed: (p) => p.temporalScannerUnlocked },
+  { id: 'la-memory-matrix', level: 'level6', name: 'Memory Projection Matrix', description: 'Scan with Temporal Scanner to reveal the missing Harmonic Prism ALPHA.', x: 68.0, z: -114.0, kind: 'puzzle', timeline: 'both', available: (p) => p.temporalScannerUnlocked, completed: (p) => p.laMemoryRestored },
+  { id: 'la-memory-node-alpha', level: 'level6', name: 'Harmonic Prism ALPHA', description: 'Compatible cool-cyan crystalline key located in the northeast alcove.', x: 78.2, z: -109.2, kind: 'collectible', timeline: 'both', available: (p) => p.laMemoryScanned && !p.laMemoryRestored },
+  { id: 'la-exp-records', level: 'level6', name: 'Experimental Records', description: 'Western observation lab overlooking The Origin chasm.', x: 36.5, z: -122.0, kind: 'landmark', timeline: 'both', available: (p) => p.laMemoryRestored },
+  { id: 'la-exp-testbed', level: 'level6', name: 'Chrono-Lattice Testbed', description: 'Scan with Temporal Scanner, seat the Stabilizer, and emit an Energy Pulse.', x: 36.5, z: -122.0, kind: 'puzzle', timeline: 'both', available: (p) => p.laMemoryRestored, completed: (p) => p.laExperimentRestored },
+  { id: 'la-exp-stabilizer', level: 'level6', name: 'Harmonic Containment Stabilizer', description: 'Metallic containment core inside the east experimental alcove.', x: 45.2, z: -126.5, kind: 'collectible', timeline: 'both', available: (p) => p.laExperimentScanned && !p.laExperimentMagnetPlaced },
+  { id: 'la-core-chamber', level: 'level6', name: 'The Archive Core', description: 'Heart of The Living Archive overlooking The Origin viaduct.', x: 30.5, z: -100.0, kind: 'landmark', timeline: 'both', available: (p) => p.laExperimentRestored },
+  { id: 'archive-core-checkpoint', level: 'level6', name: 'Archive Core Checkpoint', description: 'Checkpoint saved upon entering The Archive Core.', x: 30.5, z: -106.5, kind: 'checkpoint', timeline: 'both', available: (p) => p.laExperimentRestored, completed: (p) => p.laExperimentRestored },
+  { id: 'la-core-coupler', level: 'level6', name: 'Central Archive Bridge Coupler', description: 'Main Archive power coupler in the northwest corner.', x: 24.5, z: -94.0, kind: 'collectible', timeline: 'both', available: (p) => p.laExperimentRestored && !p.laCoreMagnetPlaced },
+  { id: 'pulse-la-archive-core', level: 'level6', name: 'Archive Core Synchronizer', description: 'Pulse this relay once the Central Bridge Coupler is seated.', x: 35.2, z: -100.0, kind: 'puzzle', timeline: 'both', available: (p) => p.laCoreMagnetPlaced, completed: (p) => p.laCorePowered },
+  { id: 'la-recording-monument', level: 'level6', name: 'Research Recording 09-Delta', description: 'Use Temporal Scanner beside this monument once the Core is online.', x: 25.6, z: -101.2, kind: 'story', timeline: 'both', available: (p) => p.laCorePowered, completed: (p) => p.laRecordingReconstructed },
+  { id: 'la-core-return-exit', level: 'level6', name: 'Archive Return Bulkhead', description: 'South shutter returning to the Observatory ramp toward The Origin Gate.', x: 30.5, z: -90.0, kind: 'exit', timeline: 'both', available: (p) => p.laRecordingReconstructed, completed: (p) => p.originGateOpened },
+
+  { id: 'origin-access-gate', level: 'level7', name: 'Origin Access Gate', description: 'Northern viaduct gate powered from The Living Archive Core.', x: 0, z: -55, kind: 'exit', timeline: 'both', available: always, completed: (p) => p.originGateOpened },
+  { id: 'origin-archive', level: 'level7', name: 'Origin Archive Core', description: 'Central AI archive at the heart of The Origin.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
+  { id: 'origin-interaction', level: 'level7', name: 'Final Interaction', description: 'Interface with the archive core to reach the final choice.', x: 0, z: -106.5, kind: 'story', timeline: 'both', available: (p) => p.originGateOpened, completed: (p) => p.enteredOriginChamber },
 ];
 
 const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ: number; maxZ: number }> = {
@@ -125,7 +159,8 @@ const REGIONS: Record<LevelId, { name: string; minX: number; maxX: number; minZ:
   level3: { name: 'SUBSTATION 02', minX: -31, maxX: -11, minZ: -32, maxZ: -7 },
   level4: { name: 'THE FORGOTTEN SECTOR', minX: -78, maxX: -16, minZ: -52, maxZ: -19 },
   level5: { name: 'POWER SURGE', minX: 7, maxX: 90, minZ: -78, maxZ: -24 },
-  level6: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
+  level6: { name: 'THE LIVING ARCHIVE', minX: 18, maxX: 87, minZ: -138, maxZ: -72 },
+  level7: { name: 'THE ORIGIN', minX: -17, maxX: 17, minZ: -112, maxZ: -45 },
 };
 
 export class MapSystem {
@@ -232,6 +267,19 @@ export class MapSystem {
         reactorDoorPulsed: input.progress.psReactorDoorPulsed,
         observatoryMagnetPlaced: input.progress.psObservatoryMagnetPlaced,
         observatoryPowered: input.progress.psObservatoryPowered,
+      },
+      livingArchive: {
+        securityRestored: input.progress.laSecurityRestored,
+        storageMagnetPlaced: input.progress.laStorageMagnetPlaced,
+        storagePowered: input.progress.laStoragePowered,
+        scannerUnlocked: input.progress.temporalScannerUnlocked,
+        memoryScanned: input.progress.laMemoryScanned,
+        memoryRestored: input.progress.laMemoryRestored,
+        experimentScanned: input.progress.laExperimentScanned,
+        experimentRestored: input.progress.laExperimentRestored,
+        coreMagnetPlaced: input.progress.laCoreMagnetPlaced,
+        corePowered: input.progress.laCorePowered,
+        recordingReconstructed: input.progress.laRecordingReconstructed,
       },
     };
   }

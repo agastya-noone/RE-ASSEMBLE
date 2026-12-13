@@ -210,6 +210,43 @@ function AerialFeatures({ map }: { map: MapSnapshot }) {
     );
   }
 
+  if (map.level === 'level6') {
+    const la = map.livingArchive;
+    const areaA = mapRect(map, 34.0, -82.25, 14.0, 15.5);
+    const linkAB = mapRect(map, 43.0, -86.0, 4.0, 6.0);
+    const areaB = mapRect(map, 57.0, -90.0, 24.0, 24.0);
+    const areaC = mapRect(map, 68.0, -114.0, 32.0, 24.0);
+    const areaD = mapRect(map, 36.5, -122.0, 31.0, 24.0);
+    const areaE = mapRect(map, 30.5, -100.0, 19.0, 20.0);
+    const memDais = point(68.0, -114.0);
+    const expTestbed = point(36.5, -122.0);
+    const coreDais = point(30.5, -100.0);
+    const recMonument = point(25.6, -101.2);
+    return (
+      <g aria-label="The Living Archive research sector layout">
+        <path d={mapPath(map, [[34.0, -68.0], [34.0, -74.5]])} fill="none" stroke="#40504b" strokeWidth={3.6 * scale} strokeLinecap="round" />
+        <rect {...areaA} fill={la.securityRestored ? '#2a4a55' : '#25363e'} stroke={la.securityRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...linkAB} fill="#283d46" stroke={la.securityRestored ? '#6ee7ef' : '#7f9195'} strokeWidth={0.2 * scale} />
+        <rect {...areaB} fill={la.storagePowered ? '#294c57' : '#24353e'} stroke={la.storagePowered ? '#6ee7ef' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <rect {...areaC} fill={la.memoryRestored ? '#284f5c' : '#23343d'} stroke={la.memoryRestored ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={memDais.x} cy={memDais.y} r={5.4 * scale} fill={la.memoryRestored ? '#1a5a68' : '#1d2d35'} stroke={la.memoryRestored ? '#84f7ff' : la.memoryScanned ? '#38bdf8' : '#738890'} strokeWidth={0.24 * scale} />
+        <rect {...areaD} fill={la.experimentRestored ? '#284f5c' : '#23343d'} stroke={la.experimentRestored ? '#7ef7ff' : '#7f9195'} strokeWidth={0.22 * scale} />
+        <circle cx={expTestbed.x} cy={expTestbed.y} r={2.2 * scale} fill={la.experimentRestored ? '#2ce2f0' : la.experimentScanned ? '#235e6c' : '#263943'} stroke={la.experimentRestored ? '#aefbff' : '#eab354'} strokeWidth={0.22 * scale} />
+        <rect {...areaE} fill={la.corePowered ? '#295462' : '#23353e'} stroke={la.corePowered ? '#84f7ff' : '#7f9195'} strokeWidth={0.24 * scale} />
+        <circle cx={coreDais.x} cy={coreDais.y} r={4.4 * scale} fill={la.corePowered ? '#1a5e6d' : '#1b2b33'} stroke={la.corePowered ? '#8ef9ff' : '#738890'} strokeWidth={0.26 * scale} />
+        <circle cx={recMonument.x} cy={recMonument.y} r={1.2 * scale} fill={la.recordingReconstructed ? '#46e6f5' : '#223a44'} stroke="#84f7ff" strokeWidth={0.18 * scale} />
+        {la.recordingReconstructed && (
+          <path d={mapPath(map, [[30.5, -100.0], [18.0, -78.0]])} fill="none" stroke="#7ef7ff" strokeWidth={0.34 * scale} strokeDasharray={`${0.6 * scale} ${0.35 * scale}`} />
+        )}
+        <text x={point(28.5, -76.0).x} y={point(28.5, -76.0).y} className="map-feature-label">ENTRANCE</text>
+        <text x={point(50.0, -98.5).x} y={point(50.0, -98.5).y} className="map-feature-label">DATA VAULT</text>
+        <text x={point(58.5, -123.5).x} y={point(58.5, -123.5).y} className="map-feature-label">MEMORY CHAMBER</text>
+        <text x={point(26.5, -131.0).x} y={point(26.5, -131.0).y} className="map-feature-label">EXPERIMENTAL RECORDS</text>
+        <text x={point(23.5, -107.2).x} y={point(23.5, -107.2).y} className="map-feature-label">ARCHIVE CORE</text>
+      </g>
+    );
+  }
+
   const plaza = point(0, -52);
   const chamber = point(0, -104);
   const bridgeLeft = mapPath(map, [[-4.55, -57.5], [-4.55, -90.5]]);
