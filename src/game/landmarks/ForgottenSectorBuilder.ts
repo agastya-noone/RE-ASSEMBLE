@@ -119,9 +119,10 @@ export function buildForgottenSectorArchitecture(
   addBoxWall('fs-bulkhead-top', -24.0, apronY + 4.1, -27.5, 1.25, 1.1, 7.6, mats.steelDark, false);
 
   // =========================================================================
-  // 2. AREA 1: THE DESCENT (x = -24 -> -37, z = -30.2..-24.8, y: 0.15 -> -3.6)
+  // 2. AREA 1: THE DESCENT (x = -24 -> -35 ramp, -35..-37 flat landing, z = -30.2..-24.8)
   // =========================================================================
-  addSlopedRamp(-24.0, 0.15, -37.0, FLOOR_Y, -27.5, 5.4);
+  addSlopedRamp(-24.0, 0.15, -35.0, FLOOR_Y, -27.5, 5.4);
+  addBoxWall('fs-descent-landing', -36.0, FLOOR_Y - 0.25, -27.5, 2.4, 0.5, 5.8, mats.concreteWeathered, false);
 
   // Stepped concrete retaining walls flanking The Descent
   addBoxWall('fs-descent-wall-n', -30.5, -0.5, -30.65, 13.6, 5.8, 0.85, mats.concreteDark, true);
@@ -302,8 +303,11 @@ export function buildForgottenSectorArchitecture(
   // Chamber Perimeter Walls
   addBoxWall('fs-ptc-wall-w', -74.2, FLOOR_Y + 3.0, -44.75, 0.9, 6.2, 11.2, mats.concreteDark, true);
   addBoxWall('fs-ptc-wall-n', -62.5, FLOOR_Y + 3.0, -50.2, 23.8, 6.2, 0.9, mats.concreteDark, true);
-  // East wall leaves Terminal Chamber portal open at z = -43.6..-38.4 (note chamber spans z=-50..-39.5)
+  // Close south-east edge between Machine Hall east wall (-55.8) and Terminal Chamber doorway (-50.8)
+  addBoxWall('fs-ptc-wall-se', -53.4, FLOOR_Y + 3.0, -39.25, 5.6, 6.2, 0.9, mats.concreteDark, true);
+  // East wall leaves Terminal Chamber portal open at z = -43.7..-38.4
   addBoxWall('fs-ptc-wall-en', -50.8, FLOOR_Y + 3.0, -47.0, 0.9, 6.2, 6.6, mats.concreteDark, true);
+  addBoxWall('fs-ptc-wall-es', -50.8, FLOOR_Y + 3.0, -38.9, 0.9, 6.2, 1.5, mats.concreteDark, true);
 
   // Heavy High-Voltage Capacitor Banks inside Power Transfer Chamber
   const capPositions: [number, number][] = [
@@ -360,6 +364,7 @@ export function buildForgottenSectorArchitecture(
   // Retaining walls around Forgotten Terminal
   addBoxWall('fs-term-wall-n', -38.0, FLOOR_Y + 3.0, -45.25, 20.4, 6.2, 0.85, mats.concreteDark, true);
   addBoxWall('fs-term-wall-s', -38.0, FLOOR_Y + 3.0, -35.25, 20.4, 6.2, 0.85, mats.concreteDark, true);
+  addBoxWall('fs-term-wall-ws', -48.1, FLOOR_Y + 3.0, -36.7, 0.9, 6.2, 3.4, mats.concreteDark, true);
   // East wall leaves Ascent Exit open at z = -42.6..-38.4
   addBoxWall('fs-term-wall-en', -27.9, FLOOR_Y + 3.0, -44.1, 0.9, 6.2, 2.8, mats.concreteDark, true);
   addBoxWall('fs-term-wall-es', -27.9, FLOOR_Y + 3.0, -36.8, 0.9, 6.2, 3.1, mats.concreteDark, true);
@@ -382,10 +387,19 @@ export function buildForgottenSectorArchitecture(
   sectorGroup.add(dais2);
 
   collisions.addCylinder({
-    id: 'fs-terminal-dais',
+    id: 'fs-terminal-dais-step1',
     x: -37.5,
     z: -40.5,
-    radius: 3.3,
+    radius: 3.4,
+    minY: FLOOR_Y - 0.2,
+    maxY: FLOOR_Y + 0.3,
+    walkable: true,
+  });
+  collisions.addCylinder({
+    id: 'fs-terminal-dais-step2',
+    x: -37.5,
+    z: -40.5,
+    radius: 2.35,
     minY: FLOOR_Y - 0.2,
     maxY: FLOOR_Y + 0.6,
     walkable: true,
@@ -398,8 +412,8 @@ export function buildForgottenSectorArchitecture(
   addSlopedRamp(-28.0, FLOOR_Y, -17.5, exitSurfaceY, -40.5, 4.6);
 
   // Ascent retaining side walls
-  addBoxWall('fs-ascent-wall-n', -22.75, -0.8, -43.1, 10.6, 5.4, 0.8, mats.concreteDark, true);
-  addBoxWall('fs-ascent-wall-s', -22.75, -0.8, -37.9, 10.6, 5.4, 0.8, mats.concreteDark, true);
+  addBoxWall('fs-ascent-wall-n', -22.75, -1.1, -43.1, 10.6, 5.4, 0.8, mats.concreteDark, true);
+  addBoxWall('fs-ascent-wall-s', -22.75, -1.1, -37.9, 10.6, 5.4, 0.8, mats.concreteDark, true);
 
   // Non-shadow atmospheric industrial fill lights inside subterranean chambers
   const fillLightConfigs: Array<[number, number, number, number, number, number]> = [

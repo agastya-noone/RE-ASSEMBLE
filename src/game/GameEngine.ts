@@ -173,8 +173,8 @@ const CHECKPOINT_SPAWNS: Record<
   awakening: { x: 0, z: 18, yaw: Math.PI, camYaw: 0 },
   railway: { x: -2.5, z: 3.4, yaw: Math.PI, camYaw: 0 },
   substation: { x: -15.2, z: -15.5, yaw: Math.PI * 0.5, camYaw: Math.PI * 0.5 },
-  forgotten_sector: { x: -20.5, z: -27.5, yaw: -Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
-  forgotten_terminal: { x: -49.2, z: -41.0, yaw: -Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
+  forgotten_sector: { x: -20.5, z: -27.5, yaw: -Math.PI * 0.5, camYaw: Math.PI * 0.5 },
+  forgotten_terminal: { x: -49.2, z: -41.0, yaw: Math.PI * 0.5, camYaw: -Math.PI * 0.5 },
   origin_gate: { x: 0, z: -47.5, yaw: Math.PI, camYaw: 0 },
   origin_chamber: { x: 0, z: -93.0, yaw: Math.PI, camYaw: 0 },
 };
@@ -1594,9 +1594,29 @@ export class GameEngine {
     };
   }
 
+  private snapCarriedObjectToSocket(): boolean {
+    const obj = this.carriedMagnetObj;
+    if (!obj) return false;
+    const snapped = this.storySystem.checkSocketSnap(obj, this.playerPos);
+    if (!snapped) return false;
+    this.carriedMagnetObj = null;
+    this.setRobotCarrying(false);
+    this.triggerRobotAnimation('interaction');
+    this.storySystem.updateCarryBeam(null, null);
+    this.sound.playMagnetGrab(false);
+    this.saveCurrentGame();
+    this.pushHudState(true);
+    return true;
+  }
+
   private dropCarriedObject(resetHome: boolean) {
     const obj = this.carriedMagnetObj;
     if (!obj) return;
+
+    if (!resetHome && this.snapCarriedObjectToSocket()) {
+      return;
+    }
+
     this.carriedMagnetObj = null;
     this.setRobotCarrying(false);
     this.triggerRobotAnimation('magnet');
@@ -1607,13 +1627,27 @@ export class GameEngine {
     } else {
       const clampedX = THREE.MathUtils.clamp(obj.mesh.position.x, PLAYABLE_BOUNDS.minX + 2, PLAYABLE_BOUNDS.maxX - 2);
       const clampedZ = THREE.MathUtils.clamp(obj.mesh.position.z, PLAYABLE_BOUNDS.minZ + 2, PLAYABLE_BOUNDS.maxZ - 2);
-      const support = this.collisions.getSupportHeight(clampedX, clampedZ, this.playerPos.y + 1.5, obj.halfSize);
-      obj.mesh.position.set(clampedX, Math.max(groundHeightAt(clampedX, clampedZ), support), clampedZ);
+      const dropPos = _probePos.set(clampedX, this.playerPos.y, clampedZ);
+      this.collisions.resolveHorizontal(dropPos, obj.halfSize, 1.0);
+      const support = this.collisions.getSupportHeight(dropPos.x, dropPos.z, this.playerPos.y + 1.5, obj.halfSize);
+      const floorY = Math.max(groundHeightAt(dropPos.x, dropPos.z), support);
+
+      if (floorY < -5.5) {
+        // Never drop a puzzle piece into a chasm/pit — place it safely on walkable ground beside the robot
+        const playerSupport = this.collisions.getSupportHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y + 1.5, obj.halfSize);
+        obj.mesh.position.set(
+          this.playerPos.x,
+          Math.max(groundHeightAt(this.playerPos.x, this.playerPos.z), playerSupport),
+          this.playerPos.z
+        );
+      } else {
+        obj.mesh.position.set(dropPos.x, floorY, dropPos.z);
+      }
     }
 
     this.storySystem.syncObjectCollider(obj, false);
     this.storySystem.updateBlockadeCheck();
-    this.storySystem.checkSocketSnap(obj);
+    this.storySystem.checkSocketSnap(obj, this.playerPos);
     this.sound.playMagnetGrab(false);
     this.saveCurrentGame();
   }
@@ -1888,6 +1922,26 @@ export class GameEngine {
   };
 
   private getNearestInteractable(): InteractableTarget | null {
+    if (this.carriedMagnetObj) {
+      const sock =
+        this.storySystem.getMatchingSocketForObject(this.carriedMagnetObj, this.playerPos) ??
+        this.storySystem.getMatchingSocketForObject(
+          this.carriedMagnetObj,
+          this.carriedMagnetObj.mesh.position
+        );
+      if (sock) {
+        return {
+          id: `place-${sock.id}`,
+          label: `Place in ${sock.label}`,
+          title: sock.label,
+          description: `Insert ${this.carriedMagnetObj.label} into ${sock.label}.`,
+          position: sock.position,
+          radius: 3.2,
+          activated: false,
+        };
+      }
+    }
+
     let best: InteractableTarget | null = null;
     let bestDistSq = Infinity;
     for (let i = 0; i < this.allInteractables.length; i++) {
@@ -1904,18 +1958,11 @@ export class GameEngine {
 
   private triggerInteraction() {
     if (this.areaTransition || this.activeCinematic?.kind === 'abilityUnlock') return;
-    // Allow E to snap a carried Power Core cleanly when near a matching socket
-    if (this.carriedMagnetObj && this.carriedMagnetObj.kind === 'core') {
-      const snapped = this.storySystem.checkSocketSnap(this.carriedMagnetObj);
-      if (snapped) {
-        this.carriedMagnetObj = null;
-        this.setRobotCarrying(false);
-        this.storySystem.updateCarryBeam(null, null);
-        this.triggerRobotAnimation('interaction');
-        this.saveCurrentGame();
-        this.pushHudState(true);
-        return;
-      }
+    // Allow E (and mobile Slot) to snap any carried magnetic piece cleanly when near a matching socket
+    if (this.carriedMagnetObj && this.snapCarriedObjectToSocket()) {
+      this.sound.vibrate('interaction');
+      this.sound.playInteract();
+      return;
     }
 
     const target = this.getNearestInteractable();
@@ -2793,11 +2840,13 @@ export class GameEngine {
     });
     this.robot.updateContactShadow(Math.max(0, this.playerPos.y - supportY));
 
-    // Update carried Magnetic Arm object & tether beam
+    // Update carried Magnetic Arm object, tether beam, & proximity socket auto-seat
     if (this.carriedMagnetObj) {
       const holdX = this.playerPos.x + Math.sin(this.playerYaw) * 1.65;
       const holdZ = this.playerPos.z + Math.cos(this.playerYaw) * 1.65;
-      const holdY = Math.max(this.playerPos.y + 0.72, groundHeightAt(holdX, holdZ) + 0.35);
+      const holdFloorY = groundHeightAt(holdX, holdZ);
+      const safeFloorY = holdFloorY > -5.5 ? holdFloorY : this.playerPos.y;
+      const holdY = Math.max(this.playerPos.y + 0.72, safeFloorY + 0.35);
       _magnetHoldPos.set(holdX, holdY, holdZ);
       this.carriedMagnetObj.mesh.position.lerp(_magnetHoldPos, 1 - Math.exp(-14 * dt));
       _chestOrigin.set(this.playerPos.x, this.playerPos.y + 0.9, this.playerPos.z);
@@ -2807,6 +2856,17 @@ export class GameEngine {
           this.carriedMagnetObj.mesh.position.y + 0.5
         )
       );
+
+      const autoSocket =
+        this.storySystem.getMatchingSocketForObject(this.carriedMagnetObj, this.playerPos, 1.85) ??
+        this.storySystem.getMatchingSocketForObject(
+          this.carriedMagnetObj,
+          this.carriedMagnetObj.mesh.position,
+          1.85
+        );
+      if (autoSocket) {
+        this.snapCarriedObjectToSocket();
+      }
     } else {
       this.storySystem.updateCarryBeam(null, null);
     }

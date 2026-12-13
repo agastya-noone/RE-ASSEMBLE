@@ -127,6 +127,7 @@ export class StoryGameplaySystem {
   private readonly fsCorridorLightsGroup = new THREE.Group();
   private readonly fsCorridorLightMat: THREE.MeshStandardMaterial;
   private readonly fsDeployedBridgeGroup = new THREE.Group();
+  private readonly fsChasmSafetyBarrier = new THREE.Group();
   private readonly fsMachineRotor = new THREE.Group();
   private readonly fsMachineHallLightMat: THREE.MeshStandardMaterial;
   private readonly fsPowerDoorMesh: THREE.Mesh;
@@ -147,6 +148,7 @@ export class StoryGameplaySystem {
   private readonly fsDescentGateCollider: BoxCollider;
   private readonly fsPassageDoorCollider: BoxCollider;
   private readonly fsBridgeCollider: BoxCollider;
+  private readonly fsChasmSafetyCollider: BoxCollider;
   private readonly fsPowerDoorCollider: BoxCollider;
   private readonly fsRelay2CageCollider: BoxCollider;
   private readonly fsTerminalDoorCollider: BoxCollider;
@@ -1100,8 +1102,8 @@ export class StoryGameplaySystem {
       });
     };
 
-    addMagneticDebris('fs-debris-1', 'Collapsed Steel Girder A', -36.1, -26.75, 0.22);
-    addMagneticDebris('fs-debris-2', 'Collapsed Steel Girder B', -36.1, -28.25, -0.18);
+    addMagneticDebris('fs-debris-1', 'Collapsed Steel Girder A', -36.0, -26.75, 0.22);
+    addMagneticDebris('fs-debris-2', 'Collapsed Steel Girder B', -36.0, -28.25, -0.18);
 
     // Targeted Restoration #1: Maintenance Corridor Ceiling & Wall Light Strips
     this.fsCorridorLightMat = trackMat(
@@ -1211,7 +1213,27 @@ export class StoryGameplaySystem {
       halfSize: 0.9,
     });
 
-    addSectorSocket('socket-fs-platform', 'Chasm Bridge Anchor Socket', -62.9, FS_FLOOR_Y, -31.0);
+    addSectorSocket('socket-fs-platform', 'Chasm Bridge Anchor Socket', -61.5, FS_FLOOR_Y, -31.0);
+
+    // Subtle chasm safety barrier across bridge opening until the span deck is placed
+    this.fsChasmSafetyBarrier.position.set(-62.35, FS_FLOOR_Y + 0.65, -31.0);
+    const chasmRailMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.14, 1.3, 4.3)),
+      barrierAmberMat
+    );
+    this.fsChasmSafetyBarrier.add(chasmRailMesh);
+    this.root.add(this.fsChasmSafetyBarrier);
+    this.fsChasmSafetyCollider = {
+      id: 'fs-chasm-safety-barrier',
+      minX: -62.55,
+      maxX: -62.15,
+      minY: FS_FLOOR_Y - 0.2,
+      maxY: FS_FLOOR_Y + 2.2,
+      minZ: -33.2,
+      maxZ: -28.8,
+      enabled: true,
+    };
+    this.collisions.addBox(this.fsChasmSafetyCollider);
 
     // Deployed walkable gantry bridge spanning (-67.6..-62.2, z = -33.0..-29.0) once positioned
     this.fsDeployedBridgeGroup.position.set(-64.9, FS_FLOOR_Y, -31.0);
@@ -1284,7 +1306,7 @@ export class StoryGameplaySystem {
       halfSize: 0.55,
     });
 
-    addSectorSocket('socket-fs-machine', 'Drive Press Rotor Socket', -71.2, FS_FLOOR_Y, -28.0);
+    addSectorSocket('socket-fs-machine', 'Drive Press Rotor Socket', -70.2, FS_FLOOR_Y, -28.0);
 
     // Animated Drive Press Rotor inside Machine Hall (spins when fsMachineRestored)
     this.fsMachineRotor.position.set(-72.4, FS_FLOOR_Y + 2.25, -28.0);
@@ -1494,7 +1516,7 @@ export class StoryGameplaySystem {
       description:
         'Re-link the subterranean power bus with The Origin mainspire conduit network.',
       position: new THREE.Vector3(-37.5, FS_FLOOR_Y + 1.6, -40.5),
-      radius: 3.1,
+      radius: 3.4,
       activated: false,
       isAvailable: () => this.progress.fsPowerTransferred && !this.progress.fsTerminalActivated,
       onActivate: () => {
@@ -1723,7 +1745,11 @@ export class StoryGameplaySystem {
     obj.collider.maxZ = p.z + obj.halfSize;
   }
 
-  public checkSocketSnap(obj: MagneticObjectEntry): MagneticSocketEntry | null {
+  public getMatchingSocketForObject(
+    obj: MagneticObjectEntry,
+    refPos: THREE.Vector3,
+    overrideRadius?: number
+  ): MagneticSocketEntry | null {
     const isSnapCandidate =
       obj.kind === 'core' ||
       obj.kind === 'platform' ||
@@ -1735,7 +1761,6 @@ export class StoryGameplaySystem {
       if (sock.occupiedBy) continue;
       if (sock.id === 'socket-1' && !this.progress.blockadeCleared) continue;
 
-      // Enforce matching socket types so objects never snap into unrelated sockets
       if (obj.kind === 'core' && !sock.id.startsWith('socket-1') && !sock.id.startsWith('socket-2')) {
         continue;
       }
@@ -1744,83 +1769,97 @@ export class StoryGameplaySystem {
       if (obj.id === 'fs-relay-1' && sock.id !== 'socket-fs-relay-1') continue;
       if (obj.id === 'fs-relay-2' && sock.id !== 'socket-fs-relay-2') continue;
 
-      const snapRadius = sock.id === 'socket-fs-platform' ? 2.9 : 2.4;
-      const distSq = obj.mesh.position.distanceToSquared(sock.position);
-      if (distSq <= snapRadius * snapRadius) {
-        sock.occupiedBy = obj.id;
-        obj.lockedToSocket = sock.id;
-        obj.mesh.position.copy(sock.position);
-        this.syncObjectCollider(obj, false);
-        sock.ringMat.color.setHex(0x6ef3ff);
-        sock.ringMat.emissive.setHex(0x22d3ee);
-        sock.ringMat.emissiveIntensity = 2.6;
-
-        if (sock.id === 'socket-1') {
-          this.progress.core1Placed = true;
-          this.callbacks.onCheckpointReached('substation');
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onMilestoneCue('core1');
-          this.callbacks.onStoryEvent(
-            'Power Core I Engaged · Checkpoint Saved',
-            this.touchUi
-              ? 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — tap Chrono to shift to the Past and unseal the Coolant Bypass Valve.'
-              : 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — shift to the Past [R] to unseal the Coolant Bypass Valve.'
-          );
-        } else if (sock.id === 'socket-2') {
-          this.progress.core2Placed = true;
-          this.progress.forgottenSectorUnlocked = true;
-          this.callbacks.onCheckpointReached('forgotten_sector');
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onMilestoneCue('forgotten_sector_open');
-          this.callbacks.onStoryEvent(
-            'Substation Online · Forgotten Sector Unlocked',
-            'Auxiliary power restores the Descent Bulkhead north-west of Substation 02! Enter Level 4: The Forgotten Sector to reconnect the subterranean grid before The Origin Gate can open.'
-          );
-        } else if (sock.id === 'socket-fs-platform') {
-          this.progress.fsPlatformPositioned = true;
-          obj.mesh.position.set(-64.9, -3.6, -31.0);
-          obj.collider.enabled = false;
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onMachineStartupSound?.();
-          this.callbacks.onStoryEvent(
-            'Chasm Bridge Repositioned',
-            'The magnetic span deck locks onto the rails! Cross the bridge into the west bay of The Machine Hall.'
-          );
-        } else if (sock.id === 'socket-fs-machine') {
-          this.progress.fsMachineRestored = true;
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onMachineStartupSound?.();
-          this.callbacks.onStoryEvent(
-            'Machine Hall Drive Press Restored',
-            'Flywheels roar back to life and industrial floodlights ignite! The south bulkhead into the Power Transfer Chamber is now open.'
-          );
-        } else if (sock.id === 'socket-fs-relay-1') {
-          this.progress.fsTransferStep1 = true;
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onStoryEvent(
-            'Primary Shunt Coil Connected (Step 1/2)',
-            this.touchUi
-              ? 'Primary busbars energized! The containment shield on Harmonic Shunt Coil B has dropped — tap Magnet to complete the network transfer.'
-              : 'Primary busbars energized! The containment shield on Harmonic Shunt Coil B has dropped — use Magnet [F] to complete the network transfer.'
-          );
-        } else if (sock.id === 'socket-fs-relay-2') {
-          this.progress.fsPowerTransferred = true;
-          this.callbacks.onCheckpointReached('forgotten_terminal');
-          this.callbacks.onPuzzleSolvedSound();
-          this.callbacks.onElectricalSurgeSound?.();
-          this.callbacks.onStoryEvent(
-            'Power Network Reconnected · Checkpoint Saved',
-            'High-voltage conduits surge across the chamber! The east door into The Forgotten Terminal is now unsealed.'
-          );
-        }
-        this.syncWorldToProgress();
+      const snapRadius = overrideRadius ?? (sock.id === 'socket-fs-platform' ? 3.2 : 2.8);
+      const dx = refPos.x - sock.position.x;
+      const dz = refPos.z - sock.position.z;
+      const dy = Math.abs(refPos.y - sock.position.y);
+      if (dx * dx + dz * dz <= snapRadius * snapRadius && dy <= 2.6) {
         return sock;
       }
     }
     return null;
+  }
+
+  public checkSocketSnap(
+    obj: MagneticObjectEntry,
+    playerPos?: THREE.Vector3
+  ): MagneticSocketEntry | null {
+    const sock =
+      this.getMatchingSocketForObject(obj, obj.mesh.position) ??
+      (playerPos ? this.getMatchingSocketForObject(obj, playerPos) : null);
+    if (!sock) return null;
+
+    sock.occupiedBy = obj.id;
+    obj.lockedToSocket = sock.id;
+    obj.mesh.position.copy(sock.position);
+    this.syncObjectCollider(obj, false);
+    sock.ringMat.color.setHex(0x6ef3ff);
+    sock.ringMat.emissive.setHex(0x22d3ee);
+    sock.ringMat.emissiveIntensity = 2.6;
+
+    if (sock.id === 'socket-1') {
+      this.progress.core1Placed = true;
+      this.callbacks.onCheckpointReached('substation');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onMilestoneCue('core1');
+      this.callbacks.onStoryEvent(
+        'Power Core I Engaged · Checkpoint Saved',
+        this.touchUi
+          ? 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — tap Chrono to shift to the Past and unseal the Coolant Bypass Valve.'
+          : 'Intake Socket I is online! Substation diagnostic reports a seized turbine loop in the Present — shift to the Past [R] to unseal the Coolant Bypass Valve.'
+      );
+    } else if (sock.id === 'socket-2') {
+      this.progress.core2Placed = true;
+      this.progress.forgottenSectorUnlocked = true;
+      this.callbacks.onCheckpointReached('forgotten_sector');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onMilestoneCue('forgotten_sector_open');
+      this.callbacks.onStoryEvent(
+        'Substation Online · Forgotten Sector Unlocked',
+        'Auxiliary power restores the Descent Bulkhead north-west of Substation 02! Enter Level 4: The Forgotten Sector to reconnect the subterranean grid before The Origin Gate can open.'
+      );
+    } else if (sock.id === 'socket-fs-platform') {
+      this.progress.fsPlatformPositioned = true;
+      obj.mesh.position.set(-64.9, -3.6, -31.0);
+      obj.collider.enabled = false;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onStoryEvent(
+        'Chasm Bridge Repositioned',
+        'The magnetic span deck locks onto the rails! Cross the bridge into the west bay of The Machine Hall.'
+      );
+    } else if (sock.id === 'socket-fs-machine') {
+      this.progress.fsMachineRestored = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onMachineStartupSound?.();
+      this.callbacks.onStoryEvent(
+        'Machine Hall Drive Press Restored',
+        'Flywheels roar back to life and industrial floodlights ignite! The south bulkhead into the Power Transfer Chamber is now open.'
+      );
+    } else if (sock.id === 'socket-fs-relay-1') {
+      this.progress.fsTransferStep1 = true;
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Primary Shunt Coil Connected (Step 1/2)',
+        this.touchUi
+          ? 'Primary busbars energized! The containment shield on Harmonic Shunt Coil B has dropped — tap Magnet to complete the network transfer.'
+          : 'Primary busbars energized! The containment shield on Harmonic Shunt Coil B has dropped — use Magnet [F] to complete the network transfer.'
+      );
+    } else if (sock.id === 'socket-fs-relay-2') {
+      this.progress.fsPowerTransferred = true;
+      this.callbacks.onCheckpointReached('forgotten_terminal');
+      this.callbacks.onPuzzleSolvedSound();
+      this.callbacks.onElectricalSurgeSound?.();
+      this.callbacks.onStoryEvent(
+        'Power Network Reconnected · Checkpoint Saved',
+        'High-voltage conduits surge across the chamber! The east door into The Forgotten Terminal is now unsealed.'
+      );
+    }
+    this.syncWorldToProgress();
+    return sock;
   }
 
   public updateBlockadeCheck() {
@@ -1846,11 +1885,13 @@ export class StoryGameplaySystem {
       const d1 = this.magneticObjects.find((o) => o.id === 'fs-debris-1');
       const d2 = this.magneticObjects.find((o) => o.id === 'fs-debris-2');
       if (d1 && d2) {
-        const doorCenter = _tmpVec.set(-37.2, -3.6, -27.5);
-        if (
-          d1.mesh.position.distanceTo(doorCenter) > 2.75 &&
-          d2.mesh.position.distanceTo(doorCenter) > 2.75
-        ) {
+        const d1Dz = Math.abs(d1.mesh.position.z - -27.5);
+        const d2Dz = Math.abs(d2.mesh.position.z - -27.5);
+        const d1Dist = Math.hypot(d1.mesh.position.x - -37.2, d1.mesh.position.z - -27.5);
+        const d2Dist = Math.hypot(d2.mesh.position.x - -37.2, d2.mesh.position.z - -27.5);
+        const d1Clear = d1Dist > 2.1 || d1Dz > 1.8;
+        const d2Clear = d2Dist > 2.1 || d2Dz > 1.8;
+        if (d1Clear && d2Clear) {
           this.progress.fsPassageCleared = true;
           this.callbacks.onPuzzleSolvedSound();
           this.callbacks.onMachineStartupSound?.();
@@ -1913,6 +1954,8 @@ export class StoryGameplaySystem {
     this.fsCorridorLightMat.emissiveIntensity = passageOpen ? 1.85 : 0.08;
     this.fsCorridorLightMat.color.setHex(passageOpen ? 0x7ef7ff : 0x3b4852);
 
+    this.fsChasmSafetyBarrier.visible = !this.progress.fsPlatformPositioned;
+    this.fsChasmSafetyCollider.enabled = !this.progress.fsPlatformPositioned;
     this.fsDeployedBridgeGroup.visible = this.progress.fsPlatformPositioned;
     this.fsBridgeCollider.enabled = this.progress.fsPlatformPositioned;
 
@@ -1981,12 +2024,12 @@ export class StoryGameplaySystem {
       const d1 = this.magneticObjects.find((o) => o.id === 'fs-debris-1');
       const d2 = this.magneticObjects.find((o) => o.id === 'fs-debris-2');
       const doorCenter = _tmpVec.set(-37.2, -3.6, -27.5);
-      if (d1 && d1.mesh.position.distanceTo(doorCenter) < 2.75) {
-        d1.mesh.position.set(-32.2, -3.6, -25.8);
+      if (d1 && d1.mesh.position.distanceTo(doorCenter) < 2.35) {
+        d1.mesh.position.set(-35.4, -3.6, -25.5);
         this.syncObjectCollider(d1, false);
       }
-      if (d2 && d2.mesh.position.distanceTo(doorCenter) < 2.75) {
-        d2.mesh.position.set(-32.2, -3.6, -29.2);
+      if (d2 && d2.mesh.position.distanceTo(doorCenter) < 2.35) {
+        d2.mesh.position.set(-35.4, -3.6, -29.5);
         this.syncObjectCollider(d2, false);
       }
     }

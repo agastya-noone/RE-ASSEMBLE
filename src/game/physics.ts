@@ -54,14 +54,14 @@ function forgottenSectorFloorHeight(x: number, z: number): number | null {
     return 0.15;
   }
 
-  // 1. The Descent sloping concrete ramp (-37..-24, -30.2..-24.8)
-  if (x >= -37.0 && x < -24.0 && z >= -30.2 && z <= -24.8) {
-    const t = THREE.MathUtils.clamp((-24.0 - x) / 13.0, 0, 1);
+  // 1. The Descent sloping concrete ramp (-35..-24, -30.2..-24.8)
+  if (x >= -35.0 && x < -24.0 && z >= -30.2 && z <= -24.8) {
+    const t = THREE.MathUtils.clamp((-24.0 - x) / 11.0, 0, 1);
     return THREE.MathUtils.lerp(0.15, -3.6, t);
   }
 
-  // 2. Maintenance Corridor (-56..-37, -30.5..-24.5)
-  if (x >= -56.0 && x < -37.0 && z >= -30.5 && z <= -24.5) {
+  // 2. Descent Bottom Landing & Maintenance Corridor (-56..-35, -30.5..-24.5)
+  if (x >= -56.0 && x < -35.0 && z >= -30.5 && z <= -24.5) {
     return -3.6;
   }
 
@@ -156,7 +156,7 @@ export function groundHeightAt(x: number, z: number): number {
   if (rimT !== null) {
     const targetFloor =
       x > -24.5 && z > -33
-        ? THREE.MathUtils.lerp(0.15, -3.6, THREE.MathUtils.clamp((-24.0 - x) / 13.0, 0, 1))
+        ? THREE.MathUtils.lerp(0.15, -3.6, THREE.MathUtils.clamp((-24.0 - x) / 11.0, 0, 1))
         : x > -28.0 && z < -33
           ? THREE.MathUtils.lerp(-3.6, plateauHeightAt(-17.5, -40.5), THREE.MathUtils.clamp((x - -28.0) / 10.5, 0, 1))
           : -3.6;
