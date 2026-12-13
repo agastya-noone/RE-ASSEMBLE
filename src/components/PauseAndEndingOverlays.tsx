@@ -8,34 +8,10 @@ import {
   LogOut,
   ShieldCheck,
   Zap,
-  X,
   Maximize2,
   Minimize2,
 } from 'lucide-react';
 import type { EndingChoice, GameHudState } from '../game/types';
-
-const CREDIT_SECTIONS = [
-  {
-    heading: 'Concept & Development',
-    text: 'Project team: add verified names and development roles before release.',
-  },
-  {
-    heading: 'Team Contributions',
-    text: 'Add each contributor and their confirmed contribution; do not list unverified credits.',
-  },
-  {
-    heading: 'AI-Assisted Tools',
-    text: 'List the tools used and their roles after review by the project team.',
-  },
-  {
-    heading: 'External Assets',
-    text: 'For every included third-party asset, add its creator, source, and verified license.',
-  },
-  {
-    heading: 'Music & Sound',
-    text: 'The current audio is procedurally generated in-game. Add verified attribution and license details for any third-party audio used.',
-  },
-];
 
 interface PauseMenuOverlayProps {
   hud: GameHudState;
@@ -175,7 +151,6 @@ interface EndingOverlayProps {
   onChooseEnding: (choice: EndingChoice) => void;
   onPlayAgain: () => void;
   onMainMenu: () => void;
-  onOpenCredits: () => void;
 }
 
 function formatDuration(totalSec: number): string {
@@ -189,7 +164,6 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
   onChooseEnding,
   onPlayAgain,
   onMainMenu,
-  onOpenCredits,
 }) => {
   if (!hud.endingCompleted) {
     return (
@@ -299,14 +273,7 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
             : 'Central AI falls silent inside the sunlit chamber. Free from control, wild life blooms through the steel floor as Unit R-07 begins anew.'}
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onOpenCredits}
-            className="h-11 rounded-lg border border-white/15 px-5 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
-          >
-            Credits
-          </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:justify-end">
           <button
             type="button"
             onClick={onMainMenu}
@@ -329,12 +296,12 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
 
 interface EndingCinematicOverlayProps {
   hud: GameHudState;
-  onContinueToCredits: () => void;
+  onContinue: () => void;
 }
 
 export const EndingCinematicOverlay: React.FC<EndingCinematicOverlayProps> = ({
   hud,
-  onContinueToCredits,
+  onContinue,
 }) => {
   const meta = hud.endingCinematic;
   if (!meta) return null;
@@ -352,10 +319,10 @@ export const EndingCinematicOverlay: React.FC<EndingCinematicOverlayProps> = ({
         </span>
         <button
           type="button"
-          onClick={onContinueToCredits}
+          onClick={onContinue}
           className="pointer-events-auto h-11 rounded-md border border-white/20 px-4 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
         >
-          Continue to Credits
+          Continue
         </button>
       </div>
 
@@ -388,13 +355,13 @@ export const EndingCinematicOverlay: React.FC<EndingCinematicOverlayProps> = ({
   );
 };
 
-interface CreditsOverlayProps {
+interface CampaignCompleteOverlayProps {
   hud: GameHudState;
   onPlayAgain: () => void;
   onMainMenu: () => void;
 }
 
-export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
+export const CampaignCompleteOverlay: React.FC<CampaignCompleteOverlayProps> = ({
   hud,
   onPlayAgain,
   onMainMenu,
@@ -407,17 +374,17 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
       style={{ backgroundColor: 'rgba(6, 11, 17, 0.9)' }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="credits-title"
+      aria-labelledby="campaign-complete-title"
     >
       <div
         className="touch-scroll-panel max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-xl border border-cyan-400/35 p-5 sm:p-8 text-slate-100 shadow-2xl text-center"
         style={{ backgroundColor: 'rgba(11, 18, 25, 0.96)' }}
       >
         <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">
-          Campaign Complete · Credits
+          Campaign Complete
         </p>
 
-        <h2 id="credits-title" className="font-display mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-slate-50">
+        <h2 id="campaign-complete-title" className="font-display mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-slate-50">
           RE:ASSEMBLE
         </h2>
 
@@ -454,17 +421,7 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 space-y-1.5 text-xs text-slate-300">
-          {CREDIT_SECTIONS.map((section) => (
-            <div key={section.heading} className="border-t border-white/8 py-2 text-left">
-              <p className="font-semibold text-slate-100">{section.heading}</p>
-              <p className="mt-0.5 leading-relaxed text-slate-400">{section.text}</p>
-            </div>
-          ))}
-          <p className="pt-2 text-slate-400">Thank you for playing RE:ASSEMBLE.</p>
-        </div>
-
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={onMainMenu}
@@ -484,60 +441,3 @@ export const CreditsOverlay: React.FC<CreditsOverlayProps> = ({
     </div>
   );
 };
-
-interface CreditsModalProps {
-  onClose: () => void;
-}
-
-export const CreditsModal: React.FC<CreditsModalProps> = ({ onClose }) => (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
-    style={{ backgroundColor: 'rgba(6, 11, 17, 0.9)' }}
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="credits-modal-title"
-  >
-    <div
-      className="touch-scroll-panel max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-xl border border-cyan-400/35 p-5 sm:p-8 text-slate-100 shadow-2xl"
-      style={{ backgroundColor: 'rgba(11, 18, 25, 0.97)' }}
-    >
-      <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
-        <div>
-          <p className="text-xs font-medium tracking-widest text-cyan-300 uppercase">Credits & Attribution</p>
-          <h2 id="credits-modal-title" className="font-display mt-1 text-2xl font-bold tracking-wide text-slate-50">
-            RE:ASSEMBLE
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close credits"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="mt-3 divide-y divide-white/8">
-        {CREDIT_SECTIONS.map((section) => (
-          <section key={section.heading} className="py-3">
-            <h3 className="font-display text-sm font-semibold tracking-wide text-cyan-100">
-              {section.heading}
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-300">{section.text}</p>
-          </section>
-        ))}
-      </div>
-
-      <div className="mt-4 flex justify-end border-t border-white/10 pt-4">
-        <button
-          type="button"
-          onClick={onClose}
-          className="h-11 rounded-lg bg-cyan-400 px-6 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 cursor-pointer"
-        >
-          Done
-        </button>
-      </div>
-    </div>
-  </div>
-);

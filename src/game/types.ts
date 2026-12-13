@@ -48,7 +48,7 @@ export type GamePhase =
   | 'paused'
   | 'ending'
   | 'ending_cinematic'
-  | 'credits';
+  | 'campaign_complete';
 
 export type LevelId = 'level1' | 'level2' | 'level3' | 'level4';
 

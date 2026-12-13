@@ -1051,7 +1051,7 @@ export class GameEngine {
   public finishEndingCinematic() {
     if (this.phase !== 'ending_cinematic') return;
     this.sound.playMenuClick();
-    this.phase = 'credits';
+    this.phase = 'campaign_complete';
     this.pushHudState(true);
   }
 
@@ -1303,7 +1303,7 @@ export class GameEngine {
       this.sound.startMusic('menu');
       return;
     }
-    if (this.phase === 'ending_cinematic' || this.phase === 'credits') {
+    if (this.phase === 'ending_cinematic' || this.phase === 'campaign_complete') {
       if (this.endingChoice) this.sound.startMusic(this.endingChoice);
       return;
     }
@@ -2024,7 +2024,7 @@ export class GameEngine {
     const targetBlend = this.timeState === 'past' ? 1 : 0;
     this.chronoBlend = THREE.MathUtils.damp(this.chronoBlend, targetBlend, 5.5, dt);
 
-    if (this.phase === 'ending_cinematic' || this.phase === 'credits') {
+    if (this.phase === 'ending_cinematic' || this.phase === 'campaign_complete') {
       const targetColor = this.endingChoice === 'restore' ? _restoreSkyColor : _destroySkyColor;
       if (this.scene.background instanceof THREE.Color) {
         this.scene.background.lerp(targetColor, 1 - Math.exp(-1.5 * dt));
@@ -2159,7 +2159,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.phase === 'paused' || this.phase === 'ending' || this.phase === 'credits') {
+    if (this.phase === 'paused' || this.phase === 'ending' || this.phase === 'campaign_complete') {
       // Keep ambient visual world gently alive while gameplay physics freeze
       this.updateAtmosphere(dt);
       this.world.update(elapsed, dt);

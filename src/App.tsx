@@ -6,8 +6,7 @@ import { LandscapePrompt } from './components/LandscapePrompt';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { MainMenuOverlay } from './components/MainMenuOverlay';
 import {
-  CreditsModal,
-  CreditsOverlay,
+  CampaignCompleteOverlay,
   EndingCinematicOverlay,
   EndingOverlay,
   PauseMenuOverlay,
@@ -107,7 +106,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD_STATE);
-  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay' | 'credits'>('none');
+  const [modal, setModal] = useState<'none' | 'settings' | 'howtoplay'>('none');
   const [showStartupSplash, setShowStartupSplash] = useState(true);
   const [startupEngineReady, setStartupEngineReady] = useState(false);
   const [showStartupIntro, setShowStartupIntro] = useState(true);
@@ -472,7 +471,6 @@ export default function App() {
           onContinue={handleContinue}
           onOpenHowToPlay={() => setModal('howtoplay')}
           onOpenSettings={() => setModal('settings')}
-          onOpenCredits={() => setModal('credits')}
           isInstalled={isInstalled}
           canInstall={Boolean(installPrompt)}
           installMessage={installMessage}
@@ -555,19 +553,18 @@ export default function App() {
           onChooseEnding={handleChooseEnding}
           onPlayAgain={handleNewGame}
           onMainMenu={handleMainMenu}
-          onOpenCredits={() => setModal('credits')}
         />
       )}
 
       {hud.phase === 'ending_cinematic' && (
         <EndingCinematicOverlay
           hud={hud}
-          onContinueToCredits={handleFinishEndingCinematic}
+          onContinue={handleFinishEndingCinematic}
         />
       )}
 
-      {hud.phase === 'credits' && (
-        <CreditsOverlay
+      {hud.phase === 'campaign_complete' && (
+        <CampaignCompleteOverlay
           hud={hud}
           onPlayAgain={handleNewGame}
           onMainMenu={handleMainMenu}
@@ -588,8 +585,6 @@ export default function App() {
       {modal === 'howtoplay' && (
         <HowToPlayModal touchActive={touchActive} onClose={() => setModal('none')} />
       )}
-
-      {modal === 'credits' && <CreditsModal onClose={() => setModal('none')} />}
 
       {hud.phase === 'gameplay' && hud.areaDiscovery && (
         <AreaDiscoveryOverlay discovery={hud.areaDiscovery} />
