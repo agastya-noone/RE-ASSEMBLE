@@ -68,7 +68,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <p className="font-display text-sm font-bold tracking-wider text-cyan-200 uppercase">
               {hud.cinematic.title}
             </p>
-            <p className="mt-1 text-xs text-slate-300">{hud.cinematic.subtitle}</p>
+            <p className="mt-1 whitespace-pre-line text-xs text-slate-300">{hud.cinematic.subtitle}</p>
             <button
               type="button"
               onClick={onSkipCinematic}

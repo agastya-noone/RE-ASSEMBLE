@@ -491,9 +491,10 @@ export class StoryGameplaySystem {
         }
         this.progress.returnedToolToEngineer = true;
         this.progress.railwayOperational = true;
+        const magneticAbilityWasLocked = !this.progress.magneticArmUnlocked;
         this.progress.magneticArmUnlocked = true;
         this.progress.awakeningBridgeActivated = true;
-        this.callbacks.onUnlockAbility('magnetic');
+        if (magneticAbilityWasLocked) this.callbacks.onUnlockAbility('magnetic');
         this.callbacks.onCheckpointReached('railway');
         this.callbacks.onPuzzleSolvedSound();
         this.callbacks.onMachineStartupSound?.();
