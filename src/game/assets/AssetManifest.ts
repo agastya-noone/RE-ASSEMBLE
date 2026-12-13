@@ -2,6 +2,8 @@ export type ModelAssetId =
   | 'robot'
   | 'freight_train'
   | 'rail_tracks'
+  | 'railway_station_intact'
+  | 'railway_station_ruined'
   | 'generator'
   | 'transformer'
   | 'industrial_building'
@@ -56,6 +58,24 @@ export const MODEL_ASSET_MANIFEST: Record<ModelAssetId, ModelAssetSpec> = {
     groundBottom: true,
     centerXZ: false,
     envMapIntensity: 0.9,
+  },
+  railway_station_intact: {
+    id: 'railway_station_intact',
+    url: '/assets/models/railway/station_intact.glb',
+    description: 'Maintained automated railway station with canopy and concourse',
+    targetFit: [13.2, 4.4, 4.4],
+    groundBottom: true,
+    centerXZ: true,
+    envMapIntensity: 0.95,
+  },
+  railway_station_ruined: {
+    id: 'railway_station_ruined',
+    url: '/assets/models/railway/station_ruined.glb',
+    description: 'Collapsed railway station canopy with exposed structural steel',
+    targetFit: [13.2, 4.4, 4.4],
+    groundBottom: true,
+    centerXZ: true,
+    envMapIntensity: 0.8,
   },
   generator: {
     id: 'generator',

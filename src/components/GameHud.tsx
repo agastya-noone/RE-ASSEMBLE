@@ -195,8 +195,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           <button
             type="button"
             onClick={onToggleSound}
-            aria-label={hud.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            title={hud.soundEnabled ? 'Mute sound' : 'Unmute sound'}
+            aria-label={hud.soundEnabled ? 'Mute all audio' : 'Enable all audio'}
+            title={hud.soundEnabled ? 'Mute all audio' : 'Unmute all audio'}
             className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/12 text-xs font-medium text-slate-200 transition-colors hover:border-cyan-400/50 hover:text-white cursor-pointer shrink-0"
             style={{ backgroundColor: 'rgba(11, 18, 25, 0.84)' }}
           >

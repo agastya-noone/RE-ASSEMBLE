@@ -325,10 +325,43 @@ export function buildRuinsAndBuildings(
   mats: WorldMaterials,
   collisions: CollisionWorld,
   trackGeo: GeoTracker,
-  assetManager?: AssetManager
+  assetManager?: AssetManager,
+  localMaterials: THREE.Material[] = []
 ): THREE.Group {
   const ruinsGroup = new THREE.Group();
   ruinsGroup.name = 'AbandonedRuinsAndBuildings';
+  const presentArchitecture = new THREE.Group();
+  presentArchitecture.name = 'PresentCollapsedArchitecture';
+  presentArchitecture.userData.timelineState = 'present';
+  const pastArchitecture = new THREE.Group();
+  pastArchitecture.name = 'PastIntactArchitecture';
+  pastArchitecture.userData.timelineState = 'past';
+  pastArchitecture.visible = false;
+  ruinsGroup.add(presentArchitecture, pastArchitecture);
+
+  const cleanFacade = new THREE.MeshStandardMaterial({
+    color: 0x9aadb3,
+    metalness: 0.62,
+    roughness: 0.34,
+  });
+  const cleanGlass = new THREE.MeshStandardMaterial({
+    color: 0x365966,
+    emissive: 0x1d6773,
+    emissiveIntensity: 0.48,
+    metalness: 0.28,
+    roughness: 0.2,
+  });
+  const cleanPaving = new THREE.MeshStandardMaterial({
+    color: 0x87989b,
+    metalness: 0.42,
+    roughness: 0.4,
+  });
+  const cleanContainer = new THREE.MeshStandardMaterial({
+    color: 0x718c94,
+    metalness: 0.68,
+    roughness: 0.3,
+  });
+  localMaterials.push(cleanFacade, cleanGlass, cleanPaving, cleanContainer);
 
   // =========================================================================
   // 1. CORRUGATED CARGO CONTAINERS WITH RIBS & LOCKING BARS
@@ -375,6 +408,23 @@ export function buildRuinsAndBuildings(
       }
     }
 
+    const maintainedContainer = new THREE.Group();
+    maintainedContainer.name = `PastCargoContainer_${idx}`;
+    maintainedContainer.position.copy(cGroup.position);
+    maintainedContainer.rotation.y = c.rotY;
+    const cleanBody = new THREE.Mesh(bodyGeo, cleanContainer);
+    cleanBody.castShadow = true;
+    cleanBody.receiveShadow = true;
+    maintainedContainer.add(cleanBody);
+    for (const sx of [-c.w / 2 + 0.06, c.w / 2 - 0.06]) {
+      for (const sz of [-c.d / 2 + 0.06, c.d / 2 - 0.06]) {
+        const post = new THREE.Mesh(cornerPostGeo, mats.steelBrushed);
+        post.position.set(sx, 0, sz);
+        post.scale.set(1, c.h + 0.04, 1);
+        maintainedContainer.add(post);
+      }
+    }
+
     // Corrugated steel vertical ribs along sides
     const ribCount = Math.max(3, Math.floor(c.d / 0.55));
     for (let r = 0; r < ribCount; r++) {
@@ -384,6 +434,10 @@ export function buildRuinsAndBuildings(
         rib.position.set(sx, 0, rz);
         rib.scale.set(1, c.h * 0.88, 1);
         cGroup.add(rib);
+        const cleanRib = new THREE.Mesh(ribGeo, cleanContainer);
+        cleanRib.position.copy(rib.position);
+        cleanRib.scale.copy(rib.scale);
+        maintainedContainer.add(cleanRib);
       }
     }
 
@@ -393,6 +447,10 @@ export function buildRuinsAndBuildings(
       bar.position.set(lx, 0, c.d / 2 + 0.04);
       bar.scale.set(1, c.h * 0.85, 1);
       cGroup.add(bar);
+      const cleanBar = new THREE.Mesh(lockBarGeo, mats.steelBrushed);
+      cleanBar.position.copy(bar.position);
+      cleanBar.scale.copy(bar.scale);
+      maintainedContainer.add(cleanBar);
     }
 
     // Organic moss patch on top
@@ -402,7 +460,8 @@ export function buildRuinsAndBuildings(
     moss.scale.set(c.w * 0.45, 0.16, c.d * 0.35);
     cGroup.add(moss);
 
-    ruinsGroup.add(cGroup);
+    presentArchitecture.add(cGroup);
+    pastArchitecture.add(maintainedContainer);
 
     const halfX = (Math.abs(Math.cos(c.rotY)) * c.w + Math.abs(Math.sin(c.rotY)) * c.d) * 0.5;
     const halfZ = (Math.abs(Math.sin(c.rotY)) * c.w + Math.abs(Math.cos(c.rotY)) * c.d) * 0.5;
@@ -507,11 +566,71 @@ export function buildRuinsAndBuildings(
       transform: { groundBottom: true, centerXZ: true },
     });
     buildingAnchor.anchor.position.set(24, bldgY, -30);
-    ruinsGroup.add(buildingAnchor.anchor);
+    presentArchitecture.add(buildingAnchor.anchor);
   } else {
     bldgGroup.position.set(24, bldgY, -30);
-    ruinsGroup.add(bldgGroup);
+    presentArchitecture.add(bldgGroup);
   }
+
+  const intactBuilding = new THREE.Group();
+  intactBuilding.name = 'PastIndustrialBuilding';
+  intactBuilding.position.set(24, bldgY, -30);
+  const addIntactPart = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    castShadow = true
+  ) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    intactBuilding.add(mesh);
+  };
+  addIntactPart(trackGeo(new THREE.BoxGeometry(10.5, 0.35, 8.2)), cleanFacade, 0, 0.12, 0);
+  addIntactPart(trackGeo(new THREE.BoxGeometry(10.1, 0.32, 0.38)), mats.steelBrushed, 0, 0.48, -3.72);
+  addIntactPart(trackGeo(new THREE.BoxGeometry(10.1, 0.32, 0.38)), mats.steelBrushed, 0, 0.48, 3.72);
+  addIntactPart(trackGeo(new THREE.BoxGeometry(0.34, 7.15, 0.34)), cleanFacade, -4.0, 3.58, 1.0);
+  addIntactPart(trackGeo(new THREE.BoxGeometry(0.34, 6.7, 0.34)), cleanFacade, 3.0, 3.35, -1.0);
+  addIntactPart(trackGeo(new THREE.BoxGeometry(9.8, 0.42, 7.8)), cleanFacade, 0, 7.1, 0, false);
+
+  const intactFacadeBar = trackGeo(new THREE.BoxGeometry(3.2, 0.18, 0.12));
+  const intactWindowGeo = trackGeo(new THREE.BoxGeometry(1.35, 2.0, 0.08));
+  for (const x of [-3.35, -1.12, 1.12, 3.35]) {
+    addIntactPart(intactWindowGeo, cleanGlass, x, 2.55, -3.88, false);
+    addIntactPart(intactWindowGeo, cleanGlass, x, 2.55, 3.88, false);
+    const mullion = new THREE.Mesh(intactFacadeBar, mats.steelBrushed);
+    mullion.position.set(x, 2.55, -3.97);
+    mullion.castShadow = false;
+    intactBuilding.add(mullion);
+  }
+  for (const z of [-2.4, 0, 2.4]) {
+    addIntactPart(
+      trackGeo(new THREE.BoxGeometry(0.08, 2.0, 1.55)),
+      cleanGlass,
+      -5.0,
+      2.55,
+      z,
+      false
+    );
+    addIntactPart(
+      trackGeo(new THREE.BoxGeometry(0.08, 2.0, 1.55)),
+      cleanGlass,
+      5.0,
+      2.55,
+      z,
+      false
+    );
+  }
+  const intactRoofTrim = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(10.3, 0.16, 0.16)),
+    mats.originTrim
+  );
+  intactRoofTrim.position.set(0, 7.34, -3.9);
+  intactBuilding.add(intactRoofTrim);
+  pastArchitecture.add(intactBuilding);
 
   collisions.addCylinder({
     id: 'overpass-p1',
@@ -562,7 +681,32 @@ export function buildRuinsAndBuildings(
     r.rotation.z = (rx % 2 === 0 ? 1 : -1) * 0.22;
     westWallGroup.add(r);
   }
-  ruinsGroup.add(westWallGroup);
+  presentArchitecture.add(westWallGroup);
+
+  const restoredWestFacade = new THREE.Group();
+  restoredWestFacade.name = 'PastTransitFacade';
+  restoredWestFacade.position.set(-13, westWallY, -36);
+  restoredWestFacade.rotation.y = 0.28;
+  const restoredFacadePanel = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.9, 2.75, 0.5)),
+    cleanFacade
+  );
+  restoredFacadePanel.position.y = 1.38;
+  restoredFacadePanel.receiveShadow = true;
+  restoredWestFacade.add(restoredFacadePanel);
+  const restoredFacadeWindowGeo = trackGeo(new THREE.BoxGeometry(0.88, 1.35, 0.06));
+  for (const wx of [-1.4, 0, 1.4]) {
+    const window = new THREE.Mesh(restoredFacadeWindowGeo, cleanGlass);
+    window.position.set(wx, 1.65, 0.29);
+    restoredWestFacade.add(window);
+    const divider = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.04, 0.12, 0.08)),
+      mats.steelBrushed
+    );
+    divider.position.set(wx, 1.65, 0.34);
+    restoredWestFacade.add(divider);
+  }
+  pastArchitecture.add(restoredWestFacade);
   collisions.addBox({
     id: 'west-ruin-wall',
     minX: -15.6,
@@ -763,6 +907,207 @@ export function buildRuinsAndBuildings(
         maxZ: sz + 0.58,
       });
     }
+  }
+
+  // The Past keeps the sector approaches paved and marked; the Present retains the fractured slabs above.
+  const restoredRoutes: [number, number, number, number, number][] = [
+    [0, 10.6, 2.8, 2.0, 2.35],
+    [-14.6, -4.0, -15.5, -11.5, 2.15],
+    [0, -37.5, 0, -45.5, 4.2],
+  ];
+  restoredRoutes.forEach(([ax, az, bx, bz, width], index) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const route = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(width, 0.065, Math.hypot(dx, dz))),
+      cleanPaving
+    );
+    route.name = `PastMaintainedRoute_${index}`;
+    route.position.set((ax + bx) * 0.5, groundHeightAt((ax + bx) * 0.5, (az + bz) * 0.5) + 0.075, (az + bz) * 0.5);
+    route.rotation.y = Math.atan2(dx, dz);
+    route.receiveShadow = true;
+    pastArchitecture.add(route);
+  });
+
+  // Distant skyline pairs share footprints, but not silhouettes: intact towers in the Past,
+  // fractured shells and exposed frames in the Present.
+  const skyline = [
+    { x: -45.3, z: 25.5, width: 8.4, depth: 8.0, height: 23.0 },
+    { x: 45.0, z: 22.0, width: 9.0, depth: 8.2, height: 29.0 },
+    { x: -46.0, z: -9.0, width: 9.4, depth: 8.5, height: 26.0 },
+    { x: 45.8, z: -34.5, width: 8.6, depth: 9.0, height: 22.0 },
+    { x: -44.8, z: -50.2, width: 8.8, depth: 7.5, height: 30.0 },
+    { x: 45.5, z: -53.0, width: 9.2, depth: 8.0, height: 25.0 },
+  ];
+  const towerBlockGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  const towerWindowGeo = trackGeo(new THREE.BoxGeometry(1, 1, 0.06));
+  const pastWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x7db5c0,
+    emissive: 0x347987,
+    emissiveIntensity: 0.6,
+    roughness: 0.2,
+    metalness: 0.24,
+  });
+  localMaterials.push(pastWindowMat);
+
+  const presentPanelCount = skyline.length * 7;
+  const presentFrameCount = skyline.length * 6;
+  const presentRubbleCount = skyline.length * 5;
+  const presentPanels = new THREE.InstancedMesh(
+    towerBlockGeo,
+    mats.concreteWeathered,
+    presentPanelCount
+  );
+  const presentFrames = new THREE.InstancedMesh(
+    towerBlockGeo,
+    mats.steelRusted,
+    presentFrameCount
+  );
+  const presentRubble = new THREE.InstancedMesh(
+    towerBlockGeo,
+    mats.rockSlate,
+    presentRubbleCount
+  );
+  presentPanels.castShadow = true;
+  presentFrames.castShadow = true;
+  presentRubble.receiveShadow = true;
+  const towerDummy = new THREE.Object3D();
+  let panelIndex = 0;
+  let frameIndex = 0;
+  let rubbleIndex = 0;
+
+  skyline.forEach((spec, towerIndex) => {
+    const y = groundHeightAt(spec.x, spec.z);
+    const tower = new THREE.Group();
+    tower.name = `PastCivicTower_${towerIndex}`;
+    tower.position.set(spec.x, y, spec.z);
+    const makeTier = (scaleX: number, scaleZ: number, height: number, centerY: number) => {
+      const tier = new THREE.Mesh(towerBlockGeo, cleanFacade);
+      tier.position.y = centerY;
+      tier.scale.set(spec.width * scaleX, height, spec.depth * scaleZ);
+      tier.castShadow = true;
+      tier.receiveShadow = true;
+      tower.add(tier);
+    };
+    makeTier(1, 1, spec.height * 0.58, spec.height * 0.29);
+    makeTier(0.86, 0.86, spec.height * 0.26, spec.height * 0.71);
+    makeTier(0.62, 0.62, spec.height * 0.16, spec.height * 0.92);
+    const crown = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(spec.width * 0.44, 0.55, spec.depth * 0.44)),
+      mats.steelBrushed
+    );
+    crown.position.y = spec.height + 0.25;
+    tower.add(crown);
+    pastArchitecture.add(tower);
+
+    const windows = new THREE.InstancedMesh(
+      towerWindowGeo,
+      pastWindowMat,
+      Math.ceil(spec.height / 2.5) * 16
+    );
+    windows.name = `PastCivicTowerWindows_${towerIndex}`;
+    windows.position.set(spec.x, y, spec.z);
+    windows.castShadow = false;
+    let windowIndex = 0;
+    for (let floor = 1.8; floor < spec.height * 0.82; floor += 2.45) {
+      const sideCount = Math.max(2, Math.floor(spec.width / 2.2));
+      for (let column = 0; column < sideCount; column++) {
+        const x = -spec.width * 0.34 + (column / Math.max(1, sideCount - 1)) * spec.width * 0.68;
+        for (const sign of [-1, 1]) {
+          towerDummy.position.set(x, floor, sign * (spec.depth * 0.5 + 0.035));
+          towerDummy.rotation.set(0, sign < 0 ? Math.PI : 0, 0);
+          towerDummy.scale.set(0.72, 0.92, 1);
+          towerDummy.updateMatrix();
+          windows.setMatrixAt(windowIndex++, towerDummy.matrix);
+        }
+      }
+      const endColumnCount = Math.max(2, Math.floor(spec.depth / 2.2));
+      for (let column = 0; column < endColumnCount; column++) {
+        const z = -spec.depth * 0.34 + (column / Math.max(1, endColumnCount - 1)) * spec.depth * 0.68;
+        for (const sign of [-1, 1]) {
+          towerDummy.position.set(sign * (spec.width * 0.5 + 0.035), floor, z);
+          towerDummy.rotation.set(0, Math.PI / 2, 0);
+          towerDummy.scale.set(0.72, 0.92, 1);
+          towerDummy.updateMatrix();
+          windows.setMatrixAt(windowIndex++, towerDummy.matrix);
+        }
+      }
+    }
+    windows.count = windowIndex;
+    windows.instanceMatrix.needsUpdate = true;
+    windows.computeBoundingSphere();
+    pastArchitecture.add(windows);
+
+    const wallHeight = spec.height * 0.62;
+    const wallPanels = [
+      [spec.x - spec.width * 0.5, y + wallHeight * 0.52, spec.z, 0.22, wallHeight, spec.depth * 0.92, 0],
+      [spec.x + spec.width * 0.5, y + wallHeight * 0.38, spec.z + spec.depth * 0.1, 0.24, wallHeight * 0.72, spec.depth * 0.68, 0.08],
+      [spec.x + spec.width * 0.28, y + spec.height * 0.4, spec.z - spec.depth * 0.5, spec.width * 0.38, wallHeight * 0.62, 0.26, -0.06],
+      [spec.x - spec.width * 0.14, y + spec.height * 0.26, spec.z + spec.depth * 0.5, spec.width * 0.52, wallHeight * 0.42, 0.25, 0.04],
+      [spec.x + spec.width * 0.16, y + spec.height * 0.72, spec.z + spec.depth * 0.12, spec.width * 0.36, spec.height * 0.28, spec.depth * 0.3, 0.12],
+      [spec.x - spec.width * 0.4, y + spec.height * 0.78, spec.z - spec.depth * 0.12, spec.width * 0.2, spec.height * 0.18, spec.depth * 0.38, -0.14],
+      [spec.x + spec.width * 0.42, y + spec.height * 0.2, spec.z - spec.depth * 0.1, spec.width * 0.15, spec.height * 0.35, spec.depth * 0.2, 0.1],
+    ] as const;
+    wallPanels.forEach(([x, py, z, sx, sy, sz, tilt]) => {
+      towerDummy.position.set(x, py, z);
+      towerDummy.rotation.set(0, towerIndex * 0.37, tilt);
+      towerDummy.scale.set(sx, sy, sz);
+      towerDummy.updateMatrix();
+      presentPanels.setMatrixAt(panelIndex++, towerDummy.matrix);
+    });
+
+    const exposedBeams = [
+      [-1, -1, 0.44],
+      [1, -1, 0.56],
+      [-1, 1, 0.34],
+      [1, 1, 0.48],
+      [0.25, 0, 0.68],
+      [-0.32, 0.28, 0.24],
+    ] as const;
+    exposedBeams.forEach(([sx, sz, heightScale], beamIndex) => {
+      towerDummy.position.set(
+        spec.x + sx * spec.width * 0.48,
+        y + spec.height * heightScale * 0.5,
+        spec.z + sz * spec.depth * 0.48
+      );
+      towerDummy.rotation.set(0, towerIndex * 0.22, beamIndex % 2 === 0 ? 0 : 0.13);
+      towerDummy.scale.set(0.18, spec.height * heightScale, 0.18);
+      towerDummy.updateMatrix();
+      presentFrames.setMatrixAt(frameIndex++, towerDummy.matrix);
+    });
+
+    for (let piece = 0; piece < 5; piece++) {
+      const angle = (piece / 5) * Math.PI * 2 + towerIndex * 0.41;
+      towerDummy.position.set(
+        spec.x + Math.cos(angle) * spec.width * 0.34,
+        y + 0.16,
+        spec.z + Math.sin(angle) * spec.depth * 0.34
+      );
+      towerDummy.rotation.set(0, angle, (piece % 2 ? 1 : -1) * 0.16);
+      const size = 0.55 + ((piece + towerIndex) % 3) * 0.22;
+      towerDummy.scale.set(size * 1.25, size * 0.45, size);
+      towerDummy.updateMatrix();
+      presentRubble.setMatrixAt(rubbleIndex++, towerDummy.matrix);
+    }
+
+    collisions.addBox({
+      id: `civic-tower-${towerIndex}`,
+      minX: spec.x - spec.width * 0.52,
+      maxX: spec.x + spec.width * 0.52,
+      minY: y,
+      maxY: y + spec.height + 0.6,
+      minZ: spec.z - spec.depth * 0.52,
+      maxZ: spec.z + spec.depth * 0.52,
+    });
+  });
+
+  presentPanels.count = panelIndex;
+  presentFrames.count = frameIndex;
+  presentRubble.count = rubbleIndex;
+  for (const instanced of [presentPanels, presentFrames, presentRubble]) {
+    instanced.instanceMatrix.needsUpdate = true;
+    instanced.computeBoundingSphere();
+    presentArchitecture.add(instanced);
   }
 
   return ruinsGroup;
@@ -1266,10 +1611,12 @@ export function buildOriginGateAndMegastructure(
 export function buildVegetationAndRocks(
   mats: WorldMaterials,
   collisions: CollisionWorld,
-  trackGeo: GeoTracker
+  trackGeo: GeoTracker,
+  localMaterials: THREE.Material[] = []
 ): THREE.Group {
   const natureGroup = new THREE.Group();
   natureGroup.name = 'OvergrownVegetationAndRocks';
+  natureGroup.userData.timelineState = 'present';
   const rand = seededRandom(4207);
   const dummy = new THREE.Object3D();
 
@@ -1363,6 +1710,7 @@ export function buildVegetationAndRocks(
       radius: 0.46 * scale,
       minY: ty,
       maxY: ty + 3.2 * scale,
+      timelineState: 'present',
     });
   });
 
@@ -1488,6 +1836,7 @@ export function buildVegetationAndRocks(
         minY: ry - 0.2,
         maxY: ry + 0.8 * s,
         walkable: true,
+        timelineState: 'present',
       });
     }
   }
@@ -1496,5 +1845,69 @@ export function buildVegetationAndRocks(
   rockInst.computeBoundingSphere();
   natureGroup.add(rockInst);
 
-  return natureGroup;
+  const pastLandscaping = new THREE.Group();
+  pastLandscaping.name = 'PastMaintainedLandscaping';
+  pastLandscaping.userData.timelineState = 'past';
+  pastLandscaping.visible = false;
+  const planterGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.42, 0.62));
+  const planterMat = new THREE.MeshStandardMaterial({
+    color: 0x647b80,
+    metalness: 0.48,
+    roughness: 0.42,
+  });
+  const planterTrim = new THREE.MeshStandardMaterial({
+    color: 0x78a6a6,
+    metalness: 0.68,
+    roughness: 0.32,
+  });
+  const planterFoliage = new THREE.MeshStandardMaterial({
+    color: 0x668d78,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+  const planterGlow = new THREE.MeshStandardMaterial({
+    color: 0x4ab6bc,
+    emissive: 0x1b7479,
+    emissiveIntensity: 0.42,
+    metalness: 0.34,
+    roughness: 0.28,
+  });
+  const planterLightGeo = trackGeo(new THREE.BoxGeometry(1.25, 0.045, 0.06));
+  const planterBushGeo = trackGeo(new THREE.IcosahedronGeometry(0.42, 1));
+  localMaterials.push(planterMat, planterTrim, planterFoliage, planterGlow);
+  for (const [x, z] of [
+    [-6.4, 18],
+    [6.4, 18],
+    [-18.8, -18.0],
+    [-29.5, -12.8],
+    [7.6, -48.6],
+    [-7.6, -48.6],
+  ] as const) {
+    const y = groundHeightAt(x, z);
+    const planter = new THREE.Mesh(planterGeo, planterMat);
+    planter.position.set(x, y + 0.21, z);
+    planter.castShadow = true;
+    planter.receiveShadow = true;
+    pastLandscaping.add(planter);
+    const trim = new THREE.Mesh(planterLightGeo, planterTrim);
+    trim.position.set(x, y + 0.43, z + 0.02);
+    pastLandscaping.add(trim);
+    for (const offset of [-0.38, 0.38]) {
+      const shrub = new THREE.Mesh(planterBushGeo, planterFoliage);
+      shrub.position.set(x + offset, y + 0.7, z);
+      shrub.scale.set(0.9, 0.55, 0.72);
+      pastLandscaping.add(shrub);
+    }
+    const status = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.12, 0.1, 0.07)),
+      planterGlow
+    );
+    status.position.set(x + 0.64, y + 0.24, z);
+    pastLandscaping.add(status);
+  }
+
+  const landscapeVariants = new THREE.Group();
+  landscapeVariants.name = 'TimelineLandscaping';
+  landscapeVariants.add(natureGroup, pastLandscaping);
+  return landscapeVariants;
 }

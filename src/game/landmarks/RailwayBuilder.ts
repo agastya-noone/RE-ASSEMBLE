@@ -50,6 +50,14 @@ export function buildRailwayLandmark(
 ): THREE.Group {
   const railGroup = new THREE.Group();
   railGroup.name = 'BrokenRailwaySection';
+  const presentRailway = new THREE.Group();
+  presentRailway.name = 'PresentDerelictRailway';
+  presentRailway.userData.timelineState = 'present';
+  const pastRailway = new THREE.Group();
+  pastRailway.name = 'PastOperationalRailway';
+  pastRailway.userData.timelineState = 'past';
+  pastRailway.visible = false;
+  railGroup.add(presentRailway, pastRailway);
   const rand = seededRandom(8812);
   const dummy = new THREE.Object3D();
 
@@ -172,6 +180,224 @@ export function buildRailwayLandmark(
   addExtrudedRailPair(-44, 5.4);
   addExtrudedRailPair(13.5, 42);
 
+  const intactBedGeo = trackGeo(
+    new THREE.ExtrudeGeometry(ballastShape, {
+      depth: 86,
+      steps: 1,
+      bevelEnabled: false,
+    })
+  );
+  intactBedGeo.rotateY(Math.PI / 2);
+  const intactBedMat = new THREE.MeshStandardMaterial({
+    color: 0x58727a,
+    metalness: 0.36,
+    roughness: 0.48,
+  });
+  localMaterials.push(intactBedMat);
+  const intactBed = new THREE.Mesh(intactBedGeo, intactBedMat);
+  intactBed.position.set(-44, groundHeightAt(-1, -2) - 0.12, -2);
+  intactBed.receiveShadow = true;
+  pastRailway.add(intactBed);
+
+  const intactSleeperXs: number[] = [];
+  for (let x = -44; x <= 42; x += 1.05) intactSleeperXs.push(x);
+  const intactSleeperGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.14, 2.75));
+  const intactSleeperMat = new THREE.MeshStandardMaterial({
+    color: 0x536d72,
+    metalness: 0.52,
+    roughness: 0.4,
+  });
+  localMaterials.push(intactSleeperMat);
+  const intactSleepers = new THREE.InstancedMesh(
+    intactSleeperGeo,
+    intactSleeperMat,
+    intactSleeperXs.length
+  );
+  const intactTiePlates = new THREE.InstancedMesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.045, 0.34)),
+    mats.steelBrushed,
+    intactSleeperXs.length * 2
+  );
+  intactSleeperXs.forEach((x, index) => {
+    const y = groundHeightAt(x, -2) + 0.09;
+    dummy.position.set(x, y, -2);
+    dummy.rotation.set(0, Math.sin(x * 0.9) * 0.025, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    intactSleepers.setMatrixAt(index, dummy.matrix);
+    for (let railIndex = 0; railIndex < 2; railIndex++) {
+      dummy.position.set(x, y + 0.085, -2 + (railIndex === 0 ? -0.95 : 0.95));
+      dummy.updateMatrix();
+      intactTiePlates.setMatrixAt(index * 2 + railIndex, dummy.matrix);
+    }
+  });
+  intactSleepers.instanceMatrix.needsUpdate = true;
+  intactTiePlates.instanceMatrix.needsUpdate = true;
+  intactSleepers.computeBoundingSphere();
+  intactTiePlates.computeBoundingSphere();
+  pastRailway.add(intactSleepers, intactTiePlates);
+
+  const intactRailGeo = trackGeo(
+    new THREE.ExtrudeGeometry(railProfile, {
+      depth: 86,
+      steps: 1,
+      bevelEnabled: false,
+    })
+  );
+  intactRailGeo.rotateY(Math.PI / 2);
+  for (const zOffset of [-0.95, 0.95]) {
+    const rail = new THREE.Mesh(intactRailGeo, mats.steelBrushed);
+    rail.position.set(-44, groundHeightAt(-1, -2) + 0.18, -2 + zOffset);
+    rail.castShadow = true;
+    rail.receiveShadow = true;
+    pastRailway.add(rail);
+  }
+
+  const stationY = groundHeightAt(29, -7.5);
+  const stationGlass = new THREE.MeshStandardMaterial({
+    color: 0x315563,
+    emissive: 0x17616c,
+    emissiveIntensity: 0.62,
+    metalness: 0.22,
+    roughness: 0.18,
+  });
+  const stationSignal = new THREE.MeshStandardMaterial({
+    color: 0x72e7df,
+    emissive: 0x24b8b2,
+    emissiveIntensity: 1.1,
+    metalness: 0.28,
+    roughness: 0.24,
+  });
+  const stationPlatformMaterial = new THREE.MeshStandardMaterial({
+    color: 0x84999b,
+    metalness: 0.4,
+    roughness: 0.38,
+  });
+  localMaterials.push(stationGlass, stationSignal, stationPlatformMaterial);
+
+  const pastStation = new THREE.Group();
+  pastStation.name = 'PastAutomatedRailwayStation';
+  const pastPlatform = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(13, 0.3, 4.2)),
+    stationPlatformMaterial
+  );
+  pastPlatform.position.y = 0.15;
+  pastPlatform.receiveShadow = true;
+  pastStation.add(pastPlatform);
+
+  const stationColumnGeo = trackGeo(new THREE.BoxGeometry(0.24, 3.8, 0.24));
+  const stationBeamGeo = trackGeo(new THREE.BoxGeometry(13, 0.2, 0.22));
+  const stationRoofGeo = trackGeo(new THREE.BoxGeometry(13.2, 0.28, 4.4));
+  const stationWindowGeo = trackGeo(new THREE.BoxGeometry(2.35, 2.2, 0.08));
+  const stationStripGeo = trackGeo(new THREE.BoxGeometry(12.4, 0.07, 0.08));
+  for (const x of [-5.8, -2.9, 0, 2.9, 5.8]) {
+    for (const z of [-1.65, 1.65]) {
+      const column = new THREE.Mesh(stationColumnGeo, mats.steelBrushed);
+      column.position.set(x, 2.15, z);
+      column.castShadow = true;
+      pastStation.add(column);
+    }
+    const window = new THREE.Mesh(stationWindowGeo, stationGlass);
+    window.position.set(x, 1.75, -1.72);
+    pastStation.add(window);
+  }
+  const pastCanopy = new THREE.Mesh(stationRoofGeo, mats.steelBrushed);
+  pastCanopy.position.y = 4.1;
+  pastCanopy.castShadow = true;
+  pastCanopy.receiveShadow = true;
+  const pastCanopyBeam = new THREE.Mesh(stationBeamGeo, mats.steelDark);
+  pastCanopyBeam.position.set(0, 3.85, 0);
+  const pastPlatformEdge = new THREE.Mesh(stationStripGeo, stationSignal);
+  pastPlatformEdge.position.set(0, 0.34, -2.08);
+  const pastStationSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(3.2, 0.7, 0.12)),
+    stationSignal
+  );
+  pastStationSign.position.set(0, 3.35, -1.88);
+  pastStation.add(pastCanopy, pastCanopyBeam, pastPlatformEdge, pastStationSign);
+  if (assetManager) {
+    const stationAnchor = assetManager.mountWithFallback({
+      assetId: 'railway_station_intact',
+      fallbackGroup: pastStation,
+      transform: { groundBottom: true, centerXZ: true },
+    });
+    stationAnchor.anchor.position.set(29, stationY, -7.5);
+    pastRailway.add(stationAnchor.anchor);
+  } else {
+    pastStation.position.set(29, stationY, -7.5);
+    pastRailway.add(pastStation);
+  }
+
+  const ruinedStation = new THREE.Group();
+  ruinedStation.name = 'PresentCollapsedRailwayStation';
+  const ruinedPlatform = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(13, 0.3, 4.2)),
+    mats.concreteWeathered
+  );
+  ruinedPlatform.position.y = 0.15;
+  ruinedPlatform.rotation.y = -0.025;
+  ruinedPlatform.receiveShadow = true;
+  ruinedStation.add(ruinedPlatform);
+
+  for (const [x, height, lean] of [
+    [-5.8, 3.1, -0.08],
+    [-2.9, 2.4, 0.12],
+    [2.9, 3.2, -0.1],
+    [5.8, 1.65, 0.18],
+  ] as const) {
+    const column = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, height, 0.3)),
+      mats.concreteWeathered
+    );
+    column.position.set(x, height / 2 + 0.3, -1.65);
+    column.rotation.z = lean;
+    column.castShadow = true;
+    column.receiveShadow = true;
+    ruinedStation.add(column);
+  }
+
+  const brokenCanopyA = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(7.6, 0.34, 3.6)),
+    mats.concreteDark
+  );
+  brokenCanopyA.position.set(-2.2, 3.25, 0.25);
+  brokenCanopyA.rotation.set(0.07, 0.04, -0.16);
+  brokenCanopyA.castShadow = true;
+  brokenCanopyA.receiveShadow = true;
+  const fallenCanopy = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.5, 0.3, 2.5)),
+    mats.concreteWeathered
+  );
+  fallenCanopy.position.set(3.7, 0.55, 0.45);
+  fallenCanopy.rotation.set(0.08, 0.22, 0.31);
+  fallenCanopy.castShadow = true;
+  const exposedStationBeam = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.7, 0.18, 0.2)),
+    mats.steelRusted
+  );
+  exposedStationBeam.position.set(0.9, 2.65, 1.55);
+  exposedStationBeam.rotation.z = 0.18;
+  exposedStationBeam.castShadow = true;
+  const deadStationSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(2.7, 0.75, 0.14)),
+    mats.steelRusted
+  );
+  deadStationSign.position.set(-4.7, 1.95, -1.85);
+  deadStationSign.rotation.z = -0.4;
+  ruinedStation.add(brokenCanopyA, fallenCanopy, exposedStationBeam, deadStationSign);
+  if (assetManager) {
+    const stationAnchor = assetManager.mountWithFallback({
+      assetId: 'railway_station_ruined',
+      fallbackGroup: ruinedStation,
+      transform: { groundBottom: true, centerXZ: true },
+    });
+    stationAnchor.anchor.position.set(29, stationY, -7.5);
+    presentRailway.add(stationAnchor.anchor);
+  } else {
+    ruinedStation.position.set(29, stationY, -7.5);
+    presentRailway.add(ruinedStation);
+  }
+
   if (assetManager) {
     const tracksAnchor = assetManager.mountWithFallback({
       assetId: 'rail_tracks',
@@ -183,9 +409,9 @@ export function buildRailwayLandmark(
         centerXZ: true,
       },
     });
-    railGroup.add(tracksAnchor.anchor);
+    presentRailway.add(tracksAnchor.anchor);
   } else {
-    railGroup.add(tracksFallbackGroup);
+    presentRailway.add(tracksFallbackGroup);
   }
 
   // Twisted, snapped steel rail ends bending over the crater gap [5.4..13.5]
@@ -199,14 +425,14 @@ export function buildRailwayLandmark(
     tipL.position.set(5.35, yL, -2 + zOff);
     tipL.rotation.set(0.06 * zOff, zOff * 0.14, 0.32);
     tipL.castShadow = true;
-    railGroup.add(tipL);
+    presentRailway.add(tipL);
 
     const yR = groundHeightAt(13.5, -2) + 0.18;
     const tipR = new THREE.Mesh(brokenRailGeo, mats.steelRusted);
     tipR.position.set(11.1, yR + 0.65, -2 + zOff);
     tipR.rotation.set(-0.05 * zOff, -zOff * 0.12, -0.26);
     tipR.castShadow = true;
-    railGroup.add(tipR);
+    presentRailway.add(tipR);
   }
 
   // =========================================================================
@@ -225,12 +451,88 @@ export function buildRailwayLandmark(
     });
     trainAnchor.anchor.position.set(-11, carY + 0.08, -2.6);
     trainAnchor.anchor.rotation.set(0.055, 0.22, -0.095);
-    railGroup.add(trainAnchor.anchor);
+    presentRailway.add(trainAnchor.anchor);
   } else {
     railcar.position.set(-11, carY + 0.08, -2.6);
     railcar.rotation.set(0.055, 0.22, -0.095);
-    railGroup.add(railcar);
+    presentRailway.add(railcar);
   }
+
+  const serviceShuttle = new THREE.Group();
+  serviceShuttle.name = 'PastAutomatedFreightShuttle';
+  const shuttleMaterial = new THREE.MeshStandardMaterial({
+    color: 0x829ba4,
+    metalness: 0.72,
+    roughness: 0.29,
+  });
+  const shuttleGlass = new THREE.MeshStandardMaterial({
+    color: 0x1b3c4a,
+    emissive: 0x145e6e,
+    emissiveIntensity: 0.48,
+    metalness: 0.3,
+    roughness: 0.16,
+  });
+  const shuttleSignal = new THREE.MeshStandardMaterial({
+    color: 0x7be6e3,
+    emissive: 0x24b8c2,
+    emissiveIntensity: 1.1,
+    metalness: 0.25,
+    roughness: 0.24,
+  });
+  localMaterials.push(shuttleMaterial, shuttleGlass, shuttleSignal);
+  const addShuttlePart = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number
+  ) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    serviceShuttle.add(mesh);
+  };
+  addShuttlePart(trackGeo(new THREE.BoxGeometry(7.35, 0.28, 2.25)), mats.steelDark, 0, 0.38, 0);
+  addShuttlePart(trackGeo(new THREE.BoxGeometry(7.05, 1.55, 2.05)), shuttleMaterial, 0, 1.35, 0);
+  addShuttlePart(trackGeo(new THREE.BoxGeometry(6.8, 0.24, 2.32)), mats.originTrim, 0, 2.18, 0);
+  addShuttlePart(trackGeo(new THREE.BoxGeometry(0.35, 0.58, 2.12)), shuttleMaterial, -3.48, 1.27, 0);
+  addShuttlePart(trackGeo(new THREE.BoxGeometry(0.35, 0.58, 2.12)), shuttleMaterial, 3.48, 1.27, 0);
+  const shuttleWindowGeo = trackGeo(new THREE.BoxGeometry(0.86, 0.58, 0.06));
+  for (const x of [-2.7, -1.55, -0.4, 0.75, 1.9, 3.05]) {
+    addShuttlePart(shuttleWindowGeo, shuttleGlass, x, 1.72, 1.04);
+    addShuttlePart(shuttleWindowGeo, shuttleGlass, x, 1.72, -1.04);
+  }
+  const shuttleBogieGeo = trackGeo(new THREE.BoxGeometry(1.05, 0.46, 1.72));
+  for (const x of [-2.5, 2.5]) {
+    addShuttlePart(shuttleBogieGeo, mats.steelDark, x, 0.18, 0);
+    for (const z of [-0.92, 0.92]) {
+      const wheel = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 16)),
+        mats.steelBrushed
+      );
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(x, 0.22, z);
+      serviceShuttle.add(wheel);
+    }
+  }
+  const shuttleFrontGlass = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.06, 0.72, 1.65)),
+    shuttleGlass
+  );
+  shuttleFrontGlass.position.set(3.55, 1.72, 0);
+  serviceShuttle.add(shuttleFrontGlass);
+  for (const z of [-0.7, 0.7]) {
+    const lamp = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.08, 0.2, 0.28)),
+      shuttleSignal
+    );
+    lamp.position.set(3.59, 0.95, z);
+    serviceShuttle.add(lamp);
+  }
+  serviceShuttle.position.set(-11, carY + 0.08, -2.6);
+  serviceShuttle.rotation.set(0.055, 0.22, -0.095);
+  pastRailway.add(serviceShuttle);
 
   collisions.addBox({
     id: 'derailed-railcar',
@@ -251,7 +553,7 @@ export function buildRailwayLandmark(
   const wheelset = buildBogieAxle(mats, trackGeo);
   wheelset.position.set(-4.2, wheelsetY + 0.32, -5.2);
   wheelset.rotation.set(0.18, 0.65, 0.22);
-  railGroup.add(wheelset);
+  presentRailway.add(wheelset);
 
   // Scattered broken wooden sleepers & bent scrap rail near the crater
   const debrisSleeperGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.13, 1.55));
@@ -268,7 +570,7 @@ export function buildRailwayLandmark(
     piece.rotation.set(0.08, rot, 0.06);
     piece.castShadow = true;
     piece.receiveShadow = true;
-    railGroup.add(piece);
+    presentRailway.add(piece);
   });
 
   // Fallen railway signal mast with flickering warning lamp at (14.6, -4.8)
@@ -309,7 +611,35 @@ export function buildRailwayLandmark(
   pulsingMeshes.push({ mesh: sigLamp, mat: sigLampMat, baseIntensity: 1.6, flicker: true });
 
   signalGroup.add(mastGroup);
-  railGroup.add(signalGroup);
+  presentRailway.add(signalGroup);
+
+  const restoredSignal = new THREE.Group();
+  restoredSignal.position.set(14.6, sigY, -4.8);
+  const restoredMast = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 4.1, 12)),
+    mats.steelBrushed
+  );
+  restoredMast.position.y = 2.05;
+  restoredMast.castShadow = true;
+  const restoredSignalHead = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.42, 0.86, 0.34)),
+    mats.steelDark
+  );
+  restoredSignalHead.position.set(0, 3.95, 0.14);
+  const restoredSignalLensMat = new THREE.MeshStandardMaterial({
+    color: 0x6ee7d8,
+    emissive: 0x1bbcae,
+    emissiveIntensity: 1.2,
+  });
+  localMaterials.push(restoredSignalLensMat);
+  const restoredLens = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12)),
+    restoredSignalLensMat
+  );
+  restoredLens.rotation.x = Math.PI / 2;
+  restoredLens.position.set(0, 3.95, 0.34);
+  restoredSignal.add(restoredMast, restoredSignalHead, restoredLens);
+  pastRailway.add(restoredSignal);
 
   // =========================================================================
   // 5. INTERACTIVE RAILWAY JUNCTION TERMINAL (3.6, 0.8)
@@ -422,7 +752,7 @@ export function buildRailwayLandmark(
   const bufBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.34, 2.55)), mats.industrialYellow);
   bufBeam.position.set(0.28, 0.85, 0);
   bufferGroup.add(bufFrame, bufBeam);
-  railGroup.add(bufferGroup);
+  presentRailway.add(bufferGroup);
   collisions.addBox({
     id: 'railway-buffer-stop',
     minX: -40.75,
@@ -432,6 +762,21 @@ export function buildRailwayLandmark(
     minZ: -3.3,
     maxZ: -0.7,
   });
+
+  const restoredBuffer = new THREE.Group();
+  restoredBuffer.position.set(-40.5, bufY + 0.2, -2);
+  const restoredBufferFrame = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.42, 1.15, 2.35)),
+    mats.steelBrushed
+  );
+  restoredBufferFrame.position.y = 0.55;
+  const restoredBufferBeam = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.34, 2.55)),
+    mats.industrialYellow
+  );
+  restoredBufferBeam.position.set(0.28, 0.85, 0);
+  restoredBuffer.add(restoredBufferFrame, restoredBufferBeam);
+  pastRailway.add(restoredBuffer);
 
   return railGroup;
 }

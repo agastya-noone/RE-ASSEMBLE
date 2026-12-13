@@ -13,6 +13,7 @@ export interface BoxCollider {
   walkable?: boolean;
   /** Optional runtime enable/disable for dynamic doors, timelines, and puzzles */
   enabled?: boolean;
+  timelineState?: TimeState;
 }
 
 export interface CylinderCollider {
@@ -24,6 +25,7 @@ export interface CylinderCollider {
   maxY: number;
   walkable?: boolean;
   enabled?: boolean;
+  timelineState?: TimeState;
 }
 
 export interface InteractableTarget {

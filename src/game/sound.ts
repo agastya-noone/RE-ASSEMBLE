@@ -12,37 +12,27 @@ export type MusicMood =
   | 'restore'
   | 'destroy';
 
-const MUSIC_PROFILES: Record<MusicMood, { notes: number[]; drone: [number, number]; filter: number; tempo: number }> = {
-  menu: { notes: [146.83, 220, 293.66, 220], drone: [55, 82.41], filter: 300, tempo: 3600 },
-  awakening: { notes: [110, 164.81, 220, 164.81], drone: [55, 82.41], filter: 250, tempo: 4200 },
-  past: { notes: [130.81, 196, 261.63, 196], drone: [65.41, 98], filter: 380, tempo: 3500 },
-  railway: { notes: [130.81, 196, 261.63, 329.63], drone: [65.41, 98], filter: 420, tempo: 3200 },
-  'railway-restored': { notes: [146.83, 220, 293.66, 369.99], drone: [73.42, 110], filter: 520, tempo: 2900 },
-  substation: { notes: [92.5, 138.59, 185, 277.18], drone: [46.25, 69.3], filter: 310, tempo: 3400 },
-  'substation-powered': { notes: [123.47, 185, 246.94, 311.13], drone: [61.74, 92.5], filter: 540, tempo: 2750 },
-  origin: { notes: [98, 146.83, 196, 293.66], drone: [49, 73.42], filter: 440, tempo: 3300 },
-  restore: { notes: [110, 164.81, 220, 329.63, 261.63], drone: [55, 82.41], filter: 620, tempo: 2600 },
-  destroy: { notes: [130.81, 196, 261.63, 392, 329.63], drone: [65.41, 98], filter: 520, tempo: 3000 },
-};
+const BACKGROUND_MUSIC_URL = '/audio/reassemble-theme.mp3';
 
 export class SoundEffects {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private effectsBus: GainNode | null = null;
-  private musicBus: GainNode | null = null;
-  private ambienceGain: GainNode | null = null;
-  private droneOsc1: OscillatorNode | null = null;
-  private droneOsc2: OscillatorNode | null = null;
-  private noiseSource: AudioBufferSourceNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
-  private ambienceFilter: BiquadFilterNode | null = null;
-  private ambienceNodes: AudioNode[] = [];
-  private ambienceRunning = false;
+  private musicElement: HTMLAudioElement | null = null;
+  private musicPlayPending = false;
+  private musicRetryListening = false;
   private musicMood: MusicMood = 'menu';
-  private musicStep = 0;
-  private musicTimer: number | null = null;
-  private readonly musicPhraseSources = new Set<OscillatorNode>();
   private lastVibrationAt = 0;
+  private readonly retryMusicPlayback = () => {
+    if (this.shouldRunMusic()) this.tryPlayMusic();
+  };
+  private readonly handleMusicError = () => {
+    const error = this.musicElement?.error;
+    console.error('[RE:ASSEMBLE] Background music failed to load or decode.', {
+      code: error?.code,
+      source: this.musicElement?.currentSrc || BACKGROUND_MUSIC_URL,
+    });
+  };
 
   public settings: Pick<GameSettings, 'soundEnabled' | 'soundVolume' | 'musicEnabled' | 'effectsEnabled' | 'musicVolume' | 'effectsVolume' | 'vibrationEnabled'> = {
     soundEnabled: true,
@@ -64,9 +54,7 @@ export class SoundEffects {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
         this.effectsBus = this.ctx.createGain();
-        this.musicBus = this.ctx.createGain();
         this.effectsBus.connect(this.masterGain);
-        this.musicBus.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
         this.applyLevels();
       }
@@ -95,6 +83,7 @@ export class SoundEffects {
   }
 
   private applyLevels() {
+    this.updateMusicVolume();
     try {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
@@ -104,21 +93,91 @@ export class SoundEffects {
         0.08
       );
       this.effectsBus?.gain.setTargetAtTime(this.settings.effectsEnabled ? 1 : 0, now, 0.08);
-      this.musicBus?.gain.setTargetAtTime(
-        this.settings.musicEnabled ? this.settings.musicVolume : 0,
-        now,
-        0.35
-      );
-      if (this.ambienceGain) {
-        this.ambienceGain.gain.setTargetAtTime(0.035, now, 0.6);
-      }
     } catch {
-      console.warn('[RE:ASSEMBLE] Audio levels could not be updated.');
+      console.error('[RE:ASSEMBLE] Sound-effect audio levels could not be updated.');
     }
   }
 
   private shouldRunMusic(): boolean {
-    return this.settings.soundEnabled && this.settings.musicEnabled && this.settings.musicVolume > 0.005;
+    return (
+      this.settings.soundEnabled &&
+      this.settings.musicEnabled &&
+      this.settings.soundVolume > 0.005 &&
+      this.settings.musicVolume > 0.005
+    );
+  }
+
+  private updateMusicVolume() {
+    if (!this.musicElement) return;
+    this.musicElement.volume =
+      this.settings.soundEnabled && this.settings.musicEnabled
+        ? Math.max(0, Math.min(1, this.settings.soundVolume * this.settings.musicVolume))
+        : 0;
+  }
+
+  private ensureMusicElement(): HTMLAudioElement | null {
+    if (this.musicElement) return this.musicElement;
+    if (typeof Audio === 'undefined') {
+      console.error('[RE:ASSEMBLE] HTML audio playback is unavailable in this browser.');
+      return null;
+    }
+
+    this.musicElement = new Audio(BACKGROUND_MUSIC_URL);
+    this.musicElement.loop = true;
+    this.musicElement.preload = 'none';
+    this.musicElement.addEventListener('error', this.handleMusicError);
+    this.updateMusicVolume();
+    return this.musicElement;
+  }
+
+  private installMusicRetryListeners() {
+    if (this.musicRetryListening || typeof window === 'undefined') return;
+    this.musicRetryListening = true;
+    window.addEventListener('pointerdown', this.retryMusicPlayback, { capture: true, passive: true });
+    window.addEventListener('keydown', this.retryMusicPlayback, { capture: true });
+    window.addEventListener('touchstart', this.retryMusicPlayback, { capture: true, passive: true });
+  }
+
+  private removeMusicRetryListeners() {
+    if (!this.musicRetryListening || typeof window === 'undefined') return;
+    this.musicRetryListening = false;
+    window.removeEventListener('pointerdown', this.retryMusicPlayback, true);
+    window.removeEventListener('keydown', this.retryMusicPlayback, true);
+    window.removeEventListener('touchstart', this.retryMusicPlayback, true);
+  }
+
+  private tryPlayMusic() {
+    const music = this.ensureMusicElement();
+    if (!music || !this.shouldRunMusic()) {
+      music?.pause();
+      return;
+    }
+    this.updateMusicVolume();
+    if (!music.paused || this.musicPlayPending) return;
+
+    const handleFailure = (error: unknown) => {
+      this.musicPlayPending = false;
+      if (error instanceof Error && error.name === 'NotAllowedError') {
+        this.installMusicRetryListeners();
+        return;
+      }
+      console.error('[RE:ASSEMBLE] Background music playback could not start.', error);
+    };
+
+    try {
+      this.musicPlayPending = true;
+      void music.play().then(
+        () => {
+          this.musicPlayPending = false;
+          if (this.musicElement !== music) return;
+          if (!this.shouldRunMusic()) music.pause();
+          this.removeMusicRetryListeners();
+        },
+        handleFailure
+      );
+    } catch (error) {
+      handleFailure(error);
+    }
   }
 
   private disconnectWhenEnded(sources: AudioScheduledSourceNode[], nodes: AudioNode[]) {
@@ -141,7 +200,6 @@ export class SoundEffects {
   }
 
   public syncSettings(settings: GameSettings) {
-    const wasMusicEnabled = this.shouldRunMusic();
     this.settings = {
       soundEnabled: settings.soundEnabled,
       soundVolume: settings.soundVolume,
@@ -151,84 +209,18 @@ export class SoundEffects {
       effectsVolume: settings.effectsVolume,
       vibrationEnabled: settings.vibrationEnabled,
     };
-    if (this.settings.soundEnabled && (this.settings.musicEnabled || this.settings.effectsEnabled)) {
-      this.ensureContext();
-    }
     this.applyLevels();
-    if (!this.shouldRunMusic()) {
-      this.stopAmbience();
-    } else if (!wasMusicEnabled || !this.ambienceRunning) {
-      this.startMusic(this.musicMood);
-    }
+    if (this.shouldRunMusic()) this.startMusic(this.musicMood);
+    else this.stopAmbience();
   }
 
   public startMusic(mood: MusicMood) {
+    this.musicMood = mood;
     if (!this.shouldRunMusic()) {
-      this.musicMood = mood;
       this.stopAmbience();
       return;
     }
-    const ctx = this.ensureContext();
-    if (!ctx || !this.musicBus) {
-      this.musicMood = mood;
-      return;
-    }
-    if (!this.ambienceRunning) {
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = MUSIC_PROFILES[mood].filter;
-
-      const droneGain = ctx.createGain();
-      droneGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      droneGain.gain.linearRampToValueAtTime(0.035, ctx.currentTime + 2.5);
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      osc1.type = 'sine';
-      osc2.type = 'triangle';
-      osc1.frequency.value = MUSIC_PROFILES[mood].drone[0];
-      osc2.frequency.value = MUSIC_PROFILES[mood].drone[1];
-      const osc2Gain = ctx.createGain();
-      osc2Gain.gain.value = 0.18;
-
-      if (!this.noiseBuffer || this.noiseBuffer.sampleRate !== ctx.sampleRate) {
-        const bufferSize = ctx.sampleRate * 2;
-        this.noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const noiseData = this.noiseBuffer.getChannelData(0);
-        let previous = 0;
-        for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
-          noiseData[i] = (previous + 0.02 * white) / 1.02;
-          previous = noiseData[i];
-        }
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      noise.loop = true;
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.value = 0.18;
-
-      osc1.connect(filter);
-      osc2.connect(osc2Gain);
-      osc2Gain.connect(filter);
-      noise.connect(noiseGain);
-      noiseGain.connect(filter);
-      filter.connect(droneGain);
-      droneGain.connect(this.musicBus);
-      osc1.start();
-      osc2.start();
-      noise.start();
-
-      this.ambienceGain = droneGain;
-      this.ambienceFilter = filter;
-      this.droneOsc1 = osc1;
-      this.droneOsc2 = osc2;
-      this.noiseSource = noise;
-      this.ambienceNodes = [filter, droneGain, osc1, osc2, osc2Gain, noise, noiseGain];
-      this.ambienceRunning = true;
-      this.applyLevels();
-    }
-    this.setMusicMood(mood);
+    this.tryPlayMusic();
   }
 
   public startAmbience(mood: 'present' | 'past' | 'origin' = 'present') {
@@ -246,95 +238,13 @@ export class SoundEffects {
   }
 
   public setMusicMood(mood: MusicMood) {
-    if (!this.shouldRunMusic()) {
-      this.musicMood = mood;
-      this.stopAmbience();
-      return;
-    }
-    if (mood === this.musicMood && this.ambienceRunning && this.musicTimer !== null) return;
     this.musicMood = mood;
-    if (!this.ctx || !this.ambienceRunning || !this.droneOsc1 || !this.droneOsc2 || !this.ambienceFilter) {
-      return;
-    }
-    try {
-      const now = this.ctx.currentTime;
-      const profile = MUSIC_PROFILES[mood];
-      this.droneOsc1.frequency.setTargetAtTime(profile.drone[0], now, 1.4);
-      this.droneOsc2.frequency.setTargetAtTime(profile.drone[1], now, 1.4);
-      this.ambienceFilter.frequency.setTargetAtTime(profile.filter, now, 1.6);
-      if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
-      this.musicTimer = window.setInterval(() => this.playMusicPhrase(), profile.tempo);
-      this.playMusicPhrase();
-    } catch {
-      console.warn('[RE:ASSEMBLE] Music transition could not be scheduled.');
-    }
-  }
-
-  private playMusicPhrase() {
-    const ctx = this.ctx;
-    if (!this.shouldRunMusic() || !ctx || ctx.state !== 'running' || !this.musicBus) return;
-    const profile = MUSIC_PROFILES[this.musicMood];
-    const now = ctx.currentTime;
-    const root = profile.notes[this.musicStep % profile.notes.length] ?? profile.notes[0] ?? 110;
-    const chord = [root, root * 1.5, root * 2];
-    chord.forEach((frequency, index) => {
-      const start = now + index * 0.16;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = index === 0 ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(frequency, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.028 / (index + 1), start + 0.45);
-      gain.gain.setTargetAtTime(0.0001, start + 1.2, 0.65);
-      osc.connect(gain);
-      gain.connect(this.musicBus!);
-      this.musicPhraseSources.add(osc);
-      osc.start(start);
-      osc.stop(start + 3.8);
-      osc.onended = () => {
-        this.musicPhraseSources.delete(osc);
-        osc.disconnect();
-        gain.disconnect();
-      };
-    });
-    this.musicStep += 1;
+    if (this.shouldRunMusic()) this.startMusic(mood);
+    else this.stopAmbience();
   }
 
   public stopAmbience() {
-    if (!this.ambienceRunning && this.musicTimer === null && this.ambienceNodes.length === 0) return;
-    this.ambienceRunning = false;
-    if (this.musicTimer !== null) {
-      window.clearInterval(this.musicTimer);
-      this.musicTimer = null;
-    }
-    for (const source of [this.droneOsc1, this.droneOsc2, this.noiseSource]) {
-      try {
-        source?.stop();
-      } catch {
-        // A source may already be stopped by browser shutdown.
-      }
-    }
-    for (const source of this.musicPhraseSources) {
-      try {
-        source.stop();
-      } catch {
-        // A scheduled phrase may already have ended.
-      }
-    }
-    this.musicPhraseSources.clear();
-    for (const node of this.ambienceNodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // A node may already be disconnected by browser shutdown.
-      }
-    }
-    this.ambienceNodes = [];
-    this.droneOsc1 = null;
-    this.droneOsc2 = null;
-    this.noiseSource = null;
-    this.ambienceFilter = null;
-    this.ambienceGain = null;
+    this.musicElement?.pause();
   }
 
   public vibrate(kind: 'interaction' | 'pickup' | 'magnet' | 'chrono' | 'puzzle' | 'checkpoint' | 'story') {
@@ -639,7 +549,13 @@ export class SoundEffects {
 
   public dispose() {
     this.stopAmbience();
-    this.noiseBuffer = null;
+    this.removeMusicRetryListeners();
+    this.musicElement?.removeEventListener('error', this.handleMusicError);
+    if (this.musicElement) {
+      this.musicElement.removeAttribute('src');
+      this.musicElement.load();
+      this.musicElement = null;
+    }
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

@@ -137,7 +137,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
             <AudioToggle
               label="Background Music"
-              description="Procedurally synthesized atmospheric score"
+              description="Custom RE:ASSEMBLE theme"
               enabled={settings.musicEnabled}
               onChange={() => onUpdateSettings({ ...settings, musicEnabled: !settings.musicEnabled })}
             />

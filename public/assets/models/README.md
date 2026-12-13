@@ -19,6 +19,8 @@ If any `.glb` file is not present yet, the game automatically retains its detail
 | `robot` | `public/assets/models/robot.glb` | `+Z` | `~0.85 × 1.48 × 0.70` (rigged; supports locomotion and action clips) |
 | `freight_train` | `public/assets/models/railway/freight_train.glb` | `+X` length | `~7.5 × 2.8 × 2.5` |
 | `rail_tracks` | `public/assets/models/railway/rail_tracks.glb` | `+X` length | `~86.0 × 0.45 × 4.6` |
+| `railway_station_intact` | `public/assets/models/railway/station_intact.glb` | `+X` length | `~13.2 × 4.4 × 4.4` |
+| `railway_station_ruined` | `public/assets/models/railway/station_ruined.glb` | `+X` length | `~13.2 × 4.4 × 4.4` |
 | `generator` | `public/assets/models/power_station/generator.glb` | `+X` | `~2.8 × 2.5 × 1.8` |
 | `transformer` | `public/assets/models/power_station/transformer.glb` | `+Z` | `~2.35 × 3.2 × 2.4` |
 | `industrial_building` | `public/assets/models/environment/industrial_building.glb` | `+Z` | `~11.0 × 7.5 × 8.5` |

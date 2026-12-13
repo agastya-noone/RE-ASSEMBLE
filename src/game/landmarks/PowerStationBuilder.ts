@@ -560,5 +560,239 @@ export function buildPowerStationLandmark(
     powerGroup.add(tray, stripe);
   });
 
+  const presentSubstation = new THREE.Group();
+  presentSubstation.name = 'PresentAbandonedSubstation';
+  presentSubstation.userData.timelineState = 'present';
+  presentSubstation.add(...powerGroup.children);
+  const restoredSubstation = new THREE.Group();
+  restoredSubstation.name = 'PastOperationalSubstation';
+  restoredSubstation.userData.timelineState = 'past';
+  restoredSubstation.visible = false;
+
+  const cleanConcrete = new THREE.MeshStandardMaterial({
+    color: 0x82969c,
+    metalness: 0.34,
+    roughness: 0.43,
+  });
+  const cleanMetal = new THREE.MeshStandardMaterial({
+    color: 0x8fa8ae,
+    metalness: 0.76,
+    roughness: 0.28,
+  });
+  const activeMetal = new THREE.MeshStandardMaterial({
+    color: 0x4f8990,
+    emissive: 0x0d5258,
+    emissiveIntensity: 0.34,
+    metalness: 0.7,
+    roughness: 0.3,
+  });
+  const activeGlass = new THREE.MeshStandardMaterial({
+    color: 0x315e64,
+    emissive: 0x2ba6a6,
+    emissiveIntensity: 0.95,
+    metalness: 0.24,
+    roughness: 0.18,
+  });
+  const ceramic = new THREE.MeshStandardMaterial({
+    color: 0xd7d8c8,
+    metalness: 0.08,
+    roughness: 0.28,
+  });
+  localMaterials.push(cleanConcrete, cleanMetal, activeMetal, activeGlass, ceramic);
+
+  const addRestoredPart = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotationY = 0
+  ) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotationY;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    restoredSubstation.add(mesh);
+    return mesh;
+  };
+
+  addRestoredPart(trackGeo(new THREE.BoxGeometry(15.2, 0.52, 13.2)), cleanConcrete, -24, pBaseY + 0.14, -18);
+  const serviceDeckMat = cleanMetal;
+  const serviceDeckGeo = trackGeo(new THREE.BoxGeometry(14.4, 0.12, 12.4));
+  addRestoredPart(serviceDeckGeo, serviceDeckMat, -24, pBaseY + 0.48, -18);
+
+  const restoredSiloBaseGeo = trackGeo(new THREE.CylinderGeometry(2.55, 2.7, 0.7, 24));
+  const restoredSiloGeo = trackGeo(new THREE.CylinderGeometry(2.15, 2.35, 5.85, 28));
+  const restoredSiloBandGeo = trackGeo(new THREE.TorusGeometry(2.28, 0.055, 8, 28));
+  restoredSiloBandGeo.rotateX(Math.PI / 2);
+  const restoredSiloCapGeo = trackGeo(new THREE.CylinderGeometry(1.48, 1.48, 0.3, 24));
+  for (const [sx, sz, tilt] of [
+    [-28.2, -21.2, 0],
+    [-28.4, -15.2, -0.035],
+  ] as const) {
+    const siloY = pBaseY + 0.4;
+    addRestoredPart(restoredSiloBaseGeo, cleanConcrete, sx, siloY + 0.35, sz);
+    const body = addRestoredPart(restoredSiloGeo, cleanMetal, sx, siloY + 3.28, sz);
+    body.rotation.z = tilt;
+    for (const offset of [1.8, 3.5, 5.15]) {
+      addRestoredPart(restoredSiloBandGeo, activeMetal, sx, siloY + offset, sz);
+    }
+    addRestoredPart(restoredSiloCapGeo, cleanMetal, sx, siloY + 6.25, sz);
+    addRestoredPart(
+      trackGeo(new THREE.TorusGeometry(1.6, 0.045, 8, 24)),
+      activeGlass,
+      sx,
+      siloY + 5.8,
+      sz
+    ).rotation.x = Math.PI / 2;
+  }
+
+  const turbineBase = addRestoredPart(
+    trackGeo(new THREE.BoxGeometry(2.8, 0.28, 1.8)),
+    cleanMetal,
+    -22.6,
+    pBaseY + 0.54,
+    -17.3
+  );
+  turbineBase.receiveShadow = true;
+  const turbineBody = addRestoredPart(
+    trackGeo(new THREE.CylinderGeometry(0.7, 0.82, 1.8, 24)),
+    activeMetal,
+    -22.75,
+    pBaseY + 1.62,
+    -17.3,
+    Math.PI / 2
+  );
+  turbineBody.rotation.z = Math.PI / 2;
+  const turbineRingGeo = trackGeo(new THREE.TorusGeometry(0.74, 0.045, 8, 28));
+  turbineRingGeo.rotateY(Math.PI / 2);
+  for (const offset of [-0.75, -0.35, 0.05, 0.45, 0.78]) {
+    addRestoredPart(turbineRingGeo, cleanMetal, -22.75 + offset, pBaseY + 1.62, -17.3);
+  }
+  addRestoredPart(
+    trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 0.62, 22)),
+    mats.copperCoil,
+    -21.55,
+    pBaseY + 1.58,
+    -17.3,
+    Math.PI / 2
+  );
+
+  const restoredTransformerBody = trackGeo(new THREE.BoxGeometry(1.75, 1.7, 1.75));
+  const restoredRadiatorGeo = trackGeo(new THREE.BoxGeometry(0.08, 1.35, 0.3));
+  const restoredInsulatorGeo = createInsulatorBushingGeometry(trackGeo);
+  for (const [tx, tz] of [
+    [-22.5, -21.8],
+    [-19.0, -21.8],
+  ] as const) {
+    addRestoredPart(restoredTransformerBody, activeMetal, tx, pBaseY + 1.25, tz);
+    for (let fin = -2; fin <= 2; fin++) {
+      addRestoredPart(restoredRadiatorGeo, cleanMetal, tx + fin * 0.28, pBaseY + 1.3, tz + 0.94);
+    }
+    for (const [bx, bz] of [
+      [-0.48, -0.5],
+      [0.48, -0.5],
+      [-0.48, 0.5],
+      [0.48, 0.5],
+    ]) {
+      addRestoredPart(restoredInsulatorGeo, ceramic, tx + bx, pBaseY + 2.2, tz + bz);
+      addRestoredPart(
+        trackGeo(new THREE.SphereGeometry(0.13, 10, 8)),
+        activeGlass,
+        tx + bx,
+        pBaseY + 3.0,
+        tz + bz
+      );
+    }
+  }
+
+  const restoredCoolantTank = new THREE.Group();
+  restoredCoolantTank.position.set(-23.8, pBaseY + 0.4, -13.6);
+  const restoredTankCradleGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.95, 1.5));
+  for (const x of [-1.05, 1.05]) {
+    const cradle = new THREE.Mesh(restoredTankCradleGeo, cleanConcrete);
+    cradle.position.set(x, 0.47, 0);
+    restoredCoolantTank.add(cradle);
+  }
+  const restoredTank = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.72, 0.72, 2.6, 24)),
+    cleanMetal
+  );
+  restoredTank.rotation.z = Math.PI / 2;
+  restoredTank.position.y = 1.38;
+  restoredCoolantTank.add(restoredTank);
+  const restoredTankBand = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.74, 0.045, 8, 28)),
+    activeMetal
+  );
+  restoredTankBand.rotation.y = Math.PI / 2;
+  restoredTankBand.position.y = 1.38;
+  restoredCoolantTank.add(restoredTankBand);
+  restoredSubstation.add(restoredCoolantTank);
+
+  const restoredSwitchgear = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.3, 1.9, 0.72)),
+    cleanMetal
+  );
+  restoredSwitchgear.position.set(-19.8, pBaseY + 1.35, -13.5);
+  restoredSubstation.add(restoredSwitchgear);
+  const restoredConsole = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.48, 0.38, 0.06)),
+    activeGlass
+  );
+  restoredConsole.position.set(-18.4, pBaseY + 1.65, -14.05);
+  restoredSubstation.add(restoredConsole);
+
+  const restoredPipeMaterial = mats.steelBrushed;
+  const addRestoredPipe = (points: THREE.Vector3[], radius: number) => {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const mesh = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(curve, 18, radius, 10, false)),
+      restoredPipeMaterial
+    );
+    mesh.castShadow = true;
+    restoredSubstation.add(mesh);
+  };
+  addRestoredPipe(
+    [
+      new THREE.Vector3(-23.8, pBaseY + 2.05, -14.35),
+      new THREE.Vector3(-23.5, pBaseY + 2.15, -16.1),
+      new THREE.Vector3(-22.8, pBaseY + 2.0, -17.3),
+    ],
+    0.12
+  );
+  addRestoredPipe(
+    [
+      new THREE.Vector3(-22.5, pBaseY + 3.3, -21.2),
+      new THREE.Vector3(-20.6, pBaseY + 3.6, -21.2),
+      new THREE.Vector3(-19.0, pBaseY + 3.3, -21.2),
+    ],
+    0.075
+  );
+
+  const intactCircuitMaterial = new THREE.MeshStandardMaterial({
+    color: 0x3a9ba0,
+    emissive: 0x1b7c82,
+    emissiveIntensity: 0.8,
+    metalness: 0.48,
+    roughness: 0.32,
+  });
+  localMaterials.push(intactCircuitMaterial);
+  for (const [ax, az, bx, bz] of circuitSegments) {
+    const len = Math.hypot(bx - ax, bz - az);
+    const angle = Math.atan2(bx - ax, bz - az);
+    addRestoredPart(
+      trackGeo(new THREE.BoxGeometry(0.16, 0.055, len)),
+      intactCircuitMaterial,
+      (ax + bx) * 0.5,
+      pBaseY + 0.58,
+      (az + bz) * 0.5,
+      angle
+    );
+  }
+
+  powerGroup.clear();
+  powerGroup.add(presentSubstation, restoredSubstation);
   return powerGroup;
 }

@@ -12,11 +12,12 @@ import { buildRailwayLandmark } from './landmarks/RailwayBuilder';
 import { type PulsingMeshEntry, seededRandom } from './landmarks/shared';
 import type { WorldMaterials } from './materials';
 import { CollisionWorld, groundHeightAt } from './physics';
-import type { InteractableTarget } from './types';
+import type { InteractableTarget, TimeState } from './types';
 
 export interface BuiltWorld {
   group: THREE.Group;
   interactables: InteractableTarget[];
+  setTimeState: (timeState: TimeState) => void;
   update: (elapsed: number, dt: number) => void;
   dispose: () => void;
 }
@@ -145,7 +146,7 @@ export function buildAbandonedWorld(
       assetManager
     )
   );
-  worldGroup.add(buildRuinsAndBuildings(mats, collisions, trackGeo, assetManager));
+  worldGroup.add(buildRuinsAndBuildings(mats, collisions, trackGeo, assetManager, localMaterials));
   worldGroup.add(
     buildOriginGateAndMegastructure(
       mats,
@@ -158,7 +159,7 @@ export function buildAbandonedWorld(
       assetManager
     )
   );
-  worldGroup.add(buildVegetationAndRocks(mats, collisions, trackGeo));
+  worldGroup.add(buildVegetationAndRocks(mats, collisions, trackGeo, localMaterials));
 
   // =========================================================================
   // 3. ATMOSPHERIC DRIFTING DUST MOTES
@@ -184,9 +185,25 @@ export function buildAbandonedWorld(
   const particles = new THREE.Points(particleGeo, particleMat);
   worldGroup.add(particles);
 
+  const setTimeState = (timeState: TimeState) => {
+    worldGroup.traverse((object) => {
+      const layerState = object.userData.timelineState;
+      if (layerState === 'past' || layerState === 'present') {
+        object.visible = layerState === timeState;
+      }
+    });
+    for (const collider of [...collisions.boxes, ...collisions.cylinders]) {
+      if (collider.timelineState) {
+        collider.enabled = collider.timelineState === timeState;
+      }
+    }
+  };
+  setTimeState('present');
+
   return {
     group: worldGroup,
     interactables,
+    setTimeState,
     update: (elapsed: number, dt: number) => {
       for (let i = 0; i < animatedRings.length; i++) {
         const r = animatedRings[i];

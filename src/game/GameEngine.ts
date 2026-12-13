@@ -343,6 +343,7 @@ export class GameEngine {
     // Procedural materials, world, robot, and narrative gameplay system
     this.materials = createWorldMaterials(this.renderer);
     this.world = buildAbandonedWorld(this.materials, this.collisions, this.assetManager);
+    this.world.setTimeState(this.timeState);
     this.scene.add(this.world.group);
 
     this.storySystem = new StoryGameplaySystem(
@@ -648,6 +649,7 @@ export class GameEngine {
     this.mapDiscoveryNotice = null;
     this.mapOpen = false;
     this.timeState = 'present';
+    this.world.setTimeState(this.timeState);
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
     this.checkpoint = 'awakening';
@@ -701,6 +703,7 @@ export class GameEngine {
       this.progress.seenOriginGateView = true;
     }
     this.timeState = saved.timeState;
+    this.world.setTimeState(this.timeState);
     this.chronoBlend = this.timeState === 'past' ? 1 : 0;
     this.chronoCooldown = 0;
     this.checkpoint = saved.checkpoint;
@@ -912,6 +915,7 @@ export class GameEngine {
     this.progress.tutorialCompleted = true;
     this.progress.chronoUnlocked = true;
     this.timeState = 'present';
+    this.world.setTimeState(this.timeState);
     this.chronoBlend = 0;
     this.chronoCooldown = 0;
     this.checkpoint = 'awakening';
@@ -1079,6 +1083,7 @@ export class GameEngine {
       this.currentLevelId === 'level1' &&
       !this.activeCinematic;
     this.timeState = this.timeState === 'present' ? 'past' : 'present';
+    this.world.setTimeState(this.timeState);
     this.chronoCooldown = 0.85;
     this.sound.playChronoShift(this.timeState === 'past');
     this.triggerRobotAnimation('chrono');
