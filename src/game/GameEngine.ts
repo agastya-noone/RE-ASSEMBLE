@@ -172,6 +172,8 @@ export class GameEngine {
 
   private frameId = 0;
   private disposed = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private mobilePortraitBlocked = false;
 
   // Input state
   private readonly keys: Record<string, boolean> = {};
@@ -338,7 +340,6 @@ export class GameEngine {
 
     this.setupLighting();
     this.applySettings(this.settings, false, false);
-    this.sound.startMusic('menu');
 
     // Procedural materials, world, robot, and narrative gameplay system
     this.materials = createWorldMaterials(this.renderer);
@@ -577,6 +578,13 @@ export class GameEngine {
 
   private bindEvents() {
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
+    document.addEventListener('fullscreenchange', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.handleResize);
+      this.resizeObserver.observe(this.container);
+    }
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
@@ -597,6 +605,11 @@ export class GameEngine {
 
   private unbindEvents() {
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
+    document.removeEventListener('fullscreenchange', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
@@ -638,6 +651,23 @@ export class GameEngine {
   // ===========================================================================
   // PUBLIC FLOW CONTROLS (Menu, Loading, Intro, Tutorial, Pause, Ending, Settings)
   // ===========================================================================
+
+  public attachIntroVideo(video: HTMLVideoElement) {
+    this.sound.attachIntroVideo(video);
+  }
+
+  public detachIntroVideo(video: HTMLVideoElement) {
+    this.sound.detachIntroVideo(video);
+  }
+
+  public completeStartupIntro() {
+    this.sound.finishIntroVideo();
+    this.sound.startMusic('menu');
+  }
+
+  public unlockAudio() {
+    this.sound.unlockAudio();
+  }
 
   public startNewGame() {
     this.sound.playMenuClick();
@@ -1151,6 +1181,15 @@ export class GameEngine {
   public setTouchMove(right: number, forward: number) {
     this.touchMoveX = THREE.MathUtils.clamp(right, -1, 1);
     this.touchMoveY = THREE.MathUtils.clamp(forward, -1, 1);
+  }
+
+  public setMobilePortraitBlocked(blocked: boolean) {
+    this.mobilePortraitBlocked = blocked;
+    if (blocked) {
+      this.clearKeys();
+      this.setTouchMove(0, 0);
+      this.jumpQueued = false;
+    }
   }
 
   public triggerJump() {
@@ -1927,6 +1966,8 @@ export class GameEngine {
   }
 
   private stepSimulation(dt: number, elapsed: number) {
+    if (this.mobilePortraitBlocked) return;
+
     if (
       this.phase === 'menu' ||
       this.phase === 'loading' ||
