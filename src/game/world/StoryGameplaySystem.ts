@@ -911,11 +911,27 @@ export class StoryGameplaySystem {
       },
     });
 
-    // Spinning holographic rotor indicator atop turbine in Present once unlocked
+    // Rebuild the turbine's visible rotor when the past coolant event is changed.
     this.presentTurbineSpinner.position.set(-22.6, pBaseY + 1.42, -17.3);
-    const spinRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.9, 0.06, 8, 24)), activeCyanMat);
+    const spinRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.9, 0.06, 8, 24)),
+      mats.steelBrushed
+    );
     spinRing.rotation.y = Math.PI / 2;
-    this.presentTurbineSpinner.add(spinRing);
+    const rotorHub = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.24, 0.24, 0.48, 16)),
+      activeCyanMat
+    );
+    rotorHub.rotation.z = Math.PI / 2;
+    this.presentTurbineSpinner.add(spinRing, rotorHub);
+    const rotorBladeGeo = track(new THREE.BoxGeometry(0.16, 0.68, 0.12));
+    for (let i = 0; i < 4; i++) {
+      const blade = new THREE.Mesh(rotorBladeGeo, mats.industrialTeal);
+      blade.position.y = 0.48;
+      blade.rotation.x = (i * Math.PI) / 2;
+      blade.castShadow = true;
+      this.presentTurbineSpinner.add(blade);
+    }
     this.presentDynamicGroup.add(this.presentTurbineSpinner);
 
     // High-energy conduit beam from Substation Socket #2 (-20.4, -17.5) -> Origin Gate (0, -54.2)
