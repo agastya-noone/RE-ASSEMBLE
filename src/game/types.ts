@@ -160,8 +160,12 @@ export interface LoadingHudState {
 
 export interface CinematicHudState {
   active: boolean;
+  kind: 'shot' | 'abilityUnlock';
+  abilityPhase?: 'animation' | 'announcement';
   title: string;
   subtitle: string;
+  body?: string;
+  opacity: number;
 }
 
 export interface EndingCinematicHudState {

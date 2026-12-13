@@ -57,6 +57,44 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isPast = hud.timeState === 'past';
 
   if (hud.cinematic?.active) {
+    if (
+      hud.cinematic.kind === 'abilityUnlock' &&
+      hud.cinematic.abilityPhase === 'animation'
+    ) {
+      return null;
+    }
+
+    if (
+      hud.cinematic.kind === 'abilityUnlock' &&
+      hud.cinematic.abilityPhase === 'announcement'
+    ) {
+      return (
+        <div className="pointer-events-none fixed inset-0 z-20 select-none">
+          <div
+            className="absolute inset-x-0 flex justify-center px-3"
+            style={{
+              bottom: 'max(1rem, env(safe-area-inset-bottom))',
+              opacity: hud.cinematic.opacity,
+              transition: 'opacity 80ms linear',
+            }}
+          >
+            <div
+              className="flex max-w-md flex-col items-center rounded-xl border border-cyan-400/35 px-5 py-3 text-center shadow-2xl sm:px-7 sm:py-4"
+              style={{ backgroundColor: 'rgba(11, 18, 25, 0.94)' }}
+            >
+              <p className="font-display text-xs font-bold tracking-[0.18em] text-cyan-300 uppercase">
+                {hud.cinematic.title}
+              </p>
+              <p className="mt-1 font-display text-sm font-bold tracking-wider text-slate-100 sm:text-base">
+                {hud.cinematic.subtitle}
+              </p>
+              <p className="mt-1 text-xs text-slate-300">{hud.cinematic.body}</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
         <div className="h-14 w-full bg-black/85" />
